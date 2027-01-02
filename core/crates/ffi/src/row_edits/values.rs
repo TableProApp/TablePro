@@ -271,7 +271,7 @@ fn writes_back(dialect: Option<&dyn SqlDialect>, value: &Value, column: &ColumnI
         // The read does not say which type the variant held.
         ColumnKind::Variant => true,
         // SQL Server prints a shape without its reference system.
-        ColumnKind::Spatial => dialect.grammar() == SqlGrammar::MsSql,
+        ColumnKind::Spatial => dialect.grammar().lexes_like() == SqlGrammar::MsSql,
         _ => false,
     };
     !loses

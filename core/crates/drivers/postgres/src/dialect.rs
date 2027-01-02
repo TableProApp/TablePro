@@ -76,7 +76,7 @@ impl SqlDialect for PgDialect {
     }
 
     fn grammar(&self) -> SqlGrammar {
-        SqlGrammar::PostgreSql
+        self.product.grammar()
     }
 
     fn cell_expressions(&self) -> &'static [CellExpression] {
@@ -186,7 +186,7 @@ impl SqlDialect for PgDialect {
     }
 
     fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
-        let parsed = parse_type(SqlGrammar::PostgreSql, text, MAX_TYPE_LEN)?;
+        let parsed = parse_type(self.grammar(), text, MAX_TYPE_LEN)?;
         let kind = classify_type_name(&parsed.text);
         let declaration = SqlTypeExpr::from_catalog_text(parsed.text.as_str());
         Ok(ColumnType {
@@ -204,12 +204,12 @@ impl SqlDialect for PgDialect {
     }
 
     fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
-        let parsed = parse_expression(SqlGrammar::PostgreSql, text, MAX_EXPRESSION_LEN)?;
+        let parsed = parse_expression(self.grammar(), text, MAX_EXPRESSION_LEN)?;
         Ok(SqlExpression::from_catalog_text(parsed.text))
     }
 
     fn history_recording(&self, sql: &str) -> HistoryRecording {
-        SqlGrammar::PostgreSql.history_recording(sql)
+        self.grammar().history_recording(sql)
     }
 
     fn ddl(&self) -> Option<&dyn DdlDialect> {

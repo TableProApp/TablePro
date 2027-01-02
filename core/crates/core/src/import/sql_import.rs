@@ -532,7 +532,7 @@ impl<'a> Run<'a> {
         }
         if self.wrapped
             && matches!(
-                self.grammar,
+                self.grammar.lexes_like(),
                 SqlGrammar::PostgreSql | SqlGrammar::Sqlite | SqlGrammar::DuckDb
             )
         {
@@ -772,7 +772,7 @@ async fn session_settings(
     cancel: &CancellationToken,
 ) -> LexicalSettings {
     let default = LexicalSettings::default_for(grammar);
-    let (query, escapes): (&str, fn(&str) -> bool) = match grammar {
+    let (query, escapes): (&str, fn(&str) -> bool) = match grammar.lexes_like() {
         SqlGrammar::MySql => ("SELECT @@SESSION.sql_mode", |mode| {
             !mode.to_ascii_uppercase().contains("NO_BACKSLASH_ESCAPES")
         }),
@@ -844,7 +844,7 @@ fn foreign_keys_off(text: &str) -> bool {
 /// PostgreSQL, SQLite and DuckDB send a statement at a time, each told
 /// apart by `transaction_control` before it runs.
 fn ends_transaction(text: &str, grammar: SqlGrammar) -> bool {
-    if grammar != SqlGrammar::MsSql {
+    if grammar.lexes_like() != SqlGrammar::MsSql {
         return false;
     }
     let plan = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar));
@@ -865,7 +865,7 @@ fn ends_transaction(text: &str, grammar: SqlGrammar) -> bool {
 /// Whether a SQL Server batch runs a procedure or a string, whose code
 /// the batch's text does not hold.
 fn runs_other_code(text: &str, grammar: SqlGrammar) -> bool {
-    if grammar != SqlGrammar::MsSql {
+    if grammar.lexes_like() != SqlGrammar::MsSql {
         return false;
     }
     let plan = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar));
@@ -882,7 +882,7 @@ fn runs_other_code(text: &str, grammar: SqlGrammar) -> bool {
 /// PostgreSQL's PREPARE TRANSACTION, COMMIT PREPARED or ROLLBACK
 /// PREPARED, which take a transaction out of the session.
 fn two_phase(text: &str, grammar: SqlGrammar) -> bool {
-    if grammar != SqlGrammar::PostgreSql {
+    if grammar.lexes_like() != SqlGrammar::PostgreSql {
         return false;
     }
     let plan = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar));

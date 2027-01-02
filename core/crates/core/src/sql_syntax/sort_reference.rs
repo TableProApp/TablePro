@@ -24,7 +24,7 @@ pub fn sort_reference(sql: &str, grammar: SqlGrammar, columns: &[String], column
 // MySQL deprecates positions and ClickHouse needs a setting for them; either may sort by the constant instead.
 fn orders_by_position(grammar: SqlGrammar) -> bool {
     matches!(
-        grammar,
+        grammar.lexes_like(),
         SqlGrammar::PostgreSql | SqlGrammar::Sqlite | SqlGrammar::MsSql | SqlGrammar::DuckDb | SqlGrammar::Oracle
     )
 }

@@ -159,7 +159,7 @@ impl CredentialRules {
 /// of a `U&"…"` name before it looks the name up, so such a name is
 /// compared with nothing and may be any carrier.
 fn decodes_unicode_names(grammar: SqlGrammar) -> bool {
-    matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::DuckDb)
+    matches!(grammar.lexes_like(), SqlGrammar::PostgreSql | SqlGrammar::DuckDb)
 }
 
 /// A `U&"…"` name, whose prefix the lexer reads as the word `U` and `&`,

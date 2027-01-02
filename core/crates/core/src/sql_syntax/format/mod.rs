@@ -73,7 +73,7 @@ pub fn format_selection(text: &str, grammar: SqlGrammar, settings: LexicalSettin
 // What psql reads as no SQL on PostgreSQL: a `COPY ... FROM stdin`'s rows up to its `\.` line, where a tab or a line
 // break is data, and backslash command lines such as pg_dump's `\restrict`. The script lexer reads both as statements.
 fn psql_lines(text: &str, plan: &ScriptPlan, grammar: SqlGrammar) -> Vec<Range<usize>> {
-    if grammar != SqlGrammar::PostgreSql {
+    if grammar.lexes_like() != SqlGrammar::PostgreSql {
         return Vec::new();
     }
     let mut lines = Vec::new();
@@ -147,7 +147,7 @@ fn format_statement(source: &str, grammar: SqlGrammar, settings: LexicalSettings
 }
 
 fn format_dialect(grammar: SqlGrammar) -> sqlformat::Dialect {
-    match grammar {
+    match grammar.lexes_like() {
         SqlGrammar::PostgreSql => sqlformat::Dialect::PostgreSql,
         SqlGrammar::MsSql => sqlformat::Dialect::SQLServer,
         _ => sqlformat::Dialect::Generic,

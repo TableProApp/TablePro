@@ -75,9 +75,9 @@ impl TracedTable {
 }
 
 // Inside the user's transaction a failed lookup would abort it, so only the driver's own transaction is traced.
-pub(super) fn traceable(text: &str, owner: CursorOwner) -> Option<SourceTable> {
+pub(super) fn traceable(text: &str, grammar: SqlGrammar, owner: CursorOwner) -> Option<SourceTable> {
     match owner {
-        CursorOwner::Driver { .. } => source_table(text, SqlGrammar::PostgreSql).ok(),
+        CursorOwner::Driver { .. } => source_table(text, grammar).ok(),
         CursorOwner::Savepoint => None,
     }
 }
@@ -123,7 +123,7 @@ mod tests {
 
     fn traced(sql: &str, columns: &[&str]) -> TracedTable {
         TracedTable {
-            statement: traceable(sql, DRIVER).expect("one table"),
+            statement: traceable(sql, SqlGrammar::PostgreSql, DRIVER).expect("one table"),
             table: TableRef::new(Some("public".to_owned()), "t"),
             columns: columns.iter().map(|column| (*column).to_owned()).collect(),
         }
@@ -142,11 +142,25 @@ mod tests {
 
     #[test]
     fn only_a_one_table_select_in_the_drivers_own_transaction_is_traced() {
-        assert!(traceable("SELECT * FROM t", DRIVER).is_some());
-        assert!(traceable("SELECT * FROM t", CursorOwner::Driver { read_only: true }).is_some());
-        assert!(traceable("SELECT * FROM t", CursorOwner::Savepoint).is_none());
-        assert!(traceable("SELECT t.id, u.c FROM t JOIN u ON u.t_id = t.id", DRIVER).is_none());
-        assert!(traceable("SELECT count(*) FROM t", DRIVER).is_none());
+        assert!(traceable("SELECT * FROM t", SqlGrammar::PostgreSql, DRIVER).is_some());
+        assert!(
+            traceable(
+                "SELECT * FROM t",
+                SqlGrammar::PostgreSql,
+                CursorOwner::Driver { read_only: true }
+            )
+            .is_some()
+        );
+        assert!(traceable("SELECT * FROM t", SqlGrammar::PostgreSql, CursorOwner::Savepoint).is_none());
+        assert!(
+            traceable(
+                "SELECT t.id, u.c FROM t JOIN u ON u.t_id = t.id",
+                SqlGrammar::PostgreSql,
+                DRIVER
+            )
+            .is_none()
+        );
+        assert!(traceable("SELECT count(*) FROM t", SqlGrammar::PostgreSql, DRIVER).is_none());
     }
 
     #[test]

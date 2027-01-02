@@ -28,7 +28,7 @@ const TABLE_INTRODUCERS: [&str; 3] = ["JOIN", "INTO", "UPDATE"];
 // dotted chain or a long column list stays linear.
 pub(in crate::sql_syntax) fn field_selections(part: &[Code<'_>], grammar: SqlGrammar) -> Vec<bool> {
     let mut selected = vec![false; part.len()];
-    if grammar != SqlGrammar::PostgreSql {
+    if grammar.lexes_like() != SqlGrammar::PostgreSql {
         return selected;
     }
     let lists_function = part

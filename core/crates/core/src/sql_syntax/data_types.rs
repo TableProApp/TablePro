@@ -277,10 +277,10 @@ impl SqlGrammar {
     // One token each; an engine with types of its own, as SAP HANA, gives them through `SqlDialect::data_types`.
     pub fn data_types(self) -> &'static [&'static str] {
         match self {
-            Self::PostgreSql => POSTGRESQL,
-            Self::MySql | Self::StarRocks => MYSQL,
+            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => POSTGRESQL,
+            Self::MySql | Self::StarRocks | Self::BigQuery => MYSQL,
             Self::Sqlite => SQLITE,
-            Self::MsSql => MSSQL,
+            Self::MsSql | Self::Hana => MSSQL,
             Self::ClickHouse => CLICKHOUSE,
             Self::DuckDb => DUCKDB,
             Self::Cql => CQL,
@@ -301,7 +301,7 @@ impl SqlGrammar {
     }
 
     pub fn names_only_a_new_column(self, data_type: &str) -> bool {
-        self == Self::PostgreSql
+        self.lexes_like() == Self::PostgreSql
             && POSTGRESQL_NEW_COLUMN_ONLY
                 .iter()
                 .any(|serial| serial.eq_ignore_ascii_case(data_type))

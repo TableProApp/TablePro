@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+
+use crate::sql_syntax::script::ScriptPlan;
 use crate::sql_syntax::{SqlGrammar, StatementAccess, reaches_outside_database, statement_access};
 
 fn access(sql: &str, grammar: SqlGrammar) -> StatementAccess {
@@ -40,7 +43,7 @@ fn a_keyword_glued_to_a_number_is_a_word_on_sql_server() {
     }
     for grammar in SqlGrammar::SQL
         .into_iter()
-        .filter(|grammar| *grammar != SqlGrammar::MsSql)
+        .filter(|grammar| grammar.lexes_like() != SqlGrammar::MsSql)
     {
         assert_eq!(
             access("SELECT 1DELETE FROM t", grammar),
@@ -199,5 +202,114 @@ fn clickhouse_words_heredocs_and_spaces_read_as_the_server_does() {
     assert_eq!(
         access("SELECT 1 \u{2212} 1 AS d FROM t", SqlGrammar::ClickHouse),
         StatementAccess::Read
+    );
+}
+
+// The code each reading of `sql` leaves, a `;` for what ends a statement.
+fn read_as(sql: &str, grammar: SqlGrammar) -> Vec<String> {
+    let readings: BTreeSet<String> = ScriptPlan::server_readings(sql, grammar)
+        .expect("few readings")
+        .map(|plan| {
+            let code: Vec<&str> = plan
+                .tokens(0..sql.len())
+                .filter(|token| !token.kind.is_trivia())
+                .map(|token| &sql[token.range])
+                .collect();
+            code.join(" ")
+        })
+        .collect();
+    readings.into_iter().collect()
+}
+
+#[test]
+fn block_comments_nest_only_where_the_server_nests_them() {
+    let sql = "SELECT 1 /* /* */ + 2 -- */";
+    for grammar in [SqlGrammar::PostgreSql, SqlGrammar::CockroachDb, SqlGrammar::KingbaseEs] {
+        assert_eq!(read_as(sql, grammar), ["SELECT 1"], "{grammar:?}");
+    }
+    for grammar in [SqlGrammar::Trino, SqlGrammar::BigQuery, SqlGrammar::Hana] {
+        assert_eq!(read_as(sql, grammar), ["SELECT 1 + 2"], "{grammar:?}");
+    }
+    assert_eq!(read_as(sql, SqlGrammar::Snowflake), ["SELECT 1", "SELECT 1 + 2"]);
+}
+
+#[test]
+fn a_carriage_return_ends_a_line_comment_where_the_server_ends_it() {
+    let sql = "SELECT 1 -- one\r+ 2";
+    for grammar in [SqlGrammar::PostgreSql, SqlGrammar::Trino, SqlGrammar::Hana] {
+        assert_eq!(read_as(sql, grammar), ["SELECT 1 + 2"], "{grammar:?}");
+    }
+    assert_eq!(read_as(sql, SqlGrammar::CockroachDb), ["SELECT 1"]);
+    for grammar in [SqlGrammar::MySql, SqlGrammar::Snowflake, SqlGrammar::BigQuery] {
+        assert_eq!(read_as(sql, grammar), ["SELECT 1", "SELECT 1 + 2"], "{grammar:?}");
+    }
+}
+
+#[test]
+fn bigquery_reads_dashes_hashes_and_triple_quotes_as_googlesql_does() {
+    let read = |sql| read_as(sql, SqlGrammar::BigQuery);
+    assert_eq!(read("SELECT 1 --1"), ["SELECT 1"]);
+    assert_eq!(read("SELECT 1 # one"), ["SELECT 1"]);
+    assert_eq!(read("SELECT 1 /*! + 1 */"), ["SELECT 1"]);
+    assert_eq!(read("SELECT '''it's''' + 1"), ["SELECT '''it's''' + 1"]);
+    assert_eq!(
+        read("SELECT \"\"\"a\" \\\"\"\"\", 1"),
+        ["SELECT \"\"\"a\" \\\"\"\"\" , 1"]
+    );
+    assert_eq!(read(r"SELECT `a\`b`, 1"), [r"SELECT `a\`b` , 1"]);
+    assert_eq!(read("SELECT 1;\nDELIMITER //"), ["SELECT 1 ; DELIMITER / /"]);
+}
+
+#[test]
+fn snowflake_reads_double_slashes_as_a_comment_and_an_arrow_as_a_chain() {
+    let read = |sql| read_as(sql, SqlGrammar::Snowflake);
+    assert_eq!(read("SELECT 1 // one"), ["SELECT 1"]);
+    assert_eq!(read(r"SELECT 'it\'s', 1"), [r"SELECT 'it\'s' , 1"]);
+    assert_eq!(read("SELECT $$it's$$, 1"), ["SELECT $$it's$$ , 1"]);
+
+    let chain = "SHOW TABLES ->> SELECT 1";
+    let counts: BTreeSet<usize> = ScriptPlan::server_readings(chain, SqlGrammar::Snowflake)
+        .expect("few readings")
+        .map(|plan| plan.statements().len())
+        .collect();
+    assert_eq!(counts, BTreeSet::from([1, 2]));
+    assert_eq!(access(chain, SqlGrammar::Snowflake), StatementAccess::Read);
+    assert_eq!(
+        access("SHOW TABLES ->> INSERT INTO t VALUES (1)", SqlGrammar::Snowflake),
+        StatementAccess::Write
+    );
+}
+
+#[test]
+fn cockroachdb_escapes_in_a_bytes_literal_and_not_in_a_string() {
+    let read = |sql| read_as(sql, SqlGrammar::CockroachDb);
+    assert_eq!(read(r"SELECT b'\'', '\', 1"), [r"SELECT b'\'' , '\' , 1"]);
+    assert_eq!(read(r"SELECT E'\'', 1"), [r"SELECT E'\'' , 1"]);
+}
+
+#[test]
+fn a_statement_in_brackets_writes_on_cockroachdb() {
+    assert_ne!(
+        access(
+            "SELECT * FROM [UPDATE t SET a = 1 WHERE id = 1 RETURNING a]",
+            SqlGrammar::CockroachDb
+        ),
+        StatementAccess::Read
+    );
+}
+
+#[test]
+fn kingbasees_may_take_oracles_quotes() {
+    assert_eq!(
+        read_as("SELECT q'[a]', 1", SqlGrammar::KingbaseEs),
+        ["SELECT q '[a]' , 1", "SELECT q'[a]' , 1"]
+    );
+}
+
+#[test]
+fn a_bracket_indexes_an_array_on_sap_hana() {
+    assert_eq!(
+        read_as("SELECT a[1] FROM t", SqlGrammar::Hana),
+        ["SELECT a [ 1 ] FROM t"]
     );
 }

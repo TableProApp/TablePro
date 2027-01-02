@@ -12,10 +12,8 @@ use tablepro_core::value::Value;
 
 /// How BigQuery spells GoogleSQL.
 ///
-/// First pass: it borrows MySQL's grammar for lexing and backtick
-/// quoting, which GoogleSQL shares. A dedicated `SqlGrammar::GoogleSql`
-/// variant (a core change) would carry GoogleSQL's own keywords, types
-/// and credential statements. Values are inlined as literals; BigQuery's
+/// First pass: its grammar borrows MySQL's keywords, types and credential
+/// statements. Values are inlined as literals; BigQuery's
 /// query parameters are a later step.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct BigQueryDialect;
@@ -29,7 +27,7 @@ impl SqlDialect for BigQueryDialect {
     }
 
     fn grammar(&self) -> SqlGrammar {
-        SqlGrammar::MySql
+        SqlGrammar::BigQuery
     }
 
     /// GoogleSQL quotes identifiers in backticks and escapes a backtick or
@@ -132,17 +130,17 @@ impl SqlDialect for BigQueryDialect {
     }
 
     fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
-        let parsed = parse_type(SqlGrammar::MySql, text, MAX_TYPE_LEN)?;
+        let parsed = parse_type(SqlGrammar::BigQuery, text, MAX_TYPE_LEN)?;
         Ok(ColumnType::untyped_text(parsed.text))
     }
 
     fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
-        let parsed = parse_expression(SqlGrammar::MySql, text, MAX_EXPRESSION_LEN)?;
+        let parsed = parse_expression(SqlGrammar::BigQuery, text, MAX_EXPRESSION_LEN)?;
         Ok(SqlExpression::from_catalog_text(parsed.text))
     }
 
     fn history_recording(&self, sql: &str) -> HistoryRecording {
-        SqlGrammar::MySql.history_recording(sql)
+        SqlGrammar::BigQuery.history_recording(sql)
     }
 }
 

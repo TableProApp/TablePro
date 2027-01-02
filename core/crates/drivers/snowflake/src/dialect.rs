@@ -8,11 +8,7 @@ use tablepro_core::sql_syntax::{
 };
 use tablepro_core::value::Value;
 
-// Snowflake reads ANSI SQL, so until it has a grammar of its own it
-// lexes and highlights as PostgreSQL does. A Snowflake grammar would add
-// a `SqlGrammar` variant, which is a core change the first pass leaves
-// out.
-const GRAMMAR: SqlGrammar = SqlGrammar::PostgreSql;
+const GRAMMAR: SqlGrammar = SqlGrammar::Snowflake;
 
 /// The column types the structure and completion offer, Snowflake's own.
 const DATA_TYPES: &[&str] = &[

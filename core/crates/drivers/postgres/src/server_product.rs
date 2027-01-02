@@ -6,6 +6,7 @@
 //! build string.
 
 use tablepro_core::ServerInfo;
+use tablepro_core::sql_syntax::SqlGrammar;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ServerProduct {
@@ -33,6 +34,14 @@ impl ServerProduct {
 
     pub(crate) fn of(server: &ServerInfo) -> Self {
         Self::of_report(&server.product)
+    }
+
+    pub(crate) fn grammar(self) -> SqlGrammar {
+        match self {
+            Self::PostgreSql => SqlGrammar::PostgreSql,
+            Self::CockroachDb => SqlGrammar::CockroachDb,
+            Self::KingbaseEs => SqlGrammar::KingbaseEs,
+        }
     }
 
     pub(crate) fn is_cockroach(self) -> bool {

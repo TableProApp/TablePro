@@ -41,10 +41,8 @@ impl SqlDialect for TrinoDialect {
         }
     }
 
-    // Trino has no grammar of its own in core yet; its SQL is ANSI, which
-    // the PostgreSQL rules lex and split well enough for the editor.
     fn grammar(&self) -> SqlGrammar {
-        SqlGrammar::PostgreSql
+        SqlGrammar::Trino
     }
 
     fn database_layout(&self) -> DatabaseLayout {
@@ -144,17 +142,17 @@ impl SqlDialect for TrinoDialect {
     }
 
     fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
-        let parsed = parse_type(SqlGrammar::PostgreSql, text, MAX_TYPE_LEN)?;
+        let parsed = parse_type(SqlGrammar::Trino, text, MAX_TYPE_LEN)?;
         Ok(ColumnType::untyped_text(parsed.text))
     }
 
     fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
-        let parsed = parse_expression(SqlGrammar::PostgreSql, text, MAX_EXPRESSION_LEN)?;
+        let parsed = parse_expression(SqlGrammar::Trino, text, MAX_EXPRESSION_LEN)?;
         Ok(SqlExpression::from_catalog_text(parsed.text))
     }
 
     fn history_recording(&self, sql: &str) -> HistoryRecording {
-        SqlGrammar::PostgreSql.history_recording(sql)
+        SqlGrammar::Trino.history_recording(sql)
     }
 }
 

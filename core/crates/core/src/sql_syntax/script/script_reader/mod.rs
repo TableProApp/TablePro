@@ -149,7 +149,7 @@ impl ScriptReader {
                 }
                 break;
             }
-            if self.grammar == SqlGrammar::PostgreSql && self.backslash_line(end) {
+            if self.grammar.lexes_like() == SqlGrammar::PostgreSql && self.backslash_line(end) {
                 continue;
             }
             if !end && self.pending.len() < self.plan_at {
@@ -205,11 +205,11 @@ impl ScriptReader {
                 break;
             }
             let unit_text = text.get(batch.range.clone()).unwrap_or_default();
-            if self.grammar == SqlGrammar::PostgreSql && unit_text.starts_with('\\') {
+            if self.grammar.lexes_like() == SqlGrammar::PostgreSql && unit_text.starts_with('\\') {
                 interrupted_at = Some((batch.range.start, None));
                 break;
             }
-            if self.grammar == SqlGrammar::PostgreSql {
+            if self.grammar.lexes_like() == SqlGrammar::PostgreSql {
                 let tokens: Vec<ScriptToken> = plan.tokens(batch.range.clone()).collect();
                 if let Some(copy) = CopyRows::starting(text, &tokens) {
                     // psql reads the rows from the line after the COPY's

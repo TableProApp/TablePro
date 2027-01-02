@@ -206,7 +206,7 @@ impl TableMap {
                 };
                 // MySQL's and Oracle's `orders PARTITION (p0) o` names partitions before the alias. PostgreSQL takes
                 // `orders partition (id, total)`, an alias with its column names.
-                if matches!(grammar, SqlGrammar::MySql | SqlGrammar::Oracle)
+                if matches!(grammar.lexes_like(), SqlGrammar::MySql | SqlGrammar::Oracle)
                     && lexemes.get(at).is_some_and(|word| word.is_word("PARTITION"))
                     && lexemes.get(at + 1).is_some_and(Lexeme::opens_group)
                 {
@@ -405,7 +405,7 @@ fn table_ref_at(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> Op
 // and DuckDB 2.0). MySQL does only for a word that starts right at the dot (`MY_LEX_IDENT_SEP` in `sql/sql_lex.cc`), so
 // `app. order` is a keyword there. SQLite refuses `main.order`.
 fn names_after_dot(word: &Lexeme<'_>, dot: &Lexeme<'_>, grammar: SqlGrammar) -> bool {
-    match grammar {
+    match grammar.lexes_like() {
         SqlGrammar::PostgreSql | SqlGrammar::DuckDb => true,
         SqlGrammar::MySql => word.start == dot.end,
         _ => false,
@@ -439,7 +439,7 @@ fn alias_at(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> (Optio
     }
     match lexeme.identifier() {
         Some(_) if starts_a_table_hint(lexemes, index) => (None, index),
-        Some(_) if lexeme.is_word("STRAIGHT_JOIN") && grammar == SqlGrammar::MySql => (None, index),
+        Some(_) if lexeme.is_word("STRAIGHT_JOIN") && grammar.lexes_like() == SqlGrammar::MySql => (None, index),
         Some(alias) if !lexeme.is_keyword(grammar) => (Some(alias), index + 1),
         _ => (None, index),
     }

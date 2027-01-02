@@ -51,9 +51,9 @@ fn carries_secret(grammar: SqlGrammar, rules: &CredentialRules, text: &str) -> b
             .iter()
             .any(|secret| names_a_secret_argument(grammar, text, secret))
         // The command line `file_fdw` runs, which a plan prints whole.
-        || (grammar == SqlGrammar::PostgreSql && text.contains("foreign program"))
+        || (grammar.lexes_like() == SqlGrammar::PostgreSql && text.contains("foreign program"))
         // A name written in Unicode escapes may be any of them.
-        || (matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::DuckDb) && text.contains("u& "))
+        || (matches!(grammar.lexes_like(), SqlGrammar::PostgreSql | SqlGrammar::DuckDb) && text.contains("u& "))
         || (grammar == SqlGrammar::Sqlite && text.contains("file:") && text.contains('?'))
 }
 
@@ -66,7 +66,7 @@ fn names_a_call(grammar: SqlGrammar, text: &str, carrier: &str) -> bool {
         if rest.starts_with(is_word_char) {
             return false;
         }
-        if grammar == SqlGrammar::MsSql && carrier.contains('_') {
+        if grammar.lexes_like() == SqlGrammar::MsSql && carrier.contains('_') {
             return true;
         }
         match rest.trim_start().chars().next() {
@@ -80,7 +80,7 @@ fn names_a_call(grammar: SqlGrammar, text: &str, carrier: &str) -> bool {
 fn names_a_secret_argument(grammar: SqlGrammar, text: &str, secret: &str) -> bool {
     let secret = secret.to_ascii_lowercase();
     text.match_indices(&secret).any(|(at, _)| {
-        if grammar == SqlGrammar::MsSql {
+        if grammar.lexes_like() == SqlGrammar::MsSql {
             let name = text[..at].trim_end_matches(|c| is_word_char(c) || c == '$' || c == '#');
             return name.ends_with('@');
         }

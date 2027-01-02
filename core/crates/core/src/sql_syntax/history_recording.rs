@@ -111,7 +111,7 @@ fn carries_credentials(
 // through a variable or a concatenation. A T-SQL or MySQL script that names an `@` variable counts too, since the
 // `EXEC` or `PREPARE` that runs the variable can come in a later run.
 fn runs_text_as_sql(grammar: SqlGrammar, statements: &[Vec<StatementToken<'_>>]) -> bool {
-    let runners: &[&str] = match grammar {
+    let runners: &[&str] = match grammar.lexes_like() {
         SqlGrammar::MsSql => &["EXEC", "EXECUTE", "sp_executesql"],
         SqlGrammar::MySql | SqlGrammar::StarRocks => &["PREPARE", "EXECUTE"],
         SqlGrammar::PostgreSql => &["EXECUTE"],
@@ -150,7 +150,7 @@ fn names_a_variable(grammar: SqlGrammar, tokens: &[StatementToken<'_>]) -> bool 
 /// PostgreSQL also takes a DO block or a function body as a plain
 /// string: `DO 'BEGIN ... END'`, `CREATE FUNCTION f() ... AS 'SELECT 1'`.
 fn quoted_routine_body(grammar: SqlGrammar, tokens: &[StatementToken<'_>], at: usize) -> bool {
-    if grammar != SqlGrammar::PostgreSql {
+    if grammar.lexes_like() != SqlGrammar::PostgreSql {
         return false;
     }
     let before = |back: usize| at.checked_sub(back).and_then(|index| tokens.get(index));

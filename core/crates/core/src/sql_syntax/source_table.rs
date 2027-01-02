@@ -264,7 +264,7 @@ fn value_keyword(name: &str, grammar: SqlGrammar) -> bool {
         "system_user",
         "user",
     ];
-    grammar == SqlGrammar::PostgreSql && POSTGRES.iter().any(|keyword| keyword.eq_ignore_ascii_case(name))
+    grammar.lexes_like() == SqlGrammar::PostgreSql && POSTGRES.iter().any(|keyword| keyword.eq_ignore_ascii_case(name))
 }
 
 fn names_the_table(parts: &[&Ident], qualifiers: &[&Ident], schema: Option<&Ident>, grammar: SqlGrammar) -> bool {
@@ -289,10 +289,18 @@ fn resolved_name(ident: &Ident, grammar: SqlGrammar) -> String {
 // Names the server already resolved: an engine that folds case or compares by collation finds either spelling.
 pub fn same_name(left: &str, right: &str, grammar: SqlGrammar) -> bool {
     match grammar {
-        SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::Sqlite | SqlGrammar::DuckDb | SqlGrammar::MsSql => {
-            left.eq_ignore_ascii_case(right)
-        }
+        SqlGrammar::MySql
+        | SqlGrammar::StarRocks
+        | SqlGrammar::BigQuery
+        | SqlGrammar::Sqlite
+        | SqlGrammar::DuckDb
+        | SqlGrammar::MsSql
+        | SqlGrammar::Hana => left.eq_ignore_ascii_case(right),
         SqlGrammar::PostgreSql
+        | SqlGrammar::CockroachDb
+        | SqlGrammar::KingbaseEs
+        | SqlGrammar::Trino
+        | SqlGrammar::Snowflake
         | SqlGrammar::ClickHouse
         | SqlGrammar::Cql
         | SqlGrammar::Oracle
@@ -402,7 +410,10 @@ pub fn source_columns_for_result(
 
 // SQL Server's catalog collation is not available here, so only exact names can be proved.
 fn column_position(columns: &[ColumnInfo], name: &SourceName, grammar: SqlGrammar) -> Option<usize> {
-    let insensitive = matches!(grammar, SqlGrammar::MySql | SqlGrammar::Sqlite | SqlGrammar::DuckDb);
+    let insensitive = matches!(
+        grammar.lexes_like(),
+        SqlGrammar::MySql | SqlGrammar::Sqlite | SqlGrammar::DuckDb
+    );
     let mut matches = columns.iter().enumerate().filter(|(_, column)| {
         if insensitive {
             column.name.eq_ignore_ascii_case(&name.name)

@@ -169,16 +169,16 @@ impl SqlGrammar {
         // A CQL or Oracle name starts with a letter, never an underscore.
         let start = letter(first)
             || (first == '_' && !matches!(self, Self::Cql | Self::Oracle))
-            || (self == Self::MsSql && first == '#');
+            || (self.lexes_like() == Self::MsSql && first == '#');
         let part = |c: char| {
             letter(c)
                 || c.is_ascii_digit()
                 || c == '_'
                 || (c == '$' && !matches!(self, Self::ClickHouse | Self::Cql))
-                || (self == Self::MsSql && matches!(c, '#' | '@'))
+                || (self.lexes_like() == Self::MsSql && matches!(c, '#' | '@'))
                 || (self == Self::Oracle && c == '#')
         };
-        let folds = match self {
+        let folds = match self.lexes_like() {
             Self::PostgreSql | Self::Cql => name.chars().any(char::is_uppercase),
             Self::Oracle => name.chars().any(char::is_lowercase),
             _ => false,
@@ -214,10 +214,10 @@ impl SqlGrammar {
 
     pub(crate) fn reserved_words(self) -> &'static str {
         match self {
-            Self::PostgreSql => POSTGRESQL,
-            Self::MySql | Self::StarRocks => MYSQL,
+            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => POSTGRESQL,
+            Self::MySql | Self::StarRocks | Self::BigQuery => MYSQL,
             Self::Sqlite => SQLITE,
-            Self::MsSql => MSSQL,
+            Self::MsSql | Self::Hana => MSSQL,
             Self::ClickHouse => CLICKHOUSE,
             Self::DuckDb => DUCKDB,
             Self::Cql => CQL,

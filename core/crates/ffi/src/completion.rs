@@ -316,8 +316,8 @@ impl CompletionRequest {
 fn joins_a_name(c: char, grammar: SqlGrammar) -> bool {
     match c {
         '$' => !matches!(grammar, SqlGrammar::ClickHouse | SqlGrammar::Cql),
-        '#' => matches!(grammar, SqlGrammar::MsSql | SqlGrammar::Oracle),
-        '@' => grammar == SqlGrammar::MsSql,
+        '#' => matches!(grammar.lexes_like(), SqlGrammar::MsSql | SqlGrammar::Oracle),
+        '@' => grammar.lexes_like() == SqlGrammar::MsSql,
         _ => false,
     }
 }

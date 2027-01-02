@@ -786,7 +786,7 @@ impl Inner {
             let postgres = self
                 .session
                 .current_dialect()
-                .is_some_and(|dialect| dialect.grammar() == SqlGrammar::PostgreSql);
+                .is_some_and(|dialect| dialect.grammar().lexes_like() == SqlGrammar::PostgreSql);
             self.hidden_details.set_title(&wording::hidden_details(postgres));
         }
         self.hidden_details.set_revealed(hides_details && page == TABLE);

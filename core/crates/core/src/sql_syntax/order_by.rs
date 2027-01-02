@@ -77,7 +77,7 @@ pub fn with_order_by(sql: &str, grammar: SqlGrammar, order: &str) -> Option<Stri
 
 // SHOW, EXPLAIN and the like read too, but take no ORDER BY.
 fn opens_query(kind: ScriptTokenKind, text: &str, grammar: SqlGrammar) -> bool {
-    let verbs: &[&str] = match grammar {
+    let verbs: &[&str] = match grammar.lexes_like() {
         SqlGrammar::MsSql | SqlGrammar::Oracle => &["SELECT", "WITH"],
         _ => &["SELECT", "WITH", "VALUES", "TABLE"],
     };

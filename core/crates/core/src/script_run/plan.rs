@@ -50,11 +50,15 @@ pub fn plan_script(text: &str, grammar: SqlGrammar, base_char: usize) -> Planned
         chars: CharCounter::new(text),
         planned: Vec::new(),
     };
-    let statements = match grammar {
-        SqlGrammar::MySql | SqlGrammar::StarRocks => {
+    let statements = match grammar.lexes_like() {
+        SqlGrammar::MySql => {
             mysql_statements(text, &plan).map(|ranges| ranges.into_iter().map(|range| (range, 1)).collect())
         }
-        SqlGrammar::PostgreSql if backslash_in_a_string(text, &plan) => None,
+        SqlGrammar::PostgreSql
+            if LexicalSettings::decide_backslashes(grammar) && backslash_in_a_string(text, &plan) =>
+        {
+            None
+        }
         _ if grammar.is_sql() => Some(closed_batches(text, &plan)),
         // A Redis or MongoDB command ends at its line, open quote or not.
         _ => Some(

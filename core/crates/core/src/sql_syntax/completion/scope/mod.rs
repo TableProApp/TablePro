@@ -58,7 +58,7 @@ pub fn analyze(text: &str, cursor: usize, grammar: SqlGrammar, settings: Lexical
         return None;
     }
     // What MySQL's `@` runs on into is a variable or a host, never a name the catalog holds.
-    if grammar == SqlGrammar::MySql && text.get(..cursor).is_some_and(|before| before.ends_with('@')) {
+    if grammar.lexes_like() == SqlGrammar::MySql && text.get(..cursor).is_some_and(|before| before.ends_with('@')) {
         return None;
     }
     let Some(statement) = statement_around(&plan, cursor) else {
@@ -136,7 +136,7 @@ fn after_dot(
             && top_word(at, "CONFLICT")
             && (at + 1..rest.len()).any(|then| top_word(then, "DO") && top_word(then + 1, "UPDATE"))
     });
-    let upsert = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite)
+    let upsert = matches!(grammar.lexes_like(), SqlGrammar::PostgreSql | SqlGrammar::Sqlite)
         && name.eq_ignore_ascii_case("excluded")
         && returning == Returning::Outside
         && updates_on_conflict;
@@ -275,7 +275,7 @@ fn joins_straight(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> 
         let starts = lexeme.is_word("FROM") || lexeme.is_word("SELECT");
         (starts && enclosing_group(lexemes, at) == group).then_some(lexeme)
     });
-    grammar == SqlGrammar::MySql && !after_dot && nearest.is_some_and(|word| word.is_word("FROM"))
+    grammar.lexes_like() == SqlGrammar::MySql && !after_dot && nearest.is_some_and(|word| word.is_word("FROM"))
 }
 
 // A FROM that ends `IS DISTINCT FROM` or sits in a call such as `EXTRACT(YEAR FROM created_at)` names no table.

@@ -111,7 +111,7 @@ fn gap_between(
         && previous.text != ","
         && text != ",";
     // Without IGNORE_SPACE, MySQL reads `count(` as the built-in and `count (` as a stored function named count.
-    let call = grammar == SqlGrammar::MySql
+    let call = grammar.lexes_like() == SqlGrammar::MySql
         && previous.kind == ScriptTokenKind::Word
         && kind == ScriptTokenKind::OpenParen
         && !MYSQL_SPACED_CALLS

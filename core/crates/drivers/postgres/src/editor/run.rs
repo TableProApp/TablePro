@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use futures_util::StreamExt;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken};
-use tablepro_core::sql_syntax::{SourceTable, SqlGrammar, turns_read_write};
+use tablepro_core::sql_syntax::{SourceTable, turns_read_write};
 use tablepro_core::{
     DriverError, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunEnd, SinkFlow, Truncation, Value,
 };
@@ -100,7 +100,7 @@ impl<'a> Run<'a> {
             let rest = sql.get(offset..).unwrap_or_default();
             let plan = ScriptPlan::build(
                 rest,
-                SqlGrammar::PostgreSql,
+                self.core.product.grammar(),
                 LexicalSettings {
                     backslash_escapes: !conforming,
                 },
@@ -140,7 +140,7 @@ impl<'a> Run<'a> {
     async fn statement(&mut self, text: &str, class: StatementClass) -> Result<Option<DriverError>, Lost> {
         // Until its first query the user's transaction can still be made writable, after the SET TRANSACTION READ ONLY
         // the driver sends behind their BEGIN too.
-        if self.core.read_only && turns_read_write(text, SqlGrammar::PostgreSql) {
+        if self.core.read_only && turns_read_write(text, self.core.product.grammar()) {
             return Ok(Some(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)));
         }
         if !class.is_transaction_control()
@@ -215,7 +215,7 @@ impl<'a> Run<'a> {
         owner: CursorOwner,
     ) -> Result<Option<DriverError>, Lost> {
         // With backslash escapes on, the statement the parser reads may not be the one the server ran.
-        let traced = traceable(text, owner)
+        let traced = traceable(text, self.core.product.grammar(), owner)
             .filter(|_| self.core.standard_conforming_strings() && !self.stopped() && self.watch.due().is_none());
         let opening = self.open_cursor(text, owner, traced).await?;
         if let Some(error) = opening.opened {

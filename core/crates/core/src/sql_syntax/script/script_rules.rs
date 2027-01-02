@@ -132,6 +132,12 @@ pub(crate) struct ScriptSyntax {
     // Oracle's SQL reads U+0000 and U+3000 as spaces, and `（`, `）`, `－-` and `／*` as `(`, `)`, `--` and `/*`.
     // Measured on 23ai.
     pub oracle_wide_forms: bool,
+    // CockroachDB reads `b'...'` as it reads `e'...'`, so a backslash escapes in it.
+    pub escape_bytes_prefix: bool,
+    // GoogleSQL quotes text in `'''` and three `"` too. No quote is doubled there, and a backslash escapes in every one.
+    pub triple_quotes: bool,
+    // Snowflake's `->>` ends a statement and starts the next, which reads its result.
+    pub pipe_chains: bool,
     pub word_start_extra: &'static [u8],
     pub word_part_extra: &'static [u8],
 }
@@ -146,27 +152,55 @@ pub(crate) struct ScriptRules {
     pub either: Either,
 }
 
-// The facts the servers behind one grammar disagree on. Nothing tells them apart before the text is sent, so a gate
-// reads it both ways; the editor splits it as `syntax` says.
+// The facts the servers behind one grammar disagree on, or that nobody measured. Nothing settles them before the text is
+// sent, so a gate reads it both ways; the editor splits it as `syntax` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Either {
     pub line_comment_ends_at_cr: bool,
+    pub nested_block_comments: bool,
+    pub alternative_quotes: bool,
+    pub pipe_chains: bool,
 }
 
 impl Either {
     const NOTHING: Either = Either {
         line_comment_ends_at_cr: false,
+        nested_block_comments: false,
+        alternative_quotes: false,
+        pipe_chains: false,
     };
 }
 
+type Flip = fn(&mut ScriptSyntax);
+
 impl ScriptRules {
-    // These rules first, then each other way a server may read `text`.
+    // These rules first, then each other way a server may read `text`, for the open facts it can turn on.
     pub fn every_way(&self, text: &str) -> Vec<ScriptRules> {
+        let Either {
+            line_comment_ends_at_cr,
+            nested_block_comments,
+            alternative_quotes,
+            pipe_chains,
+        } = self.either;
+        let flips: [(bool, Flip); 4] = [
+            (line_comment_ends_at_cr && holds_lone_carriage_return(text), |syntax| {
+                syntax.line_comment_ends_at_cr ^= true;
+            }),
+            (nested_block_comments && text.matches("/*").nth(1).is_some(), |syntax| {
+                syntax.nested_block_comments ^= true;
+            }),
+            (
+                alternative_quotes && (text.contains("q'") || text.contains("Q'")),
+                |syntax| {
+                    syntax.alternative_quotes ^= true;
+                },
+            ),
+            (pipe_chains && text.contains("->>"), |syntax| syntax.pipe_chains ^= true),
+        ];
         let mut ways = vec![*self];
-        if self.either.line_comment_ends_at_cr && holds_lone_carriage_return(text) {
-            let ends_at_cr = !self.syntax.line_comment_ends_at_cr;
+        for (_, flip) in flips.into_iter().filter(|(turns_on, _)| *turns_on) {
             ways.extend(ways.clone().into_iter().map(|mut rules| {
-                rules.syntax.line_comment_ends_at_cr = ends_at_cr;
+                flip(&mut rules.syntax);
                 rules
             }));
         }
@@ -216,6 +250,9 @@ const POSTGRESQL: ScriptRules = ScriptRules {
         user_variables: false,
         alternative_quotes: false,
         oracle_wide_forms: false,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         word_start_extra: b"",
         word_part_extra: b"$",
     },
@@ -253,6 +290,9 @@ const MYSQL: ScriptRules = ScriptRules {
         user_variables: true,
         alternative_quotes: false,
         oracle_wide_forms: false,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -260,6 +300,7 @@ const MYSQL: ScriptRules = ScriptRules {
     // 11.8 and OceanBase 4.3.5.
     either: Either {
         line_comment_ends_at_cr: true,
+        ..Either::NOTHING
     },
 };
 
@@ -273,6 +314,7 @@ const STARROCKS: ScriptRules = ScriptRules {
         executable_comments: false,
         ..MYSQL.syntax
     },
+    either: Either::NOTHING,
     ..MYSQL
 };
 
@@ -307,6 +349,9 @@ const SQLITE: ScriptRules = ScriptRules {
         user_variables: false,
         alternative_quotes: false,
         oracle_wide_forms: false,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -344,6 +389,9 @@ const MSSQL: ScriptRules = ScriptRules {
         user_variables: false,
         alternative_quotes: false,
         oracle_wide_forms: false,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         word_start_extra: b"@#",
         word_part_extra: b"@#$",
     },
@@ -381,6 +429,9 @@ const CLICKHOUSE: ScriptRules = ScriptRules {
         user_variables: false,
         alternative_quotes: false,
         oracle_wide_forms: false,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -418,6 +469,9 @@ const CQL: ScriptRules = ScriptRules {
         user_variables: false,
         alternative_quotes: false,
         oracle_wide_forms: false,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         word_start_extra: b"",
         word_part_extra: b"",
     },
@@ -465,6 +519,9 @@ const DUCKDB: ScriptRules = ScriptRules {
         user_variables: false,
         alternative_quotes: false,
         oracle_wide_forms: false,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         word_start_extra: DUCKDB_NAME_CONTROLS,
         word_part_extra: DUCKDB_NAME_PARTS,
     },
@@ -502,11 +559,97 @@ const ORACLE: ScriptRules = ScriptRules {
         user_variables: false,
         alternative_quotes: true,
         oracle_wide_forms: true,
+        escape_bytes_prefix: false,
+        triple_quotes: false,
+        pipe_chains: false,
         // `$IF`, `$END` and `$$PLSQL_UNIT` are PL/SQL's compile-time words.
         word_start_extra: b"$",
         word_part_extra: b"$#",
     },
     either: Either::NOTHING,
+};
+
+// Measured on 23.2, 24.3 and 26.4: PostgreSQL's reading, but only a line feed ends a line comment, a backslash escapes in
+// `b'...'`, and it is literal in `'...'`, since `standard_conforming_strings` cannot be turned off.
+const COCKROACHDB: ScriptRules = ScriptRules {
+    syntax: ScriptSyntax {
+        single_quote: quote(QuoteKind::StringLiteral, BackslashPolicy::Never),
+        line_comment_ends_at_cr: false,
+        escape_bytes_prefix: true,
+        ..POSTGRESQL.syntax
+    },
+    ..POSTGRESQL
+};
+
+// A database made in Oracle mode takes Oracle's `q'[...]'`. Not measured.
+const KINGBASEES: ScriptRules = ScriptRules {
+    either: Either {
+        alternative_quotes: true,
+        ..Either::NOTHING
+    },
+    ..POSTGRESQL
+};
+
+// Trino 479 and Presto 0.296, measured: block comments are flat, a carriage return ends a line comment and a backslash is
+// literal. Neither has `E'...'` or `$tag$`; Trino takes a function's body between two `$$`.
+const TRINO: ScriptRules = ScriptRules {
+    syntax: ScriptSyntax {
+        single_quote: quote(QuoteKind::StringLiteral, BackslashPolicy::Never),
+        escape_string_prefix: false,
+        escape_string_continues: false,
+        nested_block_comments: false,
+        dollar_quote: DollarQuote::Untagged,
+        ..POSTGRESQL.syntax
+    },
+    ..POSTGRESQL
+};
+
+// From Snowflake's reference: `//` opens a comment, a backslash escapes in `'...'`, `$$` quotes text and `->>` chains
+// statements. It leaves the rest open.
+const SNOWFLAKE: ScriptRules = ScriptRules {
+    parens_hold_semicolons: false,
+    syntax: ScriptSyntax {
+        single_quote: quote(QuoteKind::StringLiteral, BackslashPolicy::Always),
+        escape_string_prefix: false,
+        escape_string_continues: false,
+        slash_slash_comment: true,
+        nested_block_comments: false,
+        dollar_quote: DollarQuote::Untagged,
+        ..POSTGRESQL.syntax
+    },
+    either: Either {
+        line_comment_ends_at_cr: true,
+        nested_block_comments: true,
+        pipe_chains: true,
+        ..Either::NOTHING
+    },
+    ..POSTGRESQL
+};
+
+// From GoogleSQL's reference: `--` needs no blank after it, `/*! */` is a plain comment and there is no DELIMITER line.
+const BIGQUERY: ScriptRules = ScriptRules {
+    boundary: Boundary::Semicolon,
+    syntax: ScriptSyntax {
+        single_quote: quote(QuoteKind::StringLiteral, BackslashPolicy::Always),
+        double_quote: quote(QuoteKind::StringLiteral, BackslashPolicy::Always),
+        backtick: Some(quote(QuoteKind::QuotedIdentifier, BackslashPolicy::Always)),
+        dash_comment_needs_space: false,
+        executable_comments: false,
+        triple_quotes: true,
+        ..MYSQL.syntax
+    },
+    ..MYSQL
+};
+
+// SAP HANA Express 2.0, measured: block comments are flat and a carriage return ends a line comment. `[` opens an array's
+// index, not a name.
+const HANA: ScriptRules = ScriptRules {
+    syntax: ScriptSyntax {
+        nested_block_comments: false,
+        bracket_identifier: BracketIdentifier::None,
+        ..MSSQL.syntax
+    },
+    ..MSSQL
 };
 
 /// `None` for an engine whose language is not SQL.
@@ -515,6 +658,12 @@ pub(crate) fn rules_for(grammar: SqlGrammar) -> Option<&'static ScriptRules> {
         SqlGrammar::PostgreSql => Some(&POSTGRESQL),
         SqlGrammar::MySql => Some(&MYSQL),
         SqlGrammar::StarRocks => Some(&STARROCKS),
+        SqlGrammar::CockroachDb => Some(&COCKROACHDB),
+        SqlGrammar::KingbaseEs => Some(&KINGBASEES),
+        SqlGrammar::Trino => Some(&TRINO),
+        SqlGrammar::Snowflake => Some(&SNOWFLAKE),
+        SqlGrammar::BigQuery => Some(&BIGQUERY),
+        SqlGrammar::Hana => Some(&HANA),
         SqlGrammar::Sqlite => Some(&SQLITE),
         SqlGrammar::MsSql => Some(&MSSQL),
         SqlGrammar::ClickHouse => Some(&CLICKHOUSE),
@@ -552,6 +701,7 @@ mod tests {
                 executable_comments: my.syntax.executable_comments,
                 ..sr.syntax
             },
+            either: my.either,
             ..*sr
         };
         assert_eq!(&carried, my);

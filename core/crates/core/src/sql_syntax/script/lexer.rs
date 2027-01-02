@@ -150,6 +150,9 @@ impl<'a> Lexer<'a> {
                 self.plain(ScriptTokenKind::Whitespace, start + BYTE_ORDER_MARK.len())
             }
             b'-' if next == Some(b'-') && self.dash_comment_starts(start) => self.line_comment(start),
+            b'-' if self.syntax.pipe_chains && self.text[start..].starts_with("->>") => {
+                self.plain(ScriptTokenKind::Semicolon, start + 3)
+            }
             b'#' if self.hash_comment_starts(next) => self.line_comment(start),
             b'/' if next == Some(b'*') => self.comment(start),
             b'/' if next == Some(b'/') && self.syntax.slash_slash_comment => self.line_comment(start),
@@ -327,10 +330,33 @@ impl<'a> Lexer<'a> {
             QuoteKind::QuotedIdentifier => (ScriptTokenKind::QuotedIdentifier, OpenConstruct::QuotedIdentifier),
         };
         let quote = self.bytes[start];
-        match self.quote_end(start + 1, quote, backslash) {
+        let end = match self.syntax.triple_quotes {
+            true => self.googlesql_quote_end(start, quote, rule.kind),
+            false => self.quote_end(start + 1, quote, backslash),
+        };
+        match end {
             Some(end) => self.plain(kind, end),
             None => self.unterminated(start, construct),
         }
+    }
+
+    fn googlesql_quote_end(&self, start: usize, quote: u8, kind: QuoteKind) -> Option<usize> {
+        let triple = [quote; 3];
+        let closer = match kind == QuoteKind::StringLiteral && self.bytes[start..].starts_with(&triple) {
+            true => &triple[..],
+            false => &triple[..1],
+        };
+        let mut index = start + closer.len();
+        while let Some(&b) = self.bytes.get(index) {
+            if b == b'\\' {
+                index += 2;
+            } else if self.bytes[index..].starts_with(closer) {
+                return Some(index + closer.len());
+            } else {
+                index += 1;
+            }
+        }
+        None
     }
 
     fn quote_end(&self, from: usize, quote: u8, backslash: bool) -> Option<usize> {
@@ -645,11 +671,12 @@ impl<'a> Lexer<'a> {
         {
             return token;
         }
-        let is_escape_prefix = self.syntax.escape_string_prefix
-            && end == start + 1
-            && matches!(self.bytes[start], b'e' | b'E')
-            && self.bytes.get(end) == Some(&b'\'');
-        if is_escape_prefix {
+        let is_escape_prefix = match self.bytes[start] {
+            b'e' | b'E' => self.syntax.escape_string_prefix,
+            b'b' | b'B' => self.syntax.escape_bytes_prefix,
+            _ => false,
+        };
+        if is_escape_prefix && end == start + 1 && self.bytes.get(end) == Some(&b'\'') {
             return self.escape_string(start);
         }
         self.plain(ScriptTokenKind::Word, end)

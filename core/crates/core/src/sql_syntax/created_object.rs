@@ -113,7 +113,7 @@ impl<'a, I: Iterator<Item = ScriptToken>> Header<'a, I> {
             self.word(&["EXISTS"])?;
         }
         let name = self.unqualified_name()?;
-        let table = match self.grammar {
+        let table = match self.grammar.lexes_like() {
             SqlGrammar::MsSql if kind.eq_ignore_ascii_case("TRIGGER") => {
                 self.word(&["ON"])?;
                 // A DDL trigger fires ON DATABASE or ON ALL SERVER and takes no

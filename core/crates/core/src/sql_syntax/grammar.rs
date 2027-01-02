@@ -29,11 +29,18 @@ pub enum SqlGrammar {
     /// MySQL wire, but reads comments its own way (see rules_for). Listed
     /// last so the FFI grammar codes, which go by declaration order, stay put.
     StarRocks,
+    // Each of these borrows the grammar `lexes_like` names and reads comments or quotes its own way.
+    CockroachDb,
+    KingbaseEs,
+    Trino,
+    Snowflake,
+    BigQuery,
+    Hana,
 }
 
 impl SqlGrammar {
     /// The grammars that are SQL.
-    pub const SQL: [SqlGrammar; 8] = [
+    pub const SQL: [SqlGrammar; 15] = [
         SqlGrammar::PostgreSql,
         SqlGrammar::MySql,
         SqlGrammar::Sqlite,
@@ -42,6 +49,13 @@ impl SqlGrammar {
         SqlGrammar::DuckDb,
         SqlGrammar::Cql,
         SqlGrammar::Oracle,
+        SqlGrammar::StarRocks,
+        SqlGrammar::CockroachDb,
+        SqlGrammar::KingbaseEs,
+        SqlGrammar::Trino,
+        SqlGrammar::Snowflake,
+        SqlGrammar::BigQuery,
+        SqlGrammar::Hana,
     ];
 }
 
@@ -69,10 +83,10 @@ impl SqlGrammar {
         static GENERIC: GenericDialect = GenericDialect {};
 
         match self {
-            Self::PostgreSql => Some(&POSTGRES),
-            Self::MySql | Self::StarRocks => Some(&MYSQL),
+            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => Some(&POSTGRES),
+            Self::MySql | Self::StarRocks | Self::BigQuery => Some(&MYSQL),
             Self::Sqlite => Some(&SQLITE),
-            Self::MsSql => Some(&MSSQL),
+            Self::MsSql | Self::Hana => Some(&MSSQL),
             Self::ClickHouse => Some(&CLICKHOUSE),
             Self::DuckDb => Some(&DUCKDB),
             Self::Cql => Some(&GENERIC),
@@ -92,13 +106,14 @@ impl SqlGrammar {
         self.parser_dialect().is_some()
     }
 
-    /// The grammar whose rules a site should use when it cares only about
-    /// how the text lexes and formats, not how comments read: StarRocks is
-    /// MySQL everywhere but rules_for. Fold with this so a match keeps one
-    /// arm instead of two.
+    /// The grammar whose words, names and statements this one shares. A
+    /// site that compares grammars folds with this; only `rules_for` tells
+    /// the two apart, by how they read comments and quotes.
     pub const fn lexes_like(self) -> SqlGrammar {
         match self {
-            Self::StarRocks => Self::MySql,
+            Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => Self::PostgreSql,
+            Self::StarRocks | Self::BigQuery => Self::MySql,
+            Self::Hana => Self::MsSql,
             other => other,
         }
     }
@@ -109,8 +124,11 @@ mod tests {
     use super::SqlGrammar;
 
     #[test]
-    fn starrocks_lexes_like_mysql_and_is_sql() {
+    fn a_borrowed_grammar_names_its_family_and_is_sql() {
         assert_eq!(SqlGrammar::StarRocks.lexes_like(), SqlGrammar::MySql);
+        assert_eq!(SqlGrammar::BigQuery.lexes_like(), SqlGrammar::MySql);
+        assert_eq!(SqlGrammar::CockroachDb.lexes_like(), SqlGrammar::PostgreSql);
+        assert_eq!(SqlGrammar::Hana.lexes_like(), SqlGrammar::MsSql);
         assert_eq!(SqlGrammar::Oracle.lexes_like(), SqlGrammar::Oracle);
         assert!(SqlGrammar::StarRocks.is_sql());
     }

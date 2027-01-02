@@ -27,7 +27,7 @@ impl LexicalTracker {
         let mut escapes = current.backslash_escapes;
         for (target, value) in assignments {
             let target = target.to_ascii_lowercase();
-            match grammar {
+            match grammar.lexes_like() {
                 SqlGrammar::PostgreSql if setting_name(&target) == "standard_conforming_strings" => {
                     match unquoted(&value).to_ascii_lowercase().as_str() {
                         "on" | "true" | "1" => escapes = false,

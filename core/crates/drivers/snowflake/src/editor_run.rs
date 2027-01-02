@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use crate::connection::query_result;
 use crate::endpoint::SnowflakeEndpoint;
 
-const GRAMMAR: SqlGrammar = SqlGrammar::PostgreSql;
+const GRAMMAR: SqlGrammar = SqlGrammar::Snowflake;
 
 /// Run the editor's text as one statement. A script of several
 /// statements is a follow-up: the first pass runs one and refuses more.

@@ -309,7 +309,7 @@ pub(crate) fn dollar_tag_end(bytes: &[u8], at: usize) -> Option<usize> {
 /// comment runs on into such an exponent.
 pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<ServerReading>> {
     let mut readings = vec![ServerReading::Client];
-    if grammar == SqlGrammar::MsSql {
+    if grammar.lexes_like() == SqlGrammar::MsSql {
         readings.extend(tsql_readings(text));
     }
     if grammar == SqlGrammar::ClickHouse && text.contains('$') {
@@ -318,7 +318,7 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
     if grammar == SqlGrammar::DuckDb && unicode_spaces::any(text.as_bytes()) {
         readings.push(ServerReading::UnicodeSpacesInNames);
     }
-    if grammar != SqlGrammar::MySql {
+    if !matches!(grammar, SqlGrammar::MySql | SqlGrammar::StarRocks) {
         return Some(readings);
     }
     let bytes = text.as_bytes();

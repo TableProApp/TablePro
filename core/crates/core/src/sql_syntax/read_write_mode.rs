@@ -17,7 +17,7 @@ pub fn turns_read_write(sql: &str, grammar: SqlGrammar) -> bool {
     if turns_as_sent(sql, grammar, CLIENT_SPLITS) {
         return true;
     }
-    let letters = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite);
+    let letters = matches!(grammar.lexes_like(), SqlGrammar::PostgreSql | SqlGrammar::Sqlite);
     !letters && sql.contains(may_be_space) && turns_as_sent(&sql.replace(may_be_space, " "), grammar, CLIENT_SPLITS)
 }
 

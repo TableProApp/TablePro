@@ -181,10 +181,14 @@ const ORACLE: [BuiltinSnippet; 7] = [
 // The statements the editor offers on an engine of `grammar`. Redis and MongoDB are not SQL and have none.
 pub fn builtin_snippets(grammar: SqlGrammar) -> &'static [BuiltinSnippet] {
     match grammar {
-        SqlGrammar::PostgreSql => &POSTGRESQL,
-        SqlGrammar::MySql | SqlGrammar::StarRocks => &MYSQL,
+        SqlGrammar::PostgreSql
+        | SqlGrammar::CockroachDb
+        | SqlGrammar::KingbaseEs
+        | SqlGrammar::Trino
+        | SqlGrammar::Snowflake => &POSTGRESQL,
+        SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::BigQuery => &MYSQL,
         SqlGrammar::Sqlite => &SQLITE,
-        SqlGrammar::MsSql => &MSSQL,
+        SqlGrammar::MsSql | SqlGrammar::Hana => &MSSQL,
         SqlGrammar::ClickHouse => &CLICKHOUSE,
         SqlGrammar::DuckDb => &DUCKDB,
         SqlGrammar::Cql => &CQL,

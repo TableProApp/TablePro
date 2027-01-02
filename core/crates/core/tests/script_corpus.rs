@@ -1736,10 +1736,15 @@ fn byte_offset(text: &str, line: u64, column: u64) -> usize {
 
 fn sqlparser_semicolons(grammar: SqlGrammar, text: &str) -> Result<Vec<usize>, TokenizerError> {
     let dialect: &dyn Dialect = match grammar {
-        SqlGrammar::PostgreSql => &PostgreSqlDialect {},
-        SqlGrammar::MySql | SqlGrammar::StarRocks => &MySqlDialect {},
+        // An engine that borrows a grammar takes the tokenizer of the family `lexes_like` names.
+        SqlGrammar::PostgreSql
+        | SqlGrammar::CockroachDb
+        | SqlGrammar::KingbaseEs
+        | SqlGrammar::Trino
+        | SqlGrammar::Snowflake => &PostgreSqlDialect {},
+        SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::BigQuery => &MySqlDialect {},
         SqlGrammar::Sqlite => &SQLiteDialect {},
-        SqlGrammar::MsSql => &MsSqlDialect {},
+        SqlGrammar::MsSql | SqlGrammar::Hana => &MsSqlDialect {},
         SqlGrammar::ClickHouse => &ClickHouseDialect {},
         SqlGrammar::DuckDb => &DuckDbDialect {},
         SqlGrammar::Cql => &GenericDialect {},

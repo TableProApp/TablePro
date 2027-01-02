@@ -240,7 +240,7 @@ pub fn statement_access(sql: &str, grammar: SqlGrammar) -> StatementAccess {
     }
     let written = access_as_sent(sql, grammar, CLIENT_SPLITS);
     // PostgreSQL and SQLite read these characters as part of a name, or refuse them.
-    let letters = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite);
+    let letters = matches!(grammar.lexes_like(), SqlGrammar::PostgreSql | SqlGrammar::Sqlite);
     if written == StatementAccess::Destructive || letters || !sql.contains(may_be_space) {
         return written;
     }
@@ -342,7 +342,7 @@ fn access_of_code(code: &[Code<'_>], grammar: SqlGrammar) -> StatementAccess {
 /// PostgreSQL's `("analyze")`, and SQLite applies a PRAGMA while it
 /// compiles the EXPLAIN.
 fn plans_only(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
-    !matches!(grammar, SqlGrammar::MsSql | SqlGrammar::Oracle)
+    !matches!(grammar.lexes_like(), SqlGrammar::MsSql | SqlGrammar::Oracle)
         && code.first().is_some_and(|first| first.is_word(&EXPLAIN_VERBS))
         && !code.iter().any(|token| token.is_word(&["ANALYZE", "ANALYSE"]))
         && !quotes_an_option(code, grammar)
@@ -426,7 +426,7 @@ fn explained_pragma<'code, 'sql>(code: &'code [Code<'sql>], grammar: SqlGrammar)
 /// Whether a word in `part` writes wherever it stands. Every SHOW only
 /// reports, `SHOW CREATE TABLE` included.
 fn writes(part: &[Code<'_>], grammar: SqlGrammar) -> bool {
-    if grammar != SqlGrammar::MsSql && part.first().is_some_and(|first| first.is_word(&["SHOW"])) {
+    if grammar.lexes_like() != SqlGrammar::MsSql && part.first().is_some_and(|first| first.is_word(&["SHOW"])) {
         return false;
     }
     let follows = |index: usize, set: &[&str]| index > 0 && part[index - 1].is_word(set);
@@ -436,9 +436,9 @@ fn writes(part: &[Code<'_>], grammar: SqlGrammar) -> bool {
         Kind::Word => {
             !is_call(part, index)
                 && (is(token.text, &WRITE_WORDS)
-                    || (grammar == SqlGrammar::MsSql && is(token.text, &TSQL_WRITE_WORDS))
+                    || (grammar.lexes_like() == SqlGrammar::MsSql && is(token.text, &TSQL_WRITE_WORDS))
                     // `OPTION (USE HINT ('…'))` is a hint inside a read.
-                    || (grammar == SqlGrammar::MsSql && token.depth == 0 && is(token.text, &["USE"]))
+                    || (grammar.lexes_like() == SqlGrammar::MsSql && token.depth == 0 && is(token.text, &["USE"]))
                     || (is(token.text, &["SHARE"]) && follows(index, &["FOR", "KEY", "IN"]))
                     // `NEXT VALUE FOR` takes a number from a sequence.
                     || (is(token.text, &["VALUE"]) && follows(index, &["NEXT"]))
@@ -587,7 +587,7 @@ fn runs_duckdb_call(token: &Code<'_>, grammar: SqlGrammar) -> bool {
 
 /// The grammars whose scanner is PostgreSQL's, which reads `U&"…"`.
 pub(super) fn decodes_unicode_names(grammar: SqlGrammar) -> bool {
-    matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::DuckDb)
+    matches!(grammar.lexes_like(), SqlGrammar::PostgreSql | SqlGrammar::DuckDb)
 }
 
 /// A `U&"…"` name, whose prefix the lexer reads as the word `U` and `&`,
@@ -758,7 +758,7 @@ fn opens_as_read(part: &[Code<'_>], grammar: SqlGrammar) -> bool {
     match first.kind {
         Kind::Open => true,
         Kind::Word if is(first.text, &["PRAGMA"]) => grammar == SqlGrammar::Sqlite && reporting_pragma(part),
-        Kind::Word if grammar == SqlGrammar::MsSql => is(first.text, &TSQL_READ_VERBS),
+        Kind::Word if grammar.lexes_like() == SqlGrammar::MsSql => is(first.text, &TSQL_READ_VERBS),
         Kind::Word if grammar == SqlGrammar::Oracle => is(first.text, &ORACLE_READ_VERBS),
         // CQL's LIST ROLES, LIST USERS and LIST PERMISSIONS report.
         Kind::Word => is(first.text, &READ_VERBS) || (grammar == SqlGrammar::Cql && is(first.text, &["LIST"])),
@@ -992,7 +992,7 @@ fn statement_destroys(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
 }
 
 fn statement_starts(code: &[Code<'_>], grammar: SqlGrammar) -> Vec<usize> {
-    let verbs: &[&str] = match grammar {
+    let verbs: &[&str] = match grammar.lexes_like() {
         SqlGrammar::MsSql => &TSQL_STATEMENT_VERBS,
         _ => &STATEMENT_VERBS,
     };
@@ -1005,12 +1005,14 @@ fn statement_starts(code: &[Code<'_>], grammar: SqlGrammar) -> Vec<usize> {
             Some(before) if token.is_word(&["DELETE", "UPDATE"]) && before.kind == Kind::Open => true,
             // A T-SQL DELETE or UPDATE never holds a SELECT outside
             // parentheses, so one there ends it, a cursor's after FOR too.
-            Some(_) if grammar == SqlGrammar::MsSql && token.depth == 0 && token.is_word(&["SELECT"]) => true,
+            Some(_) if grammar.lexes_like() == SqlGrammar::MsSql && token.depth == 0 && token.is_word(&["SELECT"]) => {
+                true
+            }
             Some(before) if token.depth == 0 && token.is_word(verbs) => {
                 let led_in = leads_in(before, &code[index..], grammar, lead) || before.kind == Kind::Comma;
                 let alters = lead.is_some_and(|lead| is(lead, &["ALTER"]))
                     && token.is_word(&["DROP", "ALTER"])
-                    && !(grammar == SqlGrammar::MsSql && drops_an_object(&code[index..]));
+                    && !(grammar.lexes_like() == SqlGrammar::MsSql && drops_an_object(&code[index..]));
                 !led_in && !alters
             }
             Some(_) => false,
@@ -1035,7 +1037,7 @@ fn leads_in(before: &Code<'_>, code: &[Code<'_>], grammar: SqlGrammar, lead: Opt
     if grammar == SqlGrammar::Oracle && (before.is_word(&ORACLE_CLAUSE_WORDS) || is_oracle_dot(before)) {
         return true;
     }
-    if grammar != SqlGrammar::MsSql {
+    if grammar.lexes_like() != SqlGrammar::MsSql {
         return before.is_word(&CLAUSE_WORDS);
     }
     if !before.is_word(&["ON"]) {
@@ -1073,7 +1075,7 @@ fn segment_destroys(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
         return false;
     }
     // T-SQL's UPDATE STATISTICS refreshes the optimizer's numbers.
-    if grammar == SqlGrammar::MsSql && code.get(1).is_some_and(|next| next.is_word(&["STATISTICS"])) {
+    if grammar.lexes_like() == SqlGrammar::MsSql && code.get(1).is_some_and(|next| next.is_word(&["STATISTICS"])) {
         return false;
     }
     let depth = lead.depth;
@@ -1133,7 +1135,7 @@ mod tests {
         }
         for grammar in SqlGrammar::SQL
             .into_iter()
-            .filter(|grammar| !matches!(grammar, SqlGrammar::MsSql | SqlGrammar::Oracle))
+            .filter(|grammar| !matches!(grammar.lexes_like(), SqlGrammar::MsSql | SqlGrammar::Oracle))
         {
             assert_eq!(
                 access("EXPLAIN SELECT * FROM orders", grammar),
@@ -1439,7 +1441,7 @@ mod tests {
         // T-SQL has no ON CONFLICT, and DO is a name there.
         for grammar in SqlGrammar::SQL
             .into_iter()
-            .filter(|grammar| *grammar != SqlGrammar::MsSql)
+            .filter(|grammar| grammar.lexes_like() != SqlGrammar::MsSql)
         {
             let sql = "INSERT INTO orders VALUES (1) ON CONFLICT (id) DO UPDATE SET total = 0";
             assert_ne!(access(sql, grammar), StatementAccess::Destructive, "{grammar:?}: {sql}");

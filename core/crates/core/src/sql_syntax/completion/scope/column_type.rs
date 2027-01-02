@@ -69,7 +69,7 @@ fn altered_table(lexemes: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<TableRef
     if grammar != SqlGrammar::Sqlite && word_at(0, "IF") && word_at(1, "EXISTS") {
         at = 2;
     }
-    if grammar == SqlGrammar::PostgreSql && word_at(at, "ONLY") {
+    if grammar.lexes_like() == SqlGrammar::PostgreSql && word_at(at, "ONLY") {
         at += 1;
     }
     let stored = |lexeme: &Lexeme<'_>| {
@@ -77,7 +77,7 @@ fn altered_table(lexemes: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<TableRef
         // SAP HANA reads SQL Server's grammar and stores an unquoted name in upper case. Only an engine whose storage
         // limits the types is asked for it, and SQL Server is not one.
         Some(
-            match grammar == SqlGrammar::MsSql && lexeme.kind == ScriptTokenKind::Word {
+            match grammar.lexes_like() == SqlGrammar::MsSql && lexeme.kind == ScriptTokenKind::Word {
                 true => name.to_uppercase(),
                 false => name,
             },
@@ -106,7 +106,7 @@ fn alter_type_clause(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
     let Some(head) = strip_word(before, "TYPE") else {
         return false;
     };
-    let head = match grammar {
+    let head = match grammar.lexes_like() {
         SqlGrammar::PostgreSql | SqlGrammar::DuckDb => strip_words(head, &["SET", "DATA"]),
         SqlGrammar::ClickHouse => head,
         _ => return false,
@@ -133,7 +133,7 @@ fn is_column_name(lexeme: &Lexeme<'_>, grammar: SqlGrammar) -> bool {
 // engine may take the word as a column's name elsewhere.
 fn starts_table_element(lexeme: &Lexeme<'_>, grammar: SqlGrammar) -> bool {
     const ALL: [&str; 5] = ["CHECK", "CONSTRAINT", "FOREIGN", "PRIMARY", "UNIQUE"];
-    let own: &[&str] = match grammar {
+    let own: &[&str] = match grammar.lexes_like() {
         SqlGrammar::PostgreSql => &["EXCLUDE"],
         SqlGrammar::MySql => &["FULLTEXT", "INDEX", "KEY", "PERIOD", "SPATIAL"],
         SqlGrammar::MsSql => &["INDEX", "PERIOD"],
@@ -187,7 +187,7 @@ fn create_table_head(before_paren: &[Lexeme<'_>], grammar: SqlGrammar) -> Option
     let rest = strip_word(rest, "TABLE")?;
     let (rest, row_store) = strip_table_modifiers(rest);
     let rest = strip_words(rest, &["OR", "REPLACE"]);
-    ends_with_word(rest, "CREATE").then_some(row_store && grammar == SqlGrammar::MsSql)
+    ends_with_word(rest, "CREATE").then_some(row_store && grammar.lexes_like() == SqlGrammar::MsSql)
 }
 
 // SAP HANA's COLUMN, ROW and HISTORY among them, and whether they make a row table: ROW does, and so does TEMPORARY
@@ -220,7 +220,8 @@ fn strip_table_modifiers<'a, 'b>(mut rest: &'a [Lexeme<'b>]) -> (&'a [Lexeme<'b>
 // SQLite's STRICT takes only its own types.
 fn created_column(after: &[Lexeme<'_>], grammar: SqlGrammar, row_store: bool) -> Option<ColumnSlot> {
     let options = after_list(after);
-    if fills_from_query(options, grammar) && !matches!(grammar, SqlGrammar::MySql | SqlGrammar::ClickHouse) {
+    if fills_from_query(options, grammar) && !matches!(grammar.lexes_like(), SqlGrammar::MySql | SqlGrammar::ClickHouse)
+    {
         return None;
     }
     Some(ColumnSlot {
@@ -261,7 +262,7 @@ fn fills_from_query(options: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
         QUERY_STARTS.iter().any(|start| word.is_word(start))
             || (grammar == SqlGrammar::DuckDb && DUCKDB_QUERY_STARTS.iter().any(|start| word.is_word(start)))
     };
-    let as_at = if grammar == SqlGrammar::MsSql {
+    let as_at = if grammar.lexes_like() == SqlGrammar::MsSql {
         // A SQL Server batch goes on to its next statement, so SAP HANA's AS has to come first.
         options.first().is_some_and(|first| first.is_word("AS")).then_some(0)
     } else {
@@ -304,11 +305,17 @@ fn column_action(name: &Lexeme<'_>, head: &[Lexeme<'_>], grammar: SqlGrammar, li
     let modify = verb.is_word("MODIFY");
     let alter = verb.is_word("ALTER");
     let written = match grammar {
-        SqlGrammar::PostgreSql | SqlGrammar::DuckDb | SqlGrammar::Sqlite => add && !listed,
-        SqlGrammar::MySql | SqlGrammar::StarRocks => add || (modify && !listed),
+        SqlGrammar::PostgreSql
+        | SqlGrammar::CockroachDb
+        | SqlGrammar::KingbaseEs
+        | SqlGrammar::Trino
+        | SqlGrammar::Snowflake
+        | SqlGrammar::DuckDb
+        | SqlGrammar::Sqlite => add && !listed,
+        SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::BigQuery => add || (modify && !listed),
         SqlGrammar::ClickHouse => (add || modify) && column && !listed,
         // SQL Server writes ADD and ALTER COLUMN, SAP HANA ADD (...) and ALTER (...).
-        SqlGrammar::MsSql => (add && !column) || (alter && column != listed),
+        SqlGrammar::MsSql | SqlGrammar::Hana => (add && !column) || (alter && column != listed),
         SqlGrammar::Cql => add && !column,
         SqlGrammar::Oracle => (add || modify) && !column,
         SqlGrammar::Redis
@@ -329,7 +336,7 @@ fn column_action(name: &Lexeme<'_>, head: &[Lexeme<'_>], grammar: SqlGrammar, li
 
 // MySQL's `CHANGE [COLUMN] [IF EXISTS] old new`: the type follows the new name, never the old one.
 fn changed_column(rest: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<ColumnSlot> {
-    if grammar != SqlGrammar::MySql {
+    if grammar.lexes_like() != SqlGrammar::MySql {
         return None;
     }
     let (old, head) = rest.split_last()?;
@@ -361,7 +368,7 @@ fn starts_an_action(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
         && last.is_punct(",")
     {
         return matches!(
-            grammar,
+            grammar.lexes_like(),
             SqlGrammar::PostgreSql | SqlGrammar::MySql | SqlGrammar::ClickHouse
         ) && innermost_open(before, rest.len(), grammar).is_none();
     }
@@ -380,7 +387,7 @@ fn starts_an_action(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
 // SQL Server adds more columns after one ADD, each after a comma and none in parentheses. CQL takes several only in
 // parentheses (Cassandra 5.0 `Parser.g`, alterTableStatement).
 fn added_after_comma(rest: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
-    if grammar != SqlGrammar::MsSql {
+    if grammar.lexes_like() != SqlGrammar::MsSql {
         return false;
     }
     let Some(actions) = alter_table_actions(rest) else {

@@ -39,7 +39,7 @@ pub(crate) async fn stream(
     sink: &mut dyn ResultSink,
 ) -> Result<StreamSummary, DriverError> {
     if let ReadStatement::User(sql) = read {
-        refuse_transaction_control(sql.as_str(), conforming)?;
+        refuse_transaction_control(sql.as_str(), product.grammar(), conforming)?;
     }
     client
         .batch_execute(&begin(product))
@@ -73,10 +73,10 @@ pub(crate) async fn stream(
 /// SQL that would end it, or a routine that may, is refused before
 /// anything is sent. The server reads the whole text before it runs any
 /// of it, so the split is the one the session's setting gives.
-fn refuse_transaction_control(sql: &str, conforming: bool) -> Result<(), DriverError> {
+fn refuse_transaction_control(sql: &str, grammar: SqlGrammar, conforming: bool) -> Result<(), DriverError> {
     let plan = ScriptPlan::build(
         sql,
-        SqlGrammar::PostgreSql,
+        grammar,
         LexicalSettings {
             backslash_escapes: !conforming,
         },
@@ -161,14 +161,14 @@ mod tests {
 
     fn guarded(sql: &str, conforming: bool) -> bool {
         matches!(
-            refuse_transaction_control(sql, conforming),
+            refuse_transaction_control(sql, SqlGrammar::PostgreSql, conforming),
             Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))
         )
     }
 
     #[test]
     fn user_sql_that_would_end_the_read_only_transaction_is_refused() {
-        assert!(refuse_transaction_control("SELECT 1; SELECT 2", true).is_ok());
+        assert!(refuse_transaction_control("SELECT 1; SELECT 2", SqlGrammar::PostgreSql, true).is_ok());
         for sql in ["COMMIT; DELETE FROM t", "SELECT 1; ROLLBACK", "CALL p()", "BEGIN"] {
             assert!(guarded(sql, true), "{sql}");
         }

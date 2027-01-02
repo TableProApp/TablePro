@@ -115,8 +115,8 @@ impl EditorSession for HanaEditorSession {
 /// HANA has no read-only session, so the editor itself refuses anything
 /// but a single plain read when the connection is read-only.
 fn reads_only(sql: &str) -> bool {
-    let plan = ScriptPlan::build(sql, SqlGrammar::MsSql, LexicalSettings::default_for(SqlGrammar::MsSql));
-    plan.batches().len() <= 1 && statement_access(sql, SqlGrammar::MsSql) == StatementAccess::Read
+    let plan = ScriptPlan::build(sql, SqlGrammar::Hana, LexicalSettings::default_for(SqlGrammar::Hana));
+    plan.batches().len() <= 1 && statement_access(sql, SqlGrammar::Hana) == StatementAccess::Read
 }
 
 #[cfg(test)]

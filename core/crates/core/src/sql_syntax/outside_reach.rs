@@ -346,7 +346,7 @@ pub fn reaches_outside_database(sql: &str, grammar: SqlGrammar) -> bool {
     if reaches_as_sent(sql, grammar, CLIENT_SPLITS) {
         return true;
     }
-    let letters = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite);
+    let letters = matches!(grammar.lexes_like(), SqlGrammar::PostgreSql | SqlGrammar::Sqlite);
     !letters && sql.contains(may_be_space) && reaches_as_sent(&sql.replace(may_be_space, " "), grammar, CLIENT_SPLITS)
 }
 
@@ -396,7 +396,7 @@ fn parts_reach(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
                 || (0..part.len()).any(|index| {
                     calls_outside(part, index, grammar, &selected) || copies_in_cte_body(part, index, grammar)
                 })
-                || (grammar == SqlGrammar::MsSql && holds_tsql_file_statement(part))
+                || (grammar.lexes_like() == SqlGrammar::MsSql && holds_tsql_file_statement(part))
                 || (grammar == SqlGrammar::Oracle && oracle_reaches(part))
                 || (grammar == SqlGrammar::DuckDb && duckdb_reads_a_file_as_a_table(part))
                 || (grammar == SqlGrammar::DuckDb && names_duckdb_pragma(part))

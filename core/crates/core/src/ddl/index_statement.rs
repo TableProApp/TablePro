@@ -60,7 +60,7 @@ impl<'a> IndexStatement<'a> {
         }
         // PostgreSQL prints ONLY for a partitioned table's index, and it
         // goes with the table's name.
-        let only = grammar == SqlGrammar::PostgreSql && statement.is_word(on + 1, "ONLY");
+        let only = grammar.lexes_like() == SqlGrammar::PostgreSql && statement.is_word(on + 1, "ONLY");
         statement.table = on + 1..statement.name(on + 1 + usize::from(only))?.end;
         let end = statement.end();
         statement.placement = statement.placement_before(end, grammar);
@@ -143,7 +143,7 @@ impl<'a> IndexStatement<'a> {
     /// PostgreSQL's and Oracle's TABLESPACE clause, or SQL Server's ON after the keys,
     /// with the partitioning column a scheme takes.
     fn placement_before(&self, end: usize, grammar: SqlGrammar) -> Option<Range<usize>> {
-        let word = match grammar {
+        let word = match grammar.lexes_like() {
             SqlGrammar::PostgreSql | SqlGrammar::Oracle => "TABLESPACE",
             SqlGrammar::MsSql => "ON",
             _ => return None,

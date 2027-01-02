@@ -35,11 +35,11 @@ pub fn may_last_unanswered(text: &str, grammar: SqlGrammar, in_transaction: bool
 fn may_commit<'a>(words: &mut impl Iterator<Item = &'a str>, grammar: SqlGrammar) -> bool {
     let is = |word: &str, set: &[&str]| set.iter().any(|verb| word.eq_ignore_ascii_case(verb));
     // A batch needs no `;` between its statements, and a procedure in it may commit.
-    if grammar == SqlGrammar::MsSql {
+    if grammar.lexes_like() == SqlGrammar::MsSql {
         return words.any(|word| is(word, &["COMMIT", "EXEC", "EXECUTE"]));
     }
     let Some(first) = words.next() else { return false };
-    match grammar {
+    match grammar.lexes_like() {
         SqlGrammar::Redis => is(first, &["EXEC"]),
         SqlGrammar::MySql => {
             is(first, &["COMMIT"])

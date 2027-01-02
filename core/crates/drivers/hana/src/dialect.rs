@@ -46,7 +46,7 @@ impl SqlDialect for HanaDialect {
         }
     }
     fn grammar(&self) -> SqlGrammar {
-        SqlGrammar::MsSql
+        SqlGrammar::Hana
     }
     fn data_types(&self) -> &'static [&'static str] {
         DATA_TYPES
@@ -107,16 +107,16 @@ impl SqlDialect for HanaDialect {
     }
     fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
         Ok(ColumnType::untyped_text(
-            parse_type(SqlGrammar::MsSql, text, MAX_TYPE_LEN)?.text,
+            parse_type(SqlGrammar::Hana, text, MAX_TYPE_LEN)?.text,
         ))
     }
     fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
         Ok(SqlExpression::from_catalog_text(
-            parse_expression(SqlGrammar::MsSql, text, MAX_EXPRESSION_LEN)?.text,
+            parse_expression(SqlGrammar::Hana, text, MAX_EXPRESSION_LEN)?.text,
         ))
     }
     fn history_recording(&self, sql: &str) -> HistoryRecording {
-        SqlGrammar::MsSql.history_recording(sql)
+        SqlGrammar::Hana.history_recording(sql)
     }
 }
 
