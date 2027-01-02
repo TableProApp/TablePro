@@ -37,6 +37,10 @@ Same as MySQL: `Disable`, `Prefer` (the default), `Require`, `VerifyFull`, with 
 
 `ReadOnlyEnforcement::SessionDefault`. A read-only workspace refuses saves in the write path before anything is sent (`precheck`). StarRocks sends no session statement to hold the connection read-only, so a read-only editor tab is advisory, not server-enforced.
 
+## Reaching outside the database
+
+The FILES table function reads external object storage (S3, HDFS, Azure), and LOAD opens a Broker Load from it. Both count as reaching outside the database (`reaches_outside_database`), so the MCP server holds them for a person to run.
+
 ## Stops and timeouts
 
 `query_timeout` bounds every statement, in whole seconds up to 259200 (three days); StarRocks has no "no limit", so a lifted bound becomes that ceiling. A stop is `KILL QUERY <connection id>` on a control connection over the same route, as in MySQL (`StatementStop::Server`, `StopDelivery::OutOfBand(StopScope::Connection)`).
