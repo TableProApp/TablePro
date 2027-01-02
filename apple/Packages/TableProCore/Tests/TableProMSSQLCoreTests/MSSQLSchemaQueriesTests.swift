@@ -297,7 +297,7 @@ struct MSSQLSchemaQueriesTests {
         #expect(sql.contains("AND i.is_primary_key = 0"))
         #expect(sql.contains("AND i.is_unique_constraint = 0"))
         #expect(sql.contains("WHERE i.object_id = OBJECT_ID(N'[dbo].[orders]')"))
-        #expect(sql.contains("ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal"))
+        #expect(sql.contains("ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id"))
     }
 
     // Read as no default, a new row in the grid would write NULL over it.
@@ -327,6 +327,36 @@ struct MSSQLSchemaQueriesTests {
         #expect(MSSQLSchemaQueries.indexFilter(definition: nil, hasFilter: true) == MSSQLSchemaQueries.unreadIndexFilter)
         #expect(MSSQLSchemaQueries.indexFilter(definition: "([a]>(0))", hasFilter: true) == "([a]>(0))")
         #expect(MSSQLSchemaQueries.indexFilter(definition: nil, hasFilter: false) == nil)
+    }
+
+    // Read as a key, `UNIQUE (a) INCLUDE (b)` was written as `UNIQUE (b, a)`, which accepts two rows with the same `a`.
+    @Test func testAnIndexListKeepsStoredColumnsOutOfTheKey() {
+        let list = MSSQLSchemaQueries.indexList(rows: [
+            ["cover", "1", "0", "b", "NONCLUSTERED", nil, "0", "1", "0"],
+            ["cover", "1", "0", "a", "NONCLUSTERED", nil, "0", "0", "1"],
+            ["cs", "0", "0", "a", "NONCLUSTERED COLUMNSTORE", "([c]>(1))", "1", "0", "0"],
+            ["hidden", "0", "0", "a", "NONCLUSTERED", nil, "1", "0", "0"],
+        ])
+        #expect(list.map(\.name) == ["cover", "cs", "hidden"])
+        #expect(list.map(\.keyColumns) == [["a"], ["a"], ["a"]])
+        #expect(list.map(\.includedColumns) == [["b"], [], []])
+        #expect(list.map(\.descendingColumns) == [["a"], [], []])
+        #expect(list.map(\.filter) == [nil, "([c]>(1))", MSSQLSchemaQueries.unreadIndexFilter])
+        #expect(list.map(\.isUnique) == [true, false, false])
+    }
+
+    // `sys.index_columns` lists the partition column of an index too, with `key_ordinal` 0 and not as included.
+    @Test func testIndexReadsLeaveOutThePartitionColumn() {
+        let isKey = "(ic.key_ordinal > 0 OR i.type NOT IN (1, 2))"
+        let withIncluded = [
+            MSSQLSchemaQueries.indexesWithFilters(schema: "dbo", table: "orders"),
+            MSSQLSchemaQueries.indexDefinitions(schema: "dbo", table: "orders"),
+        ]
+        for sql in withIncluded {
+            #expect(sql.contains("AND (\(isKey) OR ic.is_included_column = 1)"))
+            #expect(sql.contains("CASE WHEN \(isKey) THEN 0 ELSE 1 END AS is_included"))
+        }
+        #expect(MSSQLSchemaQueries.indexes(schema: "dbo", table: "orders").contains("AND \(isKey)\n"))
     }
 
     @Test func testParseKeyConstraintRow() throws {

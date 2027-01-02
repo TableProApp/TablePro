@@ -160,6 +160,8 @@ struct CrossEngineIndexTypeTests {
         #expect(resolve(.fulltext, .mysql, .mariadb) == .fulltext)
         #expect(resolve(.fulltext, .mysql, .postgresql) == nil)
         #expect(resolve(.spgist, .postgresql, .mysql) == nil)
+        #expect(resolve(.init(rawValue: "CLUSTERED COLUMNSTORE"), .mssql, .postgresql) == nil)
+        #expect(resolve(.nonclustered, .mssql, .postgresql) == .btree)
         #expect(resolve(.spgist, .postgresql, .cockroachdb) == .spgist)
     }
 

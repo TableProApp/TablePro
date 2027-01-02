@@ -125,32 +125,21 @@ extension MSSQLPluginDriver {
         let result = try await execute(
             query: MSSQLSchemaQueries.indexesWithFilters(schema: effectiveSchema(schema), table: table)
         )
-        var indexMap: [String: (unique: Bool, primary: Bool, columns: [String], type: String, filter: String?)] = [:]
-        for row in result.rows {
-            guard let idxName = row[safe: 0]?.asText,
-                  let colName = row[safe: 3]?.asText else { continue }
-            let isUnique = (row[safe: 1]?.asText) == "1"
-            let isPrimary = (row[safe: 2]?.asText) == "1"
-            if indexMap[idxName] == nil {
-                indexMap[idxName] = (
-                    unique: isUnique,
-                    primary: isPrimary,
-                    columns: [],
-                    type: row[safe: 4]?.asText ?? "NONCLUSTERED",
-                    filter: MSSQLSchemaQueries.indexFilter(
-                        definition: row[safe: 5]?.asText, hasFilter: row[safe: 6]?.asText == "1"
-                    ))
-            }
-            indexMap[idxName]?.columns.append(colName)
-        }
-        return indexMap.map { name, info in
+        return MSSQLSchemaQueries.indexList(rows: result.rows.map { $0.map(\.asText) }).map { index in
             PluginIndexInfo(
-                name: name,
-                columns: info.columns,
-                isUnique: info.unique,
-                isPrimary: info.primary,
-                type: info.type,
-                whereClause: info.filter
+                name: index.name,
+                columns: index.keyColumns,
+                isUnique: index.isUnique,
+                isPrimary: index.isPrimary,
+                type: index.kind,
+                whereClause: index.filter,
+                expressions: nil,
+                includedColumns: index.includedColumns.isEmpty ? nil : index.includedColumns,
+                ddlMethodAndKeys: nil,
+                ddlWhereClause: nil,
+                isValid: nil,
+                descendingColumns: index.descendingColumns.isEmpty ? nil : index.descendingColumns,
+                isConstraint: nil
             )
         }.sorted { $0.name < $1.name }
     }

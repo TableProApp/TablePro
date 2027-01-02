@@ -138,6 +138,9 @@ internal enum CrossEngineIndexTranslator {
             return family == .mysql ? type : nil
         case .gin, .gist, .brin, .spgist:
             return family == .postgres ? type : nil
+        // It holds the whole table, or columns no key could: as a b-tree it is another index, or refused.
+        case _ where type.rawValue.hasSuffix(" COLUMNSTORE"):
+            return nil
         default:
             guard accessMethodSources.contains(source) else { return .btree }
             return family == .postgres ? type : nil
