@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::SqlGrammar;
+use super::keyword_letters::with_ascii_letters;
 use super::script::{LexicalSettings, ScriptPlan};
 use super::statement_tokens::{StatementToken, lex_statements, statements_of};
 
@@ -37,6 +38,14 @@ const PG_SESSION_LOCKS: [&str; 4] = [
 /// What a session that held `held` holds after `sql` was sent on it. A statement that did not complete may have set
 /// something up before it ended, but clears nothing. MySQL's executable comments count whichever versions run them.
 pub fn session_state_after(sql: &str, grammar: SqlGrammar, held: &Held, completed: bool) -> Held {
+    let mut after = state_as_written(sql, grammar, held, completed);
+    if let Some(read) = with_ascii_letters(&sql[..sql.floor_char_boundary(READ_BYTES)], grammar) {
+        after.extend(state_as_written(&read, grammar, held, completed));
+    }
+    after
+}
+
+fn state_as_written(sql: &str, grammar: SqlGrammar, held: &Held, completed: bool) -> Held {
     let head = &sql[..sql.floor_char_boundary(READ_BYTES)];
     let after = |plan: &ScriptPlan| {
         let mut held = held.clone();

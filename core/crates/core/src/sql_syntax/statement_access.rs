@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::history_recording::string_value;
+use crate::sql_syntax::keyword_letters::with_ascii_letters;
 use crate::sql_syntax::script::field_selection::field_selections;
 use crate::sql_syntax::script::lexer::unquoted_name;
 use crate::sql_syntax::script::{ScriptPlan, ScriptToken, ScriptTokenKind};
@@ -227,6 +228,14 @@ const TSQL_DROPPED_OBJECTS: [&str; 48] = [
 /// on the server's version. Each piece a `DELIMITER` line cuts it into is
 /// read on its own too, since a client sends them apart.
 pub fn statement_access(sql: &str, grammar: SqlGrammar) -> StatementAccess {
+    let written = access_as_written(sql, grammar);
+    match with_ascii_letters(sql, grammar) {
+        Some(read) => written.max(access_as_written(&read, grammar)),
+        None => written,
+    }
+}
+
+fn access_as_written(sql: &str, grammar: SqlGrammar) -> StatementAccess {
     match grammar {
         SqlGrammar::Redis => return crate::sql_syntax::redis::script_access(sql),
         SqlGrammar::Mongo => return crate::sql_syntax::mongo::script_access(sql),

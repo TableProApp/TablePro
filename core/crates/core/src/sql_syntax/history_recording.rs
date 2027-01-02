@@ -1,5 +1,6 @@
 use super::SqlGrammar;
 use super::credential_rules::CredentialRules;
+use super::keyword_letters::with_ascii_letters;
 use super::script::ScriptPlan;
 use super::script::lexer::alternative_closer;
 use super::statement_access::CLIENT_SPLITS;
@@ -35,6 +36,15 @@ const MAX_BODY_DEPTH: u8 = 4;
 /// arguments, so they are read by the rules in `sql_syntax::redis` and
 /// `sql_syntax::mongo`, and `rules` is not consulted.
 pub fn classify_for_history(grammar: SqlGrammar, rules: &CredentialRules, sql: &str) -> HistoryRecording {
+    match classify_as_written(grammar, rules, sql) {
+        HistoryRecording::Record => with_ascii_letters(sql, grammar).map_or(HistoryRecording::Record, |read| {
+            classify_as_written(grammar, rules, &read)
+        }),
+        withheld => withheld,
+    }
+}
+
+fn classify_as_written(grammar: SqlGrammar, rules: &CredentialRules, sql: &str) -> HistoryRecording {
     match grammar {
         SqlGrammar::Redis => return crate::sql_syntax::redis::history_recording(sql),
         SqlGrammar::Mongo => return crate::sql_syntax::mongo::history_recording(sql),

@@ -1,4 +1,5 @@
 use crate::sql_syntax::SqlGrammar;
+use crate::sql_syntax::keyword_letters::with_ascii_letters;
 use crate::sql_syntax::script::field_selection::field_selections;
 use crate::sql_syntax::script::{ScriptPlan, ScriptToken, ScriptTokenKind};
 use crate::sql_syntax::state_changing_functions::folded;
@@ -343,6 +344,11 @@ pub fn reaches_outside_database(sql: &str, grammar: SqlGrammar) -> bool {
     if matches!(grammar, SqlGrammar::Redis | SqlGrammar::Mongo) {
         return false;
     }
+    reaches_as_written(sql, grammar)
+        || with_ascii_letters(sql, grammar).is_some_and(|read| reaches_as_written(&read, grammar))
+}
+
+fn reaches_as_written(sql: &str, grammar: SqlGrammar) -> bool {
     if reaches_as_sent(sql, grammar, CLIENT_SPLITS) {
         return true;
     }

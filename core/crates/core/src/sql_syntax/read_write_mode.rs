@@ -1,4 +1,5 @@
 use crate::sql_syntax::SqlGrammar;
+use crate::sql_syntax::keyword_letters::with_ascii_letters;
 use crate::sql_syntax::script::{ScriptPlan, ScriptToken};
 use crate::sql_syntax::statement_access::{
     CLIENT_SPLITS, Code, Kind, code_of, decodes_unicode_names, is, may_be_space, spelled_in_escapes, split_at_blanks,
@@ -11,9 +12,12 @@ const READ_ONLY_SETTINGS: [&str; 3] = ["transaction_read_only", "default_transac
 // A statement that makes a transaction or the session read-write, or sets or resets a read-only setting. A function
 // it calls is out of sight, so a session read-only only by its default can still be turned off.
 pub fn turns_read_write(sql: &str, grammar: SqlGrammar) -> bool {
-    if !grammar.is_sql() {
-        return false;
-    }
+    grammar.is_sql()
+        && (turns_as_written(sql, grammar)
+            || with_ascii_letters(sql, grammar).is_some_and(|read| turns_as_written(&read, grammar)))
+}
+
+fn turns_as_written(sql: &str, grammar: SqlGrammar) -> bool {
     if turns_as_sent(sql, grammar, CLIENT_SPLITS) {
         return true;
     }
@@ -105,9 +109,12 @@ const SET_REACHES_BEYOND_SESSION: [&str; 5] = ["GLOBAL", "PASSWORD", "PROPERTY",
 /// server or a principal is a write and is not one of these. Read every way the server may; one statement that is
 /// neither makes the whole false.
 pub fn only_changes_the_session(sql: &str, grammar: SqlGrammar) -> bool {
-    if !grammar.is_sql() {
-        return false;
-    }
+    grammar.is_sql()
+        && only_the_session_as_written(sql, grammar)
+        && with_ascii_letters(sql, grammar).is_none_or(|read| only_the_session_as_written(&read, grammar))
+}
+
+fn only_the_session_as_written(sql: &str, grammar: SqlGrammar) -> bool {
     let Some(mut plans) = ScriptPlan::server_readings(sql, grammar) else {
         return false;
     };

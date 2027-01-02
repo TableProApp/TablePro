@@ -1,4 +1,5 @@
 use super::SqlGrammar;
+use super::keyword_letters::with_ascii_letters;
 use super::script::{ScriptPlan, ScriptTokenKind};
 use super::statement_access::{StatementAccess, statement_access};
 
@@ -19,6 +20,11 @@ pub fn may_last_unanswered(text: &str, grammar: SqlGrammar, in_transaction: bool
     if !in_transaction {
         return statement_access(text, grammar) != StatementAccess::Read;
     }
+    commits_as_written(text, grammar)
+        || with_ascii_letters(text, grammar).is_some_and(|read| commits_as_written(&read, grammar))
+}
+
+fn commits_as_written(text: &str, grammar: SqlGrammar) -> bool {
     ScriptPlan::server_readings(text, grammar).is_none_or(|mut plans| {
         plans.any(|plan| {
             plan.statements().iter().any(|statement| {

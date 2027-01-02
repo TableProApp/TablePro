@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use futures_util::StreamExt;
 use tablepro_core::column::ResultColumn;
-use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken};
+use tablepro_core::sql_syntax::{SqlGrammar, with_ascii_letters};
 use tablepro_core::statement::Statement;
 use tablepro_core::{DriverError, ReadEmitter, ReadOnlyRefusal, ReadStatement, ResultSink, StreamSummary, Value};
 use tokio_postgres::{Client, SimpleQueryMessage};
@@ -74,6 +74,11 @@ pub(crate) async fn stream(
 /// anything is sent. The server reads the whole text before it runs any
 /// of it, so the split is the one the session's setting gives.
 fn refuse_transaction_control(sql: &str, grammar: SqlGrammar, conforming: bool) -> Result<(), DriverError> {
+    refuse_control_as_written(sql, grammar, conforming)?;
+    with_ascii_letters(sql, grammar).map_or(Ok(()), |read| refuse_control_as_written(&read, grammar, conforming))
+}
+
+fn refuse_control_as_written(sql: &str, grammar: SqlGrammar, conforming: bool) -> Result<(), DriverError> {
     let plan = ScriptPlan::build(
         sql,
         grammar,
@@ -172,6 +177,17 @@ mod tests {
         for sql in ["COMMIT; DELETE FROM t", "SELECT 1; ROLLBACK", "CALL p()", "BEGIN"] {
             assert!(guarded(sql, true), "{sql}");
         }
+    }
+
+    #[test]
+    fn a_commit_in_the_letters_cockroachdb_folds_is_a_commit() {
+        for sql in ["COMM\u{131}T", "SELECT 1; ROLLBAC\u{212a}"] {
+            assert!(
+                refuse_transaction_control(sql, SqlGrammar::CockroachDb, true).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(refuse_transaction_control("SELECT 'D\u{130}YARBAKIR'", SqlGrammar::CockroachDb, true).is_ok());
     }
 
     /// With `standard_conforming_strings` off the server reads `\'` as an

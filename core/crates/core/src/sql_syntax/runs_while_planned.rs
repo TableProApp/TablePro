@@ -1,4 +1,5 @@
 use super::SqlGrammar;
+use super::keyword_letters::with_ascii_letters;
 use super::script::{ScriptPlan, ScriptToken};
 use super::statement_access::{Code, Kind, code_of, may_be_space, split_at_blanks};
 
@@ -16,18 +17,22 @@ const STATEMENT_WORDS: [&str; 17] = [
 /// server may read it, as `statement_access` reads it.
 pub fn runs_while_planned(sql: &str, grammar: SqlGrammar) -> bool {
     let spaced = sql.contains(may_be_space).then(|| sql.replace(may_be_space, " "));
-    [Some(sql), spaced.as_deref()].into_iter().flatten().any(|text| {
-        let Some(mut plans) = ScriptPlan::server_readings(text, grammar) else {
-            return true;
-        };
-        plans.any(|plan| {
-            plan.statements().iter().any(|statement| {
-                let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
-                let code = code_of(text, &tokens);
-                sets_or_uses(&code) || sets_or_uses(&split_at_blanks(&code))
+    let read = with_ascii_letters(sql, grammar);
+    [Some(sql), spaced.as_deref(), read.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(|text| {
+            let Some(mut plans) = ScriptPlan::server_readings(text, grammar) else {
+                return true;
+            };
+            plans.any(|plan| {
+                plan.statements().iter().any(|statement| {
+                    let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
+                    let code = code_of(text, &tokens);
+                    sets_or_uses(&code) || sets_or_uses(&split_at_blanks(&code))
+                })
             })
         })
-    })
 }
 
 fn sets_or_uses(code: &[Code<'_>]) -> bool {

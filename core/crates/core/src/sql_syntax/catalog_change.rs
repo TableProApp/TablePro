@@ -1,4 +1,5 @@
 use super::SqlGrammar;
+use super::keyword_letters::with_ascii_letters;
 use super::script::{ScriptPlan, ScriptTokenKind};
 use super::statement_access::{StatementAccess, statement_access};
 use super::statement_tokens::lex_statements;
@@ -24,6 +25,11 @@ const ORACLE_VERBS: [&str; 4] = ["BEGIN", "DECLARE", "CALL", "FLASHBACK"];
 /// are listed again after any command that writes, or that commits a
 /// transaction.
 pub fn changes_catalog(text: &str, grammar: SqlGrammar) -> bool {
+    changes_as_written(text, grammar)
+        || with_ascii_letters(text, grammar).is_some_and(|read| changes_as_written(&read, grammar))
+}
+
+fn changes_as_written(text: &str, grammar: SqlGrammar) -> bool {
     match grammar {
         SqlGrammar::Redis => return super::redis::may_change_keys(text),
         SqlGrammar::Mongo => return super::mongo::may_change_catalog(text),
@@ -45,11 +51,14 @@ pub fn changes_catalog(text: &str, grammar: SqlGrammar) -> bool {
 /// `USE` anywhere counts, since a SQL Server batch needs no `;` between
 /// its statements; an index hint's `USE` only costs a question.
 pub fn may_change_database(text: &str, grammar: SqlGrammar) -> bool {
-    lex_statements(text, grammar)
-        .statements
-        .iter()
-        .flatten()
-        .any(|token| token.is_word("USE"))
+    let uses = |text: &str| {
+        lex_statements(text, grammar)
+            .statements
+            .iter()
+            .flatten()
+            .any(|token| token.is_word("USE"))
+    };
+    uses(text) || with_ascii_letters(text, grammar).is_some_and(|read| uses(&read))
 }
 
 /// The database the last `USE <name>` in `text` names, for an engine

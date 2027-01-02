@@ -1,6 +1,6 @@
 use super::AppSqlError;
-use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::script::{ScriptPlan, ScriptTokenKind, mysql_statements};
+use crate::sql_syntax::{SqlGrammar, with_ascii_letters};
 
 // What a statement of MySQL's that holds other statements opens with. Only the server knows where such a one ends.
 const MYSQL_BODY_OPENERS: [&str; 9] = [
@@ -12,6 +12,15 @@ const MYSQL_BODY_OPENERS: [&str; 9] = [
 // That refuses `'it\'s; ok'` on MySQL: before an app runs MySQL or ClickHouse through this, pass the session's backslash
 // setting in.
 pub fn one_statement(sql: &str, grammar: SqlGrammar) -> Result<(), AppSqlError> {
+    let one = one_as_written(sql, grammar)
+        && with_ascii_letters(sql, grammar).is_none_or(|read| one_as_written(&read, grammar));
+    match one {
+        true => Ok(()),
+        false => Err(AppSqlError::SeveralStatements),
+    }
+}
+
+fn one_as_written(sql: &str, grammar: SqlGrammar) -> bool {
     let one = |plan: ScriptPlan| {
         let runs: u64 = plan
             .batches()
@@ -22,10 +31,7 @@ pub fn one_statement(sql: &str, grammar: SqlGrammar) -> Result<(), AppSqlError> 
         let ends_on_the_server = || grammar.lexes_like() == SqlGrammar::MySql && mysql_statements(sql, &plan).is_none();
         runs <= 1 || (ends_on_the_server() && opens_mysql_body(sql, &plan))
     };
-    match ScriptPlan::server_readings(sql, grammar).is_some_and(|mut plans| plans.all(one)) {
-        true => Ok(()),
-        false => Err(AppSqlError::SeveralStatements),
-    }
+    ScriptPlan::server_readings(sql, grammar).is_some_and(|mut plans| plans.all(one))
 }
 
 // `condition` where it will stand, since what a text is hangs on what comes before it.

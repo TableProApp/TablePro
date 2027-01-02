@@ -6,7 +6,7 @@ use tablepro_core::browse::{DeclaredPrecisionSink, ExportFields, ExportRequest, 
 use tablepro_core::meta::{ObjectScope, RowIdentity};
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::sql_syntax::{
-    SqlGrammar, StatementAccess, changes_catalog, reaches_outside_database, statement_access,
+    SqlGrammar, StatementAccess, changes_catalog, reaches_outside_database, statement_access, with_ascii_letters,
 };
 use tablepro_core::{
     CallOptions, ColumnInfo, EditorSessionOptions, ExternalGate, ExternalRefusal, ReadStatement, ResultSink, RowLimit,
@@ -135,20 +135,22 @@ fn single_batch(query: &str, grammar: SqlGrammar) -> Result<String, ToolError> {
     }
     // The server may read a backslash in a string, or a MySQL `/*!`
     // comment, unlike the client, and then end the statement elsewhere.
-    let one_everywhere = ScriptPlan::server_readings(query, grammar).is_some_and(|mut readings| {
-        readings.all(|reading| {
-            let batches = reading
-                .batches()
-                .iter()
-                .filter(|batch| {
-                    let text = query.get(batch.range.clone()).unwrap_or_default();
-                    !text.trim().is_empty() && !reading.chains_on(batch)
-                })
-                .count();
-            batches <= 1
+    let one_in = |query: &str| {
+        ScriptPlan::server_readings(query, grammar).is_some_and(|mut readings| {
+            readings.all(|reading| {
+                let batches = reading
+                    .batches()
+                    .iter()
+                    .filter(|batch| {
+                        let text = query.get(batch.range.clone()).unwrap_or_default();
+                        !text.trim().is_empty() && !reading.chains_on(batch)
+                    })
+                    .count();
+                batches <= 1
+            })
         })
-    });
-    if !one_everywhere {
+    };
+    if !one_in(query) || with_ascii_letters(query, grammar).is_some_and(|read| !one_in(&read)) {
         return Err(ToolError::InvalidArgument(
             "the query can read as more than one statement under the server's settings; send one statement per call"
                 .to_owned(),
