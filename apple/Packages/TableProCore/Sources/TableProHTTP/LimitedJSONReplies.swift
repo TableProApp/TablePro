@@ -20,7 +20,8 @@ public extension URLSession {
         delegate.urlSession?(self, didCreateTask: task)
         let answer = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                reading.start(task, continuation)
+                reading.onEnd { continuation.resume(with: $0) }
+                task.resume()
             }
         } onCancel: {
             task.cancel()
@@ -33,22 +34,28 @@ public extension URLSession {
 
 // Reads each chunk before it lets the session's delegate queue go on, which holds the download to the reader's pace.
 private final class LimitedReading: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    typealias Answer = (LimitedJSONReply, URLResponse)
+    typealias Ending = Result<(LimitedJSONReply, URLResponse), any Error>
 
     private let delegate: any URLSessionTaskDelegate
+    // Only the delegate queue touches these two.
     private var reader: JSONReplyReader
     private var refusal = Data()
-    private var continuation: CheckedContinuation<Answer, any Error>?
+    private let lock = NSLock()
+    private var ending: Ending?
+    private var handler: ((Ending) -> Void)?
 
     init(_ limit: JSONReplyLimit, delegate: any URLSessionTaskDelegate) {
         self.delegate = delegate
         reader = JSONReplyReader(limit)
     }
 
-    // After `resume()` only the delegate queue touches the state. A task cancelled earlier still reports its end.
-    func start(_ task: URLSessionDataTask, _ continuation: CheckedContinuation<Answer, any Error>) {
-        self.continuation = continuation
-        task.resume()
+    // A task cancelled before it is resumed has reported its end already.
+    func onEnd(_ handler: @escaping (Ending) -> Void) {
+        let ending = lock.withLock {
+            if self.ending == nil { self.handler = handler }
+            return self.ending
+        }
+        if let ending { handler(ending) }
     }
 
     override func responds(to selector: Selector!) -> Bool {
@@ -60,7 +67,7 @@ private final class LimitedReading: NSObject, URLSessionDataDelegate, @unchecked
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard continuation != nil else { return }
+        guard !reader.isFinished else { return }
         guard Self.answersRows(dataTask.response) else {
             refusal.append(data)
             return
@@ -68,27 +75,32 @@ private final class LimitedReading: NSObject, URLSessionDataDelegate, @unchecked
         reader.read(data)
         // A server that pauses after the last row needed is not waited for.
         if reader.isFinished {
-            finish(dataTask)
+            end(with: answer(to: dataTask))
             dataTask.cancel()
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        guard let error else { return finish(task) }
-        continuation?.resume(throwing: error)
-        continuation = nil
+        end(with: error.map { .failure($0) } ?? answer(to: task))
     }
 
-    private func finish(_ task: URLSessionTask) {
-        if let response = task.response {
-            let reply = Self.answersRows(response)
-                ? reader.reply()
-                : LimitedJSONReply(body: refusal, isCut: false, rows: 0, bytes: 0)
-            continuation?.resume(returning: (reply, response))
-        } else {
-            continuation?.resume(throwing: URLError(.badServerResponse))
+    private func answer(to task: URLSessionTask) -> Ending {
+        guard let response = task.response else { return .failure(URLError(.badServerResponse)) }
+        guard Self.answersRows(response) else {
+            return .success((LimitedJSONReply(body: refusal, isCut: false, rows: 0, bytes: 0), response))
         }
-        continuation = nil
+        return .success((reader.reply(), response))
+    }
+
+    // The first end counts: the cancel after the last row needed reports another.
+    private func end(with ending: Ending) {
+        let handler = lock.withLock {
+            guard self.ending == nil else { return nil as ((Ending) -> Void)? }
+            self.ending = ending
+            defer { self.handler = nil }
+            return self.handler
+        }
+        handler?(ending)
     }
 
     private static func answersRows(_ response: URLResponse?) -> Bool {
