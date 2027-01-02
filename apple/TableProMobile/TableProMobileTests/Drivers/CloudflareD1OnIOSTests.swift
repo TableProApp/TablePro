@@ -112,7 +112,7 @@ struct CloudflareD1OnIOSTests {
     func valuesKeepTheirShape() async throws {
         let script = account(raw: D1Wire.rows(
             ["blob", "empty", "flag", "object", "big", "real", "text", "nothing"],
-            #"[[[0,1,2,255],[],true,{"a":1},9007199254740993,2.5,"x",null]]"#
+            #"[[[0,1,2,255],[],true,{"a":1},9007199254740991,2.5,"x",null]]"#
         ))
         let d1 = plugin(script: script)
         try await d1.connect()
@@ -120,9 +120,331 @@ struct CloudflareD1OnIOSTests {
         let result = try await d1.execute(query: "SELECT * FROM shapes")
 
         let expected: [[PluginCellValue]] = [[
-            .bytes(Data([0, 1, 2, 255])), .bytes(Data()), "1", #"{"a":1}"#, "9007199254740993", "2.5", "x", .null
+            .bytes(Data([0, 1, 2, 255])), .bytes(Data()), "1", #"{"a":1}"#, "9007199254740991", "2.5", "x", .null
         ]]
         #expect(result.rows == expected)
+    }
+
+    // D1 sends 9007199254740993 as 9007199254740992, so two keys one apart read as the same row.
+    @Test("A read with a number D1 may have rounded is sent again for its digits")
+    func roundedIntegerIsReadAgain() async throws {
+        let script = D1Stub.Script { exchange in
+            guard exchange.method == "POST" else {
+                return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
+            }
+            let isSecond = exchange.sql?.contains("CAST(c0 AS TEXT)") == true
+            let rows = isSecond
+                ? #"[["9007199254740993","5",1e+18],["9007199254740992",null,0.5]]"#
+                : "[[9007199254740992,5,1000000000000000000],[9007199254740992,null,0.5]]"
+            return D1Stub.Reply(body: D1Wire.rows(["id", "n", "r"], rows))
+        }
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        let result = try await d1.execute(query: "SELECT * FROM big ORDER BY id DESC; -- newest")
+
+        #expect(result.columns == ["id", "n", "r"])
+        #expect(result.rows.map { $0[0] } == ["9007199254740993", "9007199254740992"])
+        #expect(result.rows.map { $0[1] } == ["5", .null])
+        #expect(result.statusMessage == nil)
+        #expect(script.sentSQL.count == 2)
+        #expect(script.sentSQL.last?.contains("AS MATERIALIZED (SELECT * FROM big ORDER BY id DESC") == true)
+    }
+
+    @Test("A read whose numbers D1 keeps is sent once")
+    func exactIntegerIsReadOnce() async throws {
+        let script = account(raw: D1Wire.rows(["id"], "[[9007199254740991]]"))
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        let result = try await d1.execute(query: "SELECT id FROM big")
+
+        #expect(result.rows == [["9007199254740991"]])
+        #expect(script.sentSQL == ["SELECT id FROM big"])
+    }
+
+    @Test("A write that returns a rounded number runs once and says how to see the number whole")
+    func roundedReturningRunsOnce() async throws {
+        let script = account(raw: D1Wire.rows(["id"], "[[9007199254740992]]"))
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        let result = try await d1.execute(query: "INSERT INTO big VALUES (1) RETURNING id")
+
+        #expect(script.sentSQL.count == 1)
+        #expect(result.rows == [["≈9007199254740992"]])
+        #expect(result.statusMessage?.contains("CAST(id AS TEXT)") == true)
+    }
+
+    // A `SELECT` from `pragma_optimize` answers `"changed_db": true` (measured).
+    @Test("A SELECT that changed the database, or ran beside another statement, is not sent again")
+    func changingSelectRunsOnce() async throws {
+        let changed = D1Wire.rows(["id"], "[[9007199254740992]]", changedDb: true)
+        let plain = #"{"results":{"columns":["id"],"rows":[[9007199254740992]]},"meta":{"changed_db":false},"success":true}"#
+        let several = #"{"result":[\#(plain),\#(plain)],"success":true,"errors":[],"messages":[]}"#
+        for answer in [changed, several] {
+            let script = account(raw: answer)
+            let d1 = plugin(script: script)
+            try await d1.connect()
+
+            let result = try await d1.execute(query: "SELECT id FROM big")
+
+            #expect(script.sentSQL == ["SELECT id FROM big"])
+            #expect(result.rows == [["≈9007199254740992"]])
+        }
+    }
+
+    @Test("An export stops rather than write a rounded number")
+    func exportRefusesRoundedNumbers() async throws {
+        let script = account(raw: D1Wire.rows(["id"], "[[9007199254740992]]", changedDb: true))
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        await #expect(throws: (any Error).self) {
+            for try await _ in d1.streamRows(query: "SELECT id FROM big") {}
+        }
+    }
+
+    @Test("When the second read is refused, the rounded numbers are shown as rounded")
+    func refusedSecondReadMarksTheNumbers() async throws {
+        let script = D1Stub.Script { exchange in
+            guard exchange.method == "POST" else {
+                return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
+            }
+            guard exchange.sql?.contains("tablepro_read") != true else {
+                return D1Stub.Reply(status: 400, body: #"{"result":[],"success":false,"errors":[{"code":7500,"message":"too long"}]}"#)
+            }
+            return D1Stub.Reply(body: D1Wire.rows(["id", "n"], "[[9007199254740992,5]]"))
+        }
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        let result = try await d1.execute(query: "SELECT id, n FROM big")
+
+        #expect(result.rows == [["≈9007199254740992", "5"]])
+        #expect(result.statusMessage != nil)
+    }
+
+    @Test("A second read that gets no answer in time keeps the rows of the first")
+    func lostSecondReadKeepsTheRows() async throws {
+        let script = D1Stub.Script { exchange in
+            guard exchange.method == "POST" else {
+                return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
+            }
+            guard exchange.sql?.contains("tablepro_read") != true else {
+                return D1Stub.Reply(body: "", failure: .timedOut)
+            }
+            return D1Stub.Reply(body: D1Wire.rows(["id"], "[[9007199254740992]]"))
+        }
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        let result = try await d1.execute(query: "SELECT id FROM big")
+
+        #expect(result.rows == [["≈9007199254740992"]])
+    }
+
+    // MARK: - Rounded numbers in a write
+
+    @Test("A write that carries a number shown as rounded is refused before it is sent", arguments: [
+        ("UPDATE big SET t = ? WHERE id = ?", ["x", "≈9007199254740992"]),
+        ("INSERT INTO big (id) VALUES (?)", ["≈-9007199254740992"]),
+        ("INSERT INTO big (id) VALUES (?)", ["≈9.223372036854776e+18"]),
+        ("WITH a AS (SELECT 1) DELETE FROM big WHERE id = ?", ["≈9007199254740992"]),
+        ("DELETE FROM big WHERE id IN (1, '≈9007199254740992')", []),
+        ("SELECT 1; REPLACE INTO big VALUES ('≈9007199254740992')", []),
+    ] as [(String, [String])])
+    func roundedNumberIsNotWritten(sql: String, values: [String]) async throws {
+        let script = account()
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        await #expect(throws: (any Error).self) {
+            try await d1.executeParameterized(query: sql, parameters: values.map { .text($0) })
+        }
+        if values.isEmpty {
+            await #expect(throws: (any Error).self) { try await d1.executeBatch(queries: ["SELECT 1", sql]) }
+        }
+
+        #expect(script.sentSQL.isEmpty)
+    }
+
+    @Test("A text that only holds the sign is saved, and a read may look for a rounded number", arguments: [
+        ("INSERT INTO notes VALUES (?)", ["≈5"]),
+        ("INSERT INTO notes VALUES (?)", ["≈ 9007199254740992"]),
+        ("INSERT INTO notes VALUES (?)", ["about ≈9007199254740992"]),
+        ("INSERT INTO notes VALUES (?)", ["≈9007199254740992 rows"]),
+        ("INSERT INTO notes VALUES (?)", ["≈09007199254740992"]),
+        ("INSERT INTO notes VALUES ('it''s ≈9007199254740992')", []),
+        ("SELECT * FROM notes WHERE t = ?", ["≈9007199254740992"]),
+        ("SELECT * FROM notes WHERE t = '≈9007199254740992'", []),
+    ] as [(String, [String])])
+    func textWithTheSignIsSent(sql: String, values: [String]) async throws {
+        let script = account(raw: D1Wire.rows(["id"], "[[1]]"))
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        _ = try await d1.executeParameterized(query: sql, parameters: values.map { .text($0) })
+
+        #expect(script.sentSQL.first?.hasPrefix(sql) == true)
+    }
+
+    // MARK: - Table pages
+
+    private func pagedTable(_ name: String, isTable: Bool = true) -> D1Stub.Script {
+        D1Stub.Script { exchange in
+            guard exchange.method == "POST", let sql = exchange.sql else {
+                return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
+            }
+            if sql.contains("pragma_table_info") {
+                let kind = isTable ? 1 : 0
+                return D1Stub.Reply(body: D1Wire.rows(
+                    ["cid", "name", "type", "notnull", "dflt_value", "pk", "is_table"],
+                    """
+                    [[0,"id","INTEGER",1,null,1,\(kind)],[1,"t","TEXT",0,null,0,\(kind)],[2,"n","NUMERIC",0,null,0,\(kind)]]
+                    """
+                ))
+            }
+            if sql.contains("\"gone\"") || sql.contains("tablepro_digits") && name == "renamed" {
+                return D1Stub.Reply(
+                    status: 400,
+                    body: #"{"result":[],"success":false,"errors":[{"code":7500,"message":"no such column: renamed.n"}]}"#
+                )
+            }
+            guard sql.contains("tablepro_digits") else {
+                return D1Stub.Reply(body: D1Wire.rows(["id", "t", "n"], #"[[1,"a",100000000000000000]]"#))
+            }
+            return D1Stub.Reply(body: D1Wire.rows(
+                ["id", "t", "n", "tablepro_digits_0", "tablepro_digits_1"],
+                #"[[9007199254740992,"a",100000000000000000,"9007199254740993",null],[1,"b",2,null,null]]"#
+            ))
+        }
+    }
+
+    @Test("A table page reads its large integers whole in one request", arguments: ["*", #""id", "t", "n""#])
+    func tablePageIsOneRead(selected: String) async throws {
+        let script = pagedTable("paged")
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        _ = try await d1.fetchColumns(table: "paged", schema: nil)
+        let before = script.sentSQL.count
+
+        let result = try await d1.execute(query: #"SELECT \#(selected) FROM "paged" ORDER BY "id" LIMIT 200 OFFSET 0"#)
+
+        #expect(script.sentSQL.count == before + 1)
+        #expect(result.columns == ["id", "t", "n"])
+        #expect(result.rows == [["9007199254740993", "a", "100000000000000000"], ["1", "b", "2"]])
+        #expect(result.statusMessage == nil)
+        #expect(script.sentSQL.last?.hasSuffix(#" FROM "paged" ORDER BY "id" LIMIT 200 OFFSET 0"#) == true)
+        #expect(script.sentSQL.last?.contains(#""paged"."t""#) == false)
+    }
+
+    @Test("A table that changed since its columns were read is read as written")
+    func changedTableIsReadAsWritten() async throws {
+        let script = pagedTable("renamed")
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        _ = try await d1.fetchColumns(table: "renamed", schema: nil)
+
+        let page = #"SELECT * FROM "renamed" LIMIT 200 OFFSET 0"#
+        _ = try await d1.execute(query: page)
+        let before = script.sentSQL.count
+        _ = try await d1.execute(query: page)
+
+        #expect(script.sentSQL[before...].first == page)
+    }
+
+    @Test("A filter with a mistake in it leaves the next page at one request")
+    func refusedFilterKeepsTheColumns() async throws {
+        let script = pagedTable("filtered")
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        _ = try await d1.fetchColumns(table: "filtered", schema: nil)
+        await #expect(throws: (any Error).self) {
+            try await d1.execute(query: #"SELECT * FROM "filtered" WHERE "gone" = 1 LIMIT 200 OFFSET 0"#)
+        }
+        let before = script.sentSQL.count
+
+        _ = try await d1.execute(query: #"SELECT * FROM "filtered" LIMIT 200 OFFSET 0"#)
+
+        #expect(script.sentSQL.count == before + 1)
+        #expect(script.sentSQL.last?.contains("tablepro_digits") == true)
+    }
+
+    // A page names each column up to four times, and SQLite computes a view's expression each time.
+    @Test("A view's page is sent as written")
+    func viewPageIsSentAsWritten() async throws {
+        let script = pagedTable("computed", isTable: false)
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        let columns = try await d1.fetchColumns(table: "computed", schema: nil)
+        let page = #"SELECT * FROM "computed" LIMIT 200 OFFSET 0"#
+
+        _ = try await d1.execute(query: page)
+
+        #expect(columns.map(\.name) == ["id", "t", "n"])
+        #expect(script.sentSQL.dropFirst().first == page)
+    }
+
+    // MARK: - Writes
+
+    @Test("A write counts the rows it changed itself, not those of its triggers")
+    func writeCountsItsOwnRows() async throws {
+        let script = D1Stub.Script { exchange in
+            guard exchange.method == "POST" else {
+                return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
+            }
+            return D1Stub.Reply(body: #"""
+                {"result":[{"results":{"columns":[],"rows":[]},"meta":{"changes":3},"success":true},
+                {"results":{"columns":["changes()"],"rows":[[1]]},"meta":{"changes":0},"success":true}],
+                "success":true,"errors":[],"messages":[]}
+                """#)
+        }
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        let result = try await d1.executeParameterized(query: "UPDATE t SET a = ? WHERE id = ?", parameters: ["x", "1"])
+
+        #expect(result.rowsAffected == 1)
+        #expect(script.sentSQL == ["UPDATE t SET a = ? WHERE id = ?; SELECT changes()"])
+    }
+
+    @Test("A SQL error reads as SQLite wrote it", arguments: [
+        ("no such table: t: SQLITE_ERROR", "no such table: t"),
+        (
+            "UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)",
+            "UNIQUE constraint failed: t.id"
+        ),
+        ("no such column: SQLITE_x", "no such column: SQLITE_x"),
+    ])
+    func errorLosesItsResultCode(sent: String, shown: String) async throws {
+        let error = try await refusal(status: 400, code: 7_500, message: sent)
+
+        #expect(error.message == shown)
+    }
+
+    // D1 answers 429 for this too, and waiting for the next minute would not help.
+    @Test("A statement past D1's CPU time is not taken for too many requests")
+    func cpuLimitIsNotARateLimit() async throws {
+        let limit = "D1 DB exceeded its CPU time limit and was reset."
+        let overLimit = try await refusal(status: 429, code: 7_429, message: limit)
+        let tooMany = try await refusal(status: 429, code: 10_429, message: "Too many requests")
+
+        #expect(overLimit.message == limit)
+        #expect(tooMany.message != "Too many requests")
+    }
+
+    private func refusal(status: Int, code: Int, message: String) async throws -> D1HttpError {
+        let script = D1Stub.Script { exchange in
+            guard exchange.method == "POST" else {
+                return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
+            }
+            let body = #"{"result":[],"success":false,"errors":[{"code":\#(code),"message":"\#(message)"}],"messages":[]}"#
+            return D1Stub.Reply(status: status, body: body)
+        }
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        return try #require(await #expect(throws: D1HttpError.self) { try await d1.execute(query: "SELECT 1") })
     }
 
     @Test("A statement from a task a Stop already cancelled never reaches D1")
@@ -322,9 +644,9 @@ private enum D1Wire {
         #"{"result":{"uuid":"\#(uuid)","name":"\#(name)","version":"production","created_at":"2026-01-01T00:00:00Z"},"success":true,"errors":[],"messages":[]}"#
     }
 
-    static func rows(_ columns: [String], _ rows: String) -> String {
+    static func rows(_ columns: [String], _ rows: String, changedDb: Bool = false) -> String {
         let names = columns.map { "\"\($0)\"" }.joined(separator: ",")
-        return #"{"result":[{"results":{"columns":[\#(names)],"rows":\#(rows)},"meta":{"duration":0.1,"changes":0},"success":true}],"success":true,"errors":[],"messages":[]}"#
+        return #"{"result":[{"results":{"columns":[\#(names)],"rows":\#(rows)},"meta":{"duration":0.1,"changes":0,"changed_db":\#(changedDb)},"success":true}],"success":true,"errors":[],"messages":[]}"#
     }
 
     static func list(_ names: [String], total: Int) -> String {
@@ -342,6 +664,7 @@ private final class D1Stub: URLProtocol, @unchecked Sendable {
     struct Reply: Sendable {
         var status = 200
         var body: String
+        var failure: URLError.Code?
     }
 
     struct Exchange: Sendable {
@@ -424,6 +747,7 @@ private final class D1Stub: URLProtocol, @unchecked Sendable {
             query: Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, last in last }),
             authorization: request.value(forHTTPHeaderField: "Authorization"),
             sql: json?["sql"] as? String
+                ?? (json?["batch"] as? [[String: Any]])?.compactMap { $0["sql"] as? String }.joined(separator: "; ")
         )
     }
 
@@ -436,6 +760,10 @@ private final class D1Stub: URLProtocol, @unchecked Sendable {
             return
         }
         let reply = script.reply(to: Self.exchange(for: request, url: url))
+        if let failure = reply.failure {
+            client?.urlProtocol(self, didFailWithError: URLError(failure))
+            return
+        }
         guard let response = HTTPURLResponse(
             url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]
         ) else {
