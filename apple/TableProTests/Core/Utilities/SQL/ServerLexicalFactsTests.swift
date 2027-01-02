@@ -5,7 +5,7 @@ import TableProPluginKit
 import TableProSQLGrammar
 import Testing
 
-private final class AnsweringDriver: PluginDriverStub, @unchecked Sendable {
+final class AnsweringDriver: PluginDriverStub, @unchecked Sendable {
     private let answer: OSAllocatedUnfairLock<PluginSessionLexicalState?>
 
     init(_ state: PluginSessionLexicalState?) {
@@ -22,10 +22,10 @@ struct ServerLexicalFactsTests {
     private static let facts: SQLLexicalFeatures = [
         .hashLineComments, .dashCommentsNeedWhitespace, .executableComments, .nestedBlockComments,
     ]
-    private static let mySQL = PluginSessionLexicalState(
+    static let mySQL = PluginSessionLexicalState(
         determined: facts, enabled: facts.subtracting(.nestedBlockComments)
     )
-    private static let starRocks = PluginSessionLexicalState(determined: facts, enabled: [])
+    static let starRocks = PluginSessionLexicalState(determined: facts, enabled: [])
     private static let script = "SELECT 1 # 2; SELECT 3"
 
     private let servers = ServerLexicalFacts()
