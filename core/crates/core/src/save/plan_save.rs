@@ -110,7 +110,7 @@ pub fn plan_save(
 
 // A dialect that inlines its values (StarRocks) sends the value in the text but records the bound form, so a saved
 // cell's value never reaches the history. Every other dialect already binds, so the sent text is the recorded text.
-fn recorded(
+pub(crate) fn recorded(
     dialect: &dyn SqlDialect,
     sent: Statement,
     bound: impl FnOnce() -> Result<Statement, BuildSqlError>,

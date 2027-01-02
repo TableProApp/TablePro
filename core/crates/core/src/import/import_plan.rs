@@ -2,10 +2,11 @@ use std::ops::Range;
 
 use crate::column::ColumnInfo;
 use crate::dialect::{InsertConflict, SqlDialect};
-use crate::dml::{BuildSqlError, build_insert, build_multi_row_insert};
+use crate::dml::{BuildSqlError, build_insert, build_insert_with, build_multi_row_insert, build_multi_row_insert_with};
 use crate::edit::{CellInput, read_cell};
 use crate::meta::TableRef;
-use crate::save::insert_step;
+use crate::save::{insert_step, recorded};
+use crate::statement::StatementBuilder;
 use crate::value::Value;
 use crate::{ForeignKeyMode, WriteBatch, WriteKind};
 
@@ -56,7 +57,9 @@ pub fn plan_import(
         let width = shape.iter().filter(|written| **written).count();
         if width == 0 {
             // Nothing but defaults has no VALUES list to share.
-            let statement = build_insert(dialect, table, &infos, &cells)?;
+            let statement = recorded(dialect, build_insert(dialect, table, &infos, &cells)?, || {
+                build_insert_with(StatementBuilder::new(), dialect, table, &infos, &cells)
+            })?;
             steps.push(insert_step(
                 dialect,
                 table,
@@ -92,7 +95,16 @@ pub fn plan_import(
             InsertConflict::Replaced => group.first().cloned().unwrap_or_default(),
             InsertConflict::Refused | InsertConflict::Skipped => Vec::new(),
         };
-        let statement = build_multi_row_insert(dialect, table, &written, group)?;
+        // StarRocks inlines values into the text, so keep the bound form for history and the log; every other
+        // dialect binds, so the sent text is the recorded text and no clone is made.
+        let statement = match dialect.inlines_values() {
+            true => {
+                let sent = build_multi_row_insert(dialect, table, &written, group.clone())?;
+                let bound = build_multi_row_insert_with(StatementBuilder::new(), dialect, table, &written, group)?;
+                sent.with_record(bound.into_parts().0)
+            }
+            false => build_multi_row_insert(dialect, table, &written, group)?,
+        };
         steps.push(insert_step(
             dialect,
             table,
@@ -379,5 +391,23 @@ mod tests {
             plan.batch.steps[0].statement.sql(),
             r#"INSERT INTO "public"."people" ("id") VALUES ($1)"#
         );
+    }
+
+    #[test]
+    fn an_inlining_import_sends_the_values_but_records_the_bound_form() {
+        let dialect = TestDialect::exact().inlining();
+        let plan = plan_import(&dialect, &table(), &columns(), vec![row(1, "ada"), row(2, "bob")]).expect("the plan");
+
+        for step in &plan.batch.steps {
+            assert!(step.statement.params().is_empty());
+            let recorded = step.statement.record_sql();
+            assert_ne!(recorded, step.statement.sql(), "{recorded}");
+            assert!(recorded.contains('$'), "{recorded}");
+        }
+        // The sent text holds the values; the recorded text holds none, so no cell value reaches history.
+        let sent: String = plan.batch.steps.iter().map(|step| step.statement.sql().to_owned()).collect();
+        let recorded: String = plan.batch.steps.iter().map(|step| step.statement.record_sql().to_owned()).collect();
+        assert!(sent.contains("ada") && sent.contains("bob"), "{sent}");
+        assert!(!recorded.contains("ada") && !recorded.contains("bob"), "{recorded}");
     }
 }

@@ -3,9 +3,10 @@ use super::BoundParam;
 /// SQL plus the parameters it takes, built together so they cannot
 /// drift apart.
 ///
-/// Nothing here interpolates a value into the text: every value the
-/// user supplied is a parameter, which is what keeps a cell edit from
-/// becoming an injection.
+/// Most engines send every user value as a parameter, so the text holds
+/// no value and a cell edit cannot become an injection. An inlining
+/// dialect (StarRocks) writes values into the text as escaped literals;
+/// `record_sql` then holds the bound form for history.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Statement {
     sql: String,

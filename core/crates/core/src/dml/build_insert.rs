@@ -88,13 +88,24 @@ pub fn build_multi_row_insert(
     columns: &[&ColumnInfo],
     rows: Vec<Vec<Value>>,
 ) -> Result<Statement, BuildSqlError> {
+    build_multi_row_insert_with(StatementBuilder::for_dialect(dialect), dialect, table, columns, rows)
+}
+
+// The same build with a chosen builder, so an import can build the text it sends (inlined) and the text it records
+// (bound) from one path.
+pub(crate) fn build_multi_row_insert_with(
+    mut builder: StatementBuilder,
+    dialect: &dyn SqlDialect,
+    table: &TableRef,
+    columns: &[&ColumnInfo],
+    rows: Vec<Vec<Value>>,
+) -> Result<Statement, BuildSqlError> {
     if crate::document::speaks_shell(dialect) {
         return crate::document::insert_many(table, columns, rows);
     }
     if columns.is_empty() || rows.is_empty() {
         return Err(BuildSqlError::NoInsertValues);
     }
-    let mut builder = StatementBuilder::for_dialect(dialect);
     let mut tuples = Vec::with_capacity(rows.len());
     for row in rows {
         if row.len() != columns.len() {
