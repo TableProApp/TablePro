@@ -444,7 +444,7 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
         defer { delegate.finish() }
         do {
             return try await session.limitedJSONReply(
-                for: request, delegate: delegate, startGate: delegate.startGate, limit: limit
+                for: request, delegate: delegate, limit: limit
             )
         } catch let error as URLError where error.code == .cancelled {
             let refusal: Error? = tlsDelegate.takeRefusal()
