@@ -10,6 +10,7 @@ pub fn type_syntax_message(error: &TypeSyntaxError) -> String {
         TypeSyntaxError::Empty => gettext("Enter a type."),
         TypeSyntaxError::TooLong { max } => too_long(*max),
         TypeSyntaxError::Comment => gettext("Remove the comment. It would hide the rest of the statement."),
+        TypeSyntaxError::DoesNotEndCleanly => does_not_end_cleanly(),
         TypeSyntaxError::Invalid => gettext("This database does not read this as one type."),
         TypeSyntaxError::SessionDependentBackslash => backslash(),
     }
@@ -21,6 +22,7 @@ pub fn expression_syntax_message(error: &ExpressionSyntaxError) -> String {
         ExpressionSyntaxError::Empty => gettext("Enter an expression."),
         ExpressionSyntaxError::TooLong { max } => too_long(*max),
         ExpressionSyntaxError::Comment => gettext("Remove the comment. It would hide the rest of the statement."),
+        ExpressionSyntaxError::DoesNotEndCleanly => does_not_end_cleanly(),
         ExpressionSyntaxError::Invalid => gettext("This database does not read this as one expression."),
         ExpressionSyntaxError::SessionDependentBackslash => backslash(),
     }
@@ -80,6 +82,10 @@ fn backslash() -> String {
     gettext("Remove the backslash. This database reads it differently from one session to another.")
 }
 
+fn does_not_end_cleanly() -> String {
+    gettext("This doesn’t end where it should. Check the quotes, backslashes, parentheses and semicolons.")
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -92,6 +98,7 @@ mod tests {
             TypeSyntaxError::Empty,
             TypeSyntaxError::TooLong { max: 512 },
             TypeSyntaxError::Comment,
+            TypeSyntaxError::DoesNotEndCleanly,
             TypeSyntaxError::Invalid,
             TypeSyntaxError::SessionDependentBackslash,
         ];
@@ -115,6 +122,7 @@ mod tests {
             ExpressionSyntaxError::Empty,
             ExpressionSyntaxError::TooLong { max: 4096 },
             ExpressionSyntaxError::Comment,
+            ExpressionSyntaxError::DoesNotEndCleanly,
             ExpressionSyntaxError::Invalid,
             ExpressionSyntaxError::SessionDependentBackslash,
         ];
