@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use tablepro_core::browse::{
-    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, build_fk_lookup, filter_text, fk_label_columns, supports_pattern_match,
-    typed_key,
+    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, build_fk_key_lookup, build_fk_lookup, filter_text, fk_label_columns,
+    supports_pattern_match, typed_key,
 };
 use tablepro_core::export::value_to_text;
 use tablepro_core::{ColumnInfo, QueryResult, RowLimit, TableRef, Value};
@@ -33,6 +33,8 @@ pub struct ReferenceMatches {
     pub typed_key: Option<Value>,
     // False when no column shown can match the term, which then was not sent.
     pub term_searched: bool,
+    // False when a row whose key is the term can be missing from `rows`. One that is there comes first.
+    pub key_checked: bool,
     pub has_more: bool,
     // Rows whose key has no text that names it exactly, such as a BLOB in a SQLite text column.
     pub left_out: usize,
@@ -116,7 +118,21 @@ pub async fn look_up_references(
             }
         })?;
     let term_searched = read.is_some();
-    let (rows, has_more, left_out) = read.map(|read| matches(read, key, labels.len())).unwrap_or_default();
+    let (mut rows, mut has_more, left_out) = read.map(|read| matches(read, key, labels.len())).unwrap_or_default();
+    let term = lookup.term.trim();
+    let mut key_checked = false;
+    if !term.is_empty() && !rows.is_empty() {
+        key_checked = rows.iter().any(|row| row.key == term);
+        if key_checked {
+            rows.sort_by_key(|row| row.key != term);
+        } else if let Some(named) = rows_with_key(session, lookup, key, &labels, cancel).await? {
+            key_checked = true;
+            rows.retain(|row| named.iter().all(|named| named.key != row.key));
+            rows.splice(..0, named);
+            has_more |= rows.len() as u64 > FK_LOOKUP_LIMIT;
+            rows.truncate(FK_LOOKUP_LIMIT as usize);
+        }
+    }
     Ok(ReferenceMatches {
         rows,
         columns: columns
@@ -131,9 +147,53 @@ pub async fn look_up_references(
         labels: labels.iter().map(|column| column.name.clone()).collect(),
         typed_key: typed_key(&lookup.term, key),
         term_searched,
+        key_checked,
         has_more,
         left_out,
     })
+}
+
+// The server says which key the term is: 0042 is 42, and a collation can take `vn` for VN. None when it could not be
+// asked, which leaves the search as it is.
+async fn rows_with_key(
+    session: &Session,
+    lookup: &ReferenceLookup,
+    key: &ColumnInfo,
+    labels: &[&ColumnInfo],
+    cancel: &CancellationToken,
+) -> Result<Option<Vec<ReferenceMatch>>, OperationError> {
+    let read = session
+        .run_cancellable(OperationKind::Page, cancel, |lease, options| {
+            let statement = build_fk_key_lookup(
+                lease.dialect().as_ref(),
+                &lookup.table,
+                key,
+                labels,
+                &lookup.term,
+                FK_LOOKUP_LIMIT,
+            );
+            async move {
+                match statement? {
+                    None => Ok(None),
+                    Some(statement) => {
+                        let read = lease.query_bound(&statement, RowLimit::EDITOR_DEFAULT, options);
+                        Ok(Some(read.await?))
+                    }
+                }
+            }
+        })
+        .await;
+    match read {
+        Ok(read) => Ok(read
+            .map(|read| matches(read, key, labels.len()))
+            .filter(|(_, _, left_out)| *left_out == 0)
+            .map(|(rows, _, _)| rows)),
+        Err(OperationError::Cancelled) => Err(OperationError::Cancelled),
+        Err(error) => {
+            tracing::debug!(%error, "the typed key was not looked up");
+            Ok(None)
+        }
+    }
 }
 
 // A cached list without the key column is read again before the key counts as missing. A cancel leaves the shared read

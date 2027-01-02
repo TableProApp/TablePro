@@ -61,8 +61,8 @@ internal enum ForeignKeyPickerEntry: Identifiable, Hashable {
     /// The row that carries the typed term, then the head of a narrowed list, and the term itself only when no row was
     /// found. MySQL and SQL Server match `vn` to the row `VN`, but would store `vn` as it was typed.
     ///
-    /// The exact-key case is what stops a key being passed over: a search for `42` also matches
-    /// every label containing 42, and those sort ahead of it whenever the key is longer.
+    /// The lookup puts the row whose key is the term first. When it could not check for one, the head of the list may
+    /// be another key than the one typed, so the term goes first if it is offered.
     ///
     /// With nothing typed the cell's own value is selected instead, and nothing at all when the
     /// list does not carry it. Selecting the head of an unfiltered list there put the first row of
@@ -71,13 +71,15 @@ internal enum ForeignKeyPickerEntry: Identifiable, Hashable {
     static func defaultSelection(
         in entries: [ForeignKeyPickerEntry],
         term: String,
-        currentValue: String?
+        currentValue: String?,
+        keyWasChecked: Bool
     ) -> ForeignKeyPickerEntry.ID? {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return currentValue.flatMap { value in entries.first { $0.matchesKey(value) }?.id }
         }
         let named = entries.first { $0.matchesKey(trimmed) }
+            ?? (keyWasChecked ? nil : entries.first { $0.isLiteral })
             ?? entries.first { $0.matchesKeyIgnoringCase(trimmed) }
             ?? entries.first { !$0.isLiteral }
         return (named ?? entries.first)?.id

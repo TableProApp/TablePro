@@ -53,6 +53,7 @@ internal static partial class Mapping
         found.SelectedLabels,
         found.AcceptsTypedKey,
         found.TermSearched,
+        found.KeyChecked,
         found.HasMore,
         checked((int)found.LeftOut),
         Storage(found.TypedKeyStorage));

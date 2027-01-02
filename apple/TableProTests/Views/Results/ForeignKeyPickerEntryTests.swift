@@ -91,12 +91,14 @@ struct ForeignKeyPickerEntryTests {
         _ pairs: [(String, String?)],
         term: String,
         keyType: ColumnType?,
-        currentValue: String? = nil
+        currentValue: String? = nil,
+        keyWasChecked: Bool = true
     ) -> ForeignKeyPickerEntry.ID? {
         ForeignKeyPickerEntry.defaultSelection(
             in: build(pairs, term: term, keyType: keyType),
             term: term,
-            currentValue: currentValue
+            currentValue: currentValue,
+            keyWasChecked: keyWasChecked
         )
     }
 
@@ -112,6 +114,16 @@ struct ForeignKeyPickerEntryTests {
         let rows = [("AVN", "Old" as String?), ("VN", "Vietnam" as String?)]
         #expect(selection(rows, term: "vn", keyType: textKey) == entry(1, "VN", "Vietnam").id)
         #expect(selection(rows + [("vn", "Other")], term: "vn", keyType: textKey) == entry(2, "vn", "Other").id)
+    }
+
+    @Test("A term whose row could not be looked for is selected before another key, when it is offered")
+    func uncheckedTermIsSelected() {
+        let rows = [("1", "tel 900" as String?), ("VN", "Vietnam" as String?)]
+        let first = entry(0, "1", "tel 900").id
+        let typed = ForeignKeyPickerEntry.literal("900").id
+        #expect(selection(rows, term: "900", keyType: integerKey, keyWasChecked: false) == typed)
+        #expect(selection(rows, term: "VN", keyType: textKey, keyWasChecked: false) == entry(1, "VN", "Vietnam").id)
+        #expect(selection(rows, term: "tel", keyType: integerKey, keyWasChecked: false) == first)
     }
 
     /// A search for `42` also matches every label containing 42, and those sort ahead of the key
@@ -135,7 +147,7 @@ struct ForeignKeyPickerEntryTests {
 
     @Test("An empty list selects nothing")
     func emptyListSelectsNothing() {
-        #expect(ForeignKeyPickerEntry.defaultSelection(in: [], term: "Big", currentValue: nil) == nil)
+        #expect(ForeignKeyPickerEntry.defaultSelection(in: [], term: "Big", currentValue: nil, keyWasChecked: true) == nil)
     }
 
     /// Opening the picker and pressing Return used to write the first row of the referenced table

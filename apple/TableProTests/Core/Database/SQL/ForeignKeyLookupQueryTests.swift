@@ -237,6 +237,40 @@ struct ForeignKeyLookupQueryTests {
         #expect(rows(label: enumLabel, term: "42")?.contains("\"status\" LIKE") == false)
     }
 
+    // MARK: - The typed key itself
+
+    private func exactKey(_ key: ForeignKeyLookupColumn, term: String) -> String? {
+        ForeignKeyLookupQuery.rows(
+            quotedTable: "\"Artist\"",
+            key: key,
+            labels: [label],
+            searchTerm: term,
+            matching: .exactKey,
+            dialect: dialect(),
+            stringLiteralPrefix: "",
+            quoteIdentifier: quote
+        )
+    }
+
+    @Test("The typed key is compared whole and alone")
+    func exactKeyIsComparedAlone() {
+        #expect(
+            exactKey(key, term: " 42 ") ==
+                "SELECT \"ArtistId\", \"Name\" FROM \"Artist\" WHERE \"ArtistId\" = 42 ORDER BY \"ArtistId\" LIMIT 50"
+        )
+        let textKey = ForeignKeyLookupColumn(name: "Code", type: .text(rawType: "VARCHAR(8)"))
+        #expect(exactKey(textKey, term: "900")?.contains("WHERE \"Code\" = '900' ORDER") == true)
+        #expect(exactKey(textKey, term: "NULL")?.contains("WHERE \"Code\" = 'NULL' ORDER") == true)
+    }
+
+    @Test("A term the key is not compared with looks no key up")
+    func exactKeyNeedsAComparableTerm() {
+        #expect(exactKey(key, term: "rock") == nil)
+        #expect(exactKey(key, term: " ") == nil)
+        #expect(exactKey(ForeignKeyLookupColumn(name: "Day", type: .date(rawType: "DATE")), term: "2024-01-31") == nil)
+        #expect(exactKey(ForeignKeyLookupColumn(name: "Size", type: .decimal(rawType: "REAL")), term: "0.1") == nil)
+    }
+
     // MARK: - Several label columns
 
     private let secondLabel = ForeignKeyLookupColumn(name: "Country", type: .text(rawType: "VARCHAR(64)"))

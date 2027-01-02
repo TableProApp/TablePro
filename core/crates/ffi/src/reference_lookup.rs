@@ -38,6 +38,8 @@ pub struct ForeignKeyLookupResult {
     pub typed_key_storage: StorageClass,
     // False when no column shown can match the term.
     pub term_searched: bool,
+    // False when a row whose key is the term can be missing from `rows`. One that is there comes first.
+    pub key_checked: bool,
     pub has_more: bool,
     // Rows not listed because no text names their key exactly.
     pub left_out: u32,
@@ -103,6 +105,7 @@ impl From<ReferenceMatches> for ForeignKeyLookupResult {
                 .as_ref()
                 .map_or(StorageClass::Declared, StorageClass::of),
             term_searched: found.term_searched,
+            key_checked: found.key_checked,
             has_more: found.has_more,
             left_out: u32::try_from(found.left_out).unwrap_or(u32::MAX),
         }

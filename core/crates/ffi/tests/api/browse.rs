@@ -811,6 +811,43 @@ async fn a_value_is_picked_for_a_column_only_when_no_composite_key_holds_it_too(
 }
 
 #[tokio::test]
+async fn the_row_whose_key_is_the_term_comes_first_however_many_rows_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = fixture(
+        dir.path(),
+        "CREATE TABLE numbers (id INTEGER PRIMARY KEY, name TEXT); \
+         CREATE TABLE codes (code TEXT PRIMARY KEY, name TEXT); \
+         CREATE TABLE child (number REFERENCES numbers(id), code REFERENCES codes(code)); \
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) \
+         INSERT INTO numbers SELECT i, 'tel 900' FROM n; \
+         INSERT INTO numbers VALUES (900, 'Grace'); \
+         INSERT INTO codes SELECT 'A' || id, 'Russia, US' FROM numbers WHERE id < 61; \
+         INSERT INTO codes VALUES ('US', 'United States')",
+    )
+    .await;
+    let keys = session.table_keys(table("child"), None).await.unwrap();
+
+    for (column, term, first) in [
+        ("number", "900", "900"),
+        ("number", "0900", "900"),
+        ("number", "90", "1"),
+        ("code", "US", "US"),
+        ("code", "Russ", "A1"),
+    ] {
+        let found = session
+            .foreign_key_lookup(keys.clone(), column.to_owned(), term.to_owned(), None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            (found.rows[0].key.as_str(), found.key_checked),
+            (first, true),
+            "{column} {term}"
+        );
+    }
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn keys_that_compare_otherwise_or_hold_an_inexact_or_long_value_are_offered_and_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = fixture(

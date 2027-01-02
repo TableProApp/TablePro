@@ -59,6 +59,11 @@ struct ForeignKeyLookupColumn: Equatable, Sendable, Identifiable {
         type.isUUIDType
     }
 
+    var isApproximateNumber: Bool {
+        guard case .decimal = type, let base = Self.baseTypeName(of: type.rawType) else { return false }
+        return ["FLOAT", "REAL", "DOUBLE"].contains { base.contains($0) }
+    }
+
     private static let characterTypeNames: Set<String> = [
         "TEXT", "VARCHAR", "CHAR", "NVARCHAR", "NCHAR", "NTEXT",
         "VARCHAR2", "NVARCHAR2", "CLOB", "NCLOB",
