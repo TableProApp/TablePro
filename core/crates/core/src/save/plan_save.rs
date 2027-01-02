@@ -45,7 +45,7 @@ pub fn plan_save(
             RowChange::Insert { cells } => {
                 refuse_computed_replaced_key(dialect, columns, cells)?;
                 let statement = recorded(dialect, build_insert(dialect, table, columns, cells)?, || {
-                    build_insert_with(StatementBuilder::new(), dialect, table, columns, cells)
+                    build_insert_with(StatementBuilder::record(), dialect, table, columns, cells)
                 })?;
                 insert_step(
                     dialect,
@@ -68,7 +68,7 @@ pub fn plan_save(
                     )?,
                     || {
                         build_update_with(
-                            StatementBuilder::new(),
+                            StatementBuilder::record(),
                             dialect,
                             table,
                             columns,
@@ -93,7 +93,7 @@ pub fn plan_save(
             }
             RowChange::Delete { key } => {
                 let statement = recorded(dialect, build_delete(dialect, table, columns, identity, key)?, || {
-                    build_delete_with(StatementBuilder::new(), dialect, table, columns, identity, key)
+                    build_delete_with(StatementBuilder::record(), dialect, table, columns, identity, key)
                 })?;
                 guarded(dialect, table, columns, identity, key, statement)?
             }

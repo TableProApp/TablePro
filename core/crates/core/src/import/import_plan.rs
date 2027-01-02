@@ -58,7 +58,7 @@ pub fn plan_import(
         if width == 0 {
             // Nothing but defaults has no VALUES list to share.
             let statement = recorded(dialect, build_insert(dialect, table, &infos, &cells)?, || {
-                build_insert_with(StatementBuilder::new(), dialect, table, &infos, &cells)
+                build_insert_with(StatementBuilder::record(), dialect, table, &infos, &cells)
             })?;
             steps.push(insert_step(
                 dialect,
@@ -100,7 +100,7 @@ pub fn plan_import(
         let statement = match dialect.inlines_values() {
             true => {
                 let sent = build_multi_row_insert(dialect, table, &written, group.clone())?;
-                let bound = build_multi_row_insert_with(StatementBuilder::new(), dialect, table, &written, group)?;
+                let bound = build_multi_row_insert_with(StatementBuilder::record(), dialect, table, &written, group)?;
                 sent.with_record(bound.into_parts().0)
             }
             false => build_multi_row_insert(dialect, table, &written, group)?,
