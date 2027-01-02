@@ -5,7 +5,7 @@ use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnAlteration, ColumnAttributes, ColumnCapabilities,
     ColumnDefinition, DatabaseDraft, DatabaseFields, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn,
     DraftType, ForeignKeyEnforcement, GeneratedStorage, IdentitySeed, IdentityStyle, NameLimit, Permission,
-    ReferentialAction, RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, bare_word,
+    ReferentialAction, RefusalReason, ResolvedType, ScriptGuard, TableChanges, TableDefinition, TableDraft, bare_word,
     check_database_draft, named,
 };
 use tablepro_core::dialect::SqlDialect;
@@ -66,6 +66,14 @@ const FIXED_SCHEMAS: [&str; 13] = [
     "db_denydatawriter",
 ];
 
+/// XACT_ABORT alone does not stop after an error that a procedure such
+/// as sp_rename raises, and TRY alone misses a name that does not resolve.
+const SCRIPT_TRANSACTION: ScriptGuard = ScriptGuard::Transaction {
+    open: "SET XACT_ABORT ON;\n\nBEGIN TRY\n\nBEGIN TRANSACTION;",
+    close: "COMMIT TRANSACTION;\n\nEND TRY\nBEGIN CATCH\n  IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;\n  THROW;\nEND \
+            CATCH;",
+};
+
 fn alter_table(dialect: &MssqlDialect, table: &TableRef, action: &str) -> String {
     format!("ALTER TABLE {} {action}", dialect.qualify(table))
 }
@@ -106,6 +114,10 @@ const TYPE_SUGGESTIONS: &[&str] = &[
 impl DdlDialect for MssqlDialect {
     fn capabilities(&self) -> &DdlCapabilities {
         &CAPABILITIES
+    }
+
+    fn script_guard(&self) -> ScriptGuard {
+        SCRIPT_TRANSACTION
     }
 
     fn sql_dialect(&self) -> &dyn SqlDialect {
@@ -705,20 +717,23 @@ fn default_clause(default: &ColumnDefault, sql: &str) -> String {
 /// SQL Server keeps a column description in an extended property named
 /// `MS_Description`, which is added, updated and dropped by three
 /// procedures, and which one applies depends on whether the column had
-/// a description. The schema goes through a variable because a procedure
-/// argument cannot be a function call.
+/// a description. A schema that is not named goes through a variable,
+/// since a procedure argument cannot be a function call.
 fn column_comment(table: &TableRef, column: &str, had_comment: bool, comment: Option<&str>) -> String {
-    let schema = match table.schema.as_deref().filter(|name| !name.is_empty()) {
-        Some(name) => national_literal(name),
-        None => "SCHEMA_NAME()".to_owned(),
+    // Two of these in one script could not both declare the variable.
+    let (head, schema) = match table.schema.as_deref().filter(|name| !name.is_empty()) {
+        Some(name) => ("", national_literal(name)),
+        None => (
+            "DECLARE @comment_schema sysname = SCHEMA_NAME(); ",
+            "@comment_schema".to_owned(),
+        ),
     };
     let levels = format!(
-        "@level0type = N'SCHEMA', @level0name = @comment_schema, @level1type = N'TABLE', @level1name = {}, \
+        "@level0type = N'SCHEMA', @level0name = {schema}, @level1type = N'TABLE', @level1name = {}, \
          @level2type = N'COLUMN', @level2name = {}",
         national_literal(&table.name),
         national_literal(column)
     );
-    let head = format!("DECLARE @comment_schema sysname = {schema}; ");
     match (comment, had_comment) {
         (Some(text), had_comment) => {
             let procedure = if had_comment {
@@ -987,8 +1002,8 @@ mod tests {
                  nvarchar(40) NULL,\n  PRIMARY KEY ([order_id], [line]),\n  CONSTRAINT [lines_order_fk] FOREIGN KEY \
                  ([order_id]) REFERENCES [dbo].[orders] ([id]) ON DELETE CASCADE\n)",
                 "CREATE INDEX [by_sku] ON [dbo].[lines] ([sku]) WHERE ([sku] IS NOT NULL)",
-                "DECLARE @comment_schema sysname = N'dbo'; EXEC sp_addextendedproperty @name = N'MS_Description', \
-                 @value = N'stock unit', @level0type = N'SCHEMA', @level0name = @comment_schema, @level1type = \
+                "EXEC sp_addextendedproperty @name = N'MS_Description', \
+                 @value = N'stock unit', @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = \
                  N'TABLE', @level1name = N'lines', @level2type = N'COLUMN', @level2name = N'sku'",
             ]
         );

@@ -54,15 +54,25 @@ pub(crate) fn sync_statements(sync: &[SyncStep], guard: ScriptGuard) -> Vec<Stri
     let plans: Vec<&DdlPlan> = sync.iter().map(|step| &step.plan).collect();
     match guard {
         ScriptGuard::StatementsAlone => with_head(STEPS_HEAD, left_to_the_person(sync).concat()),
-        ScriptGuard::ForeignKeysOff if is_noted(&plans) => noted(&plans),
-        ScriptGuard::None | ScriptGuard::ForeignKeysOff => plain(&plans),
+        ScriptGuard::ForeignKeysOff if is_noted(plans.iter().copied()) => noted(&plans),
+        ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::Transaction { .. } => plain(&plans),
+    }
+}
+
+/// The same statements for each step by itself, to read beside its table.
+pub(crate) fn step_statements(sync: &[SyncStep], guard: ScriptGuard) -> Vec<Vec<String>> {
+    match guard {
+        ScriptGuard::StatementsAlone => left_to_the_person(sync),
+        ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::Transaction { .. } => {
+            sync.iter().map(|step| plain(&[&step.plan])).collect()
+        }
     }
 }
 
 /// Whether the plans of a sync need their script to check itself.
-fn is_noted(plans: &[&DdlPlan]) -> bool {
+pub(crate) fn is_noted<'a>(plans: impl IntoIterator<Item = &'a DdlPlan>) -> bool {
     plans
-        .iter()
+        .into_iter()
         .any(|plan| plan.rebuild.is_some() || plan.precondition.is_some())
 }
 

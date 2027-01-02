@@ -1,7 +1,9 @@
 use thiserror::Error;
 
 use crate::ddl::ddl_plan;
-use crate::ddl::{BuildDdlError, ChangeReview, DdlDialect, DdlPlan, sync_statements};
+use crate::ddl::{
+    BuildDdlError, ChangeReview, DdlDialect, DdlPlan, ScriptGuard, is_noted, step_statements, sync_statements,
+};
 use crate::meta::TableRef;
 use crate::write_ledger::WriteAtomicity;
 
@@ -46,6 +48,14 @@ pub enum SyncRefusal {
     /// all it says.
     #[error("foreign key {key} has {clause}, which cannot be written again")]
     ForeignKeyClause { key: String, clause: String },
+    /// The source's login may not see every table, so the table may be
+    /// there and is not dropped.
+    #[error("the source may have the table, where its login cannot see it")]
+    MayBeHidden,
+    /// The target's login may not see every table, so the table may be
+    /// there and is not created.
+    #[error("the target may have the table, where its login cannot see it")]
+    MayExist,
 }
 
 /// A table that differs and gets no step.
@@ -68,15 +78,15 @@ pub struct SchemaSyncPlan {
 
 impl SchemaSyncPlan {
     /// Whether the user has to agree first: when a table or a part of
-    /// one is lost, or when a statement that fails leaves the ones
-    /// before it applied.
+    /// one is lost, or when a failure leaves part of the sync applied.
+    /// Each step is a write of its own, so that takes only two of them,
+    /// even on an engine that rolls a step back.
     pub fn requires_confirmation(&self, ddl_writes: WriteAtomicity) -> bool {
-        let statements: usize = self.steps.iter().map(|step| step.plan.len()).sum();
-        (ddl_writes == WriteAtomicity::StatementByStatement && statements > 1)
+        self.steps.iter().filter(|step| !step.plan.is_empty()).count() > 1
             || self
                 .steps
                 .iter()
-                .any(|step| step.action == SyncAction::Drop || step.review.requires_confirmation(ddl_writes))
+                .any(|step| step.review.requires_confirmation(ddl_writes))
     }
 
     /// The whole sync as one script, to read or to run elsewhere.
@@ -84,10 +94,32 @@ impl SchemaSyncPlan {
     /// Only SQLite's plans suspend foreign keys or guard a drop, and the
     /// script does both by itself.
     pub fn script(&self, ddl: &dyn DdlDialect) -> String {
-        ddl_plan::script(
-            sync_statements(&self.steps, ddl.script_guard())
-                .iter()
-                .map(String::as_str),
-        )
+        if self.steps.is_empty() {
+            return String::new();
+        }
+        let guard = ddl.script_guard();
+        let statements = ddl_plan::script(sync_statements(&self.steps, guard).iter().map(String::as_str));
+        match guard {
+            ScriptGuard::Transaction { open, close } => format!("{open}\n\n{statements}\n\n{close}"),
+            ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::StatementsAlone => statements,
+        }
+    }
+
+    /// What `script` does for each step, without the checks and the
+    /// transaction around them.
+    pub fn step_scripts(&self, ddl: &dyn DdlDialect) -> Vec<String> {
+        step_statements(&self.steps, ddl.script_guard())
+            .iter()
+            .map(|statements| ddl_plan::script(statements.iter().map(String::as_str)))
+            .collect()
+    }
+
+    /// Whether the script undoes all of itself when a statement fails.
+    pub fn script_undoes_itself(&self, ddl: &dyn DdlDialect) -> bool {
+        match ddl.script_guard() {
+            ScriptGuard::None | ScriptGuard::StatementsAlone => false,
+            ScriptGuard::Transaction { .. } => true,
+            ScriptGuard::ForeignKeysOff => is_noted(self.steps.iter().map(|step| &step.plan)),
+        }
     }
 }

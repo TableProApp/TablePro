@@ -22,6 +22,11 @@ pub enum ScriptGuard {
     /// The server promises neither foreign keys off nor a transaction
     /// from one statement to the next.
     StatementsAlone,
+    /// A failure undoes every statement before it.
+    Transaction {
+        open: &'static str,
+        close: &'static str,
+    },
 }
 
 /// How one engine plans structure changes.

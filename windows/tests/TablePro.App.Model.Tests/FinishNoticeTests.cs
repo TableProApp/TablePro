@@ -60,6 +60,7 @@ public sealed class QueryTabRunEndTests
 
         var end = Assert.Single(_ended);
         Assert.Equal(1_204, end.Rows);
+        Assert.False(end.ChangesTables);
         Assert.False(end.Cancelled);
         Assert.Null(end.Failure);
     }

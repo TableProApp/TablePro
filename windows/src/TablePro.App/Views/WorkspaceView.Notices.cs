@@ -7,7 +7,16 @@ namespace TablePro.App.Views;
 // A run that ended out of sight notifies, worded as macOS words it: the connection, its database, the outcome.
 public sealed partial class WorkspaceView
 {
-    private void OnRunEnded(object? sender, RunEnd end)
+    private async void OnRunEnded(object? sender, RunEnd end)
+    {
+        NotifyRunEnded(sender, end);
+        if (end.ChangesTables)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+        }
+    }
+
+    private void NotifyRunEnded(object? sender, RunEnd end)
     {
         // The license ask's one moment, whether or not the run was in sight.
         if (end is { Cancelled: false, Failure: null })

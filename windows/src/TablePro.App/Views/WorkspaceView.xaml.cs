@@ -282,6 +282,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         _share = share;
         _session = share.Session;
+        Host?.OpenSessionsChanged();
         _database.Connect(share.Session.Layout, share.Session.Database);
         if (restore is not null && !adopted)
         {
@@ -434,6 +435,7 @@ public sealed partial class WorkspaceView : UserControl
         // A pending individual close must not create a replacement while disconnect is awaiting it.
         _share = null;
         _session = null;
+        Host?.OpenSessionsChanged();
         SidePane.SetSession(null);
         Sidebar.EndSession();
         _database.Disconnect();
@@ -474,7 +476,8 @@ public sealed partial class WorkspaceView : UserControl
         bool rolledBack = false,
         SessionTab? restored = null,
         SqlFileRead? onDisk = null,
-        TeamQueryOrigin? teamQuery = null)
+        TeamQueryOrigin? teamQuery = null,
+        bool stopsAtError = false)
     {
         if (_share is null)
         {
@@ -497,7 +500,8 @@ public sealed partial class WorkspaceView : UserControl
                 restored?.FoldedLines,
                 restored?.CustomTitle,
                 restored?.WrapText,
-                teamQuery ?? restored?.TeamQuery),
+                teamQuery ?? restored?.TeamQuery,
+                stopsAtError || restored?.StopsAtError == true),
             Symbol.Document,
             index);
     }
@@ -728,6 +732,9 @@ public sealed partial class WorkspaceView : UserControl
                 break;
             case { Kind: TabKind.Diagram }:
                 AddDiagram(tab.Schema, tab.DiagramPlaces, index);
+                break;
+            case { Kind: TabKind.Compare }:
+                AddCompare(index);
                 break;
             case { Kind: TabKind.Terminal }:
                 // A terminal's program ended with the tab, so a reconnect does not start another.
@@ -1242,6 +1249,16 @@ public sealed partial class WorkspaceView : UserControl
         {
             terminal.NotificationSent += OnTerminalNotification;
         }
+        else if (_tabManager.ContentOf(item) is CompareTabView compare)
+        {
+            compare.Sources = CompareSources;
+            compare.OpenInEditorRequested += OnCompareScript;
+        }
+        else if (_tabManager.ContentOf(item) is DiagramTabView diagram)
+        {
+            diagram.OpenTableRequested += OnDiagramOpenTable;
+            diagram.ShowStructureRequested += OnDiagramShowStructure;
+        }
     }
 
     private void OnTabDetaching(TabViewItem item, bool closed)
@@ -1309,6 +1326,16 @@ public sealed partial class WorkspaceView : UserControl
         else if (view is TerminalTabView terminal)
         {
             terminal.NotificationSent -= OnTerminalNotification;
+        }
+        else if (view is CompareTabView compare)
+        {
+            compare.Sources = static () => [];
+            compare.OpenInEditorRequested -= OnCompareScript;
+        }
+        else if (view is DiagramTabView diagram)
+        {
+            diagram.OpenTableRequested -= OnDiagramOpenTable;
+            diagram.ShowStructureRequested -= OnDiagramShowStructure;
         }
 
         // TabManager raises this before the tab leaves the strip; native tear-out cannot drop back into an empty primary strip.

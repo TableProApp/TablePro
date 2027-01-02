@@ -5,8 +5,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::keyspace::{KeyListing, KeyPage};
 use tablepro_core::meta::{ObjectDefinition, ObjectInfo, RowIdentity, SchemaInfo, TableEstimate, TableStorage};
 use tablepro_core::{
-    ColumnInfo, CommitResolution, ConnectionWarning, EditorSession, ForeignKeyInfo, IndexInfo, QueryResult,
-    ResultEvent, ServerInfo, WriteReport,
+    ColumnInfo, CommitResolution, ConnectionWarning, DriverError, EditorSession, ForeignKeyInfo, IndexInfo,
+    QueryResult, ResultEvent, ServerInfo, WriteReport,
 };
 
 use crate::{CloseBehaviour, FakeDialect, FakeReply, Replies, StreamEnd};
@@ -30,6 +30,10 @@ pub struct ConnectionScript {
     pub list_schemas: Replies<FakeReply<Vec<SchemaInfo>>>,
     pub list_databases: Replies<FakeReply<Vec<SchemaInfo>>>,
     pub list_objects: Replies<FakeReply<Vec<ObjectInfo>>>,
+    /// What `lists_every_table` answers.
+    pub lists_every_table: Result<bool, DriverError>,
+    /// What `hides_parts_of` answers.
+    pub hides_parts: Result<bool, DriverError>,
     pub fetch_columns: Replies<FakeReply<Vec<ColumnInfo>>>,
     pub fetch_indexes: Replies<FakeReply<Vec<IndexInfo>>>,
     pub fetch_foreign_keys: Replies<FakeReply<Vec<ForeignKeyInfo>>>,
@@ -73,6 +77,8 @@ impl Default for ConnectionScript {
             list_schemas: Replies::default(),
             list_databases: Replies::default(),
             list_objects: Replies::default(),
+            lists_every_table: Ok(true),
+            hides_parts: Ok(false),
             fetch_columns: Replies::default(),
             fetch_indexes: Replies::default(),
             fetch_foreign_keys: Replies::default(),

@@ -305,6 +305,21 @@ impl Connection for ClickHouseConnection {
         .await
     }
 
+    async fn lists_every_table(&self, scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        let scope = scope.clone();
+        let database = self.default_database.clone();
+        self.workspace_read(options, move |calls| async move {
+            metadata::lists_every_table(&calls, &scope, &database).await
+        })
+        .await
+    }
+
+    /// The definition reads SHOW CREATE TABLE, which the server refuses to
+    /// a login that may not see every column.
+    async fn hides_parts_of(&self, _table: &TableRef, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,
