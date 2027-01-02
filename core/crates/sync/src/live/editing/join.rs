@@ -275,6 +275,8 @@ impl Run {
                 return;
             }
             state.away = false;
+            // The person may have asked while this one was on its way.
+            state.asked_again = false;
             state.rejoined.push(now);
             if other_log {
                 state.session.log_ended();

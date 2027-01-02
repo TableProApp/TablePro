@@ -1489,6 +1489,18 @@ async fn a_start_nobody_sends_leaves_the_next_one_waiting_only_until_the_server_
     assert!(world.server.log.lock().unwrap().as_ref().unwrap().snapshot.is_some());
 }
 
+// The end that only the person can go on from is said, and no session takes the place of this one by itself.
+async fn says_that_it_split(editor: &Editor) {
+    let inner = &editor.query.inner;
+    inner.lock().session.ends(Over::Split);
+    inner.kick.notify_one();
+    let split = LivePhase::Stopped {
+        code: "sync.live.split",
+        again: true,
+    };
+    until(|| editor.phase() == split).await;
+}
+
 #[tokio::test]
 async fn joining_that_takes_too_long_says_why_and_goes_on_when_the_person_tries_again() {
     let world = World::new();
@@ -1517,6 +1529,26 @@ async fn joining_that_takes_too_long_says_why_and_goes_on_when_the_person_tries_
     mine.query.join_again();
     together(&mut mine).await;
     until(|| world.server.batches() == 1).await;
+    says_that_it_split(&mine).await;
+}
+
+#[tokio::test]
+async fn trying_again_while_the_next_session_is_on_its_way_hides_no_later_end() {
+    let world = World::new();
+    let ana = world.device(1);
+    let mut mine = ana.open(&world.server, SAVED).await;
+    together(&mut mine).await;
+    let holds = world.server.joins.lock().await;
+    world.server.end_log();
+    until(|| {
+        mine.take();
+        world.server.count(&ana, "join") == 2
+    })
+    .await;
+    mine.query.join_again();
+    drop(holds);
+    together(&mut mine).await;
+    says_that_it_split(&mine).await;
 }
 
 #[tokio::test]

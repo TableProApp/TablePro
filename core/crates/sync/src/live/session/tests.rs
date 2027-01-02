@@ -712,6 +712,42 @@ fn a_first_snapshot_under_a_key_the_vault_left_goes_again_under_the_new_one() {
     assert_eq!(server.snapshots[0].1.kv, v(2));
 }
 
+// As after the server came back from a backup.
+#[test]
+fn a_first_snapshot_refused_for_an_older_key_waits_before_it_goes_again() {
+    let mut server = Server::new();
+    let mut ana = server.starts(1);
+    server.new_key(2);
+    ana.newest_key(0, v(2));
+    for (older, wait) in [(1, 1_000), (2, 2_000), (1, 4_000)] {
+        let Some(Out::Snapshot(head, _)) = ana.take(server.now, &server.key(v(2))).unwrap() else {
+            panic!("a snapshot");
+        };
+        ana.snapshot_refused(server.now, head.number, Refused::OtherKey(v(older)));
+        server.later(wait - 1);
+        assert_ne!(ana.due(server.now), Some(Due::Snapshot), "{older}");
+        server.later(1);
+        assert_eq!(ana.due(server.now), Some(Due::Snapshot), "{older}");
+    }
+}
+
+#[test]
+fn a_save_refused_for_an_older_key_waits_before_it_goes_again() {
+    let mut server = Server::new();
+    let (mut ana, _) = server.two();
+    server.later(1_000);
+    types(&mut ana, server.now, 0, "x");
+    ana.saves(server.now, "xSELECT 1");
+    let Some(Out::Batch(head, _)) = ana.take(server.now, &server.key(v(1))).unwrap() else {
+        panic!("a batch");
+    };
+    ana.refused(server.now, head.count, Refused::OtherKey(v(1)));
+    server.later(999);
+    assert_ne!(ana.due(server.now), Some(Due::Batch));
+    server.later(1);
+    assert_eq!(ana.due(server.now), Some(Due::Batch));
+}
+
 #[test]
 fn a_refused_cursor_message_is_followed_by_another_one() {
     let mut server = Server::new();

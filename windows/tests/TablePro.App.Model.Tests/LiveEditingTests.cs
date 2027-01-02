@@ -111,6 +111,10 @@ public sealed class LiveEditingTests
         announcer.Forget();
         announcer.Follow(Together, nobody);
         Assert.Equal(5, said.Count);
+
+        announcer.Forget();
+        announcer.Follow(Together, new Dictionary<string, string> { ["b"] = "Ben", ["a"] = "Ana" });
+        Assert.Equal("Together Ana,Ben", said[^1]);
     }
 
     [Fact]

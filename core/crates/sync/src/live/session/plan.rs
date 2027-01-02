@@ -1,6 +1,7 @@
 // What is due, and when. The rates are those the server's limits are sized for.
 
 use live_text::{Delivery, Selection, Snapshot};
+use tablepro_keys::encoding::Version;
 use tablepro_keys::live::LiveChain;
 
 use super::{LiveSession, Millis, Over};
@@ -85,6 +86,8 @@ pub(super) struct KeptSnapshot {
     // None while the server has it.
     pub(super) goes_at: Option<Millis>,
     pub(super) tries: u32,
+    // The key it last went out under.
+    pub(super) kv: Option<Version>,
 }
 
 impl LiveSession {
@@ -243,6 +246,7 @@ impl LiveSession {
             body,
             goes_at: Some(now + wait),
             tries: 0,
+            kv: None,
         });
     }
 

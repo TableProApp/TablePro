@@ -39,7 +39,7 @@ public sealed class LivePeopleAnnouncer(
             _phase = phase;
             // This names everyone who is here.
             (_said, _now) = isTogether ? (people, people) : (_said, _said);
-            stand(phase, [.. people.Values]);
+            stand(phase, [.. people.Values.Order()]);
             return;
         }
 

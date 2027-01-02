@@ -203,6 +203,7 @@ impl LiveSession {
             return Ok(None);
         };
         kept.goes_at = None;
+        kept.kv = Some(key.version());
         let sealed = kept
             .chain
             .seal_snapshot(key.version_key()?, self.me, kept.body.as_bytes());
@@ -244,6 +245,10 @@ impl LiveSession {
                 Refusal::Behind { from }
             }
             Refused::OtherKey(version) => {
+                // As for a snapshot: one with a saved text in it would go again at once.
+                if self.sending.as_ref().is_some_and(|sent| version <= sent.sealed.kv) {
+                    self.no_key(now, None);
+                }
                 self.going.wants = Some(version);
                 Refusal::ThisBatch
             }
@@ -275,7 +280,10 @@ impl LiveSession {
             // It may be the log's first, which nobody can join before, so it goes again under that key.
             Refused::OtherKey(version) => {
                 if let Some(kept) = self.snapshot.as_mut().filter(|kept| kept.number == number) {
-                    kept.goes_at = Some(now);
+                    // A server restored from a backup can name an older key, and there is no other to wait for then.
+                    let is_newer = Some(version) > kept.kv;
+                    kept.goes_at = Some(if is_newer { now } else { now + backoff(kept.tries) });
+                    kept.tries = if is_newer { 0 } else { kept.tries + 1 };
                     self.going.wants = self.going.wants.max(Some(version));
                 }
             }

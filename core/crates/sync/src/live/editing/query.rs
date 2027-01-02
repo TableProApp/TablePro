@@ -243,7 +243,8 @@ impl LiveQuery {
         }
         state.stopped = None;
         state.follow(true);
-        state.asked_again = true;
+        // A session that goes on needs no other one. Kept, the word would hide why a later one ends.
+        state.asked_again = state.session.over().is_some();
         state.rejoined.clear();
         // It may only have taken too long, and is still at it.
         state.joins_from_now();
