@@ -39,9 +39,9 @@ pub(crate) static CAPABILITIES: DriverCapabilities = DriverCapabilities {
         client_identity: true,
         server_name_override: ServerNameOverride::SshForwardOnly,
     }),
-    // A read-only workspace refuses saves in the write path. StarRocks
-    // sends no session statement to prove the session read-only.
-    read_only: ReadOnlyEnforcement::SessionDefault,
+    // ClientGuard: StarRocks has no read-only session to open, so the app's
+    // own check of each command is what keeps a write out.
+    read_only: ReadOnlyEnforcement::ClientGuard,
     // StarRocks has no multi-statement transaction before 3.5, so a save
     // is reported one statement at a time.
     dml_writes: WriteAtomicity::StatementByStatement,
