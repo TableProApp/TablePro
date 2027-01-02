@@ -48,6 +48,21 @@ public sealed class ConnectionLibrary : IDisposable
     public async Task<string?> GetDigestAsync() =>
         (await CoreCall.RunAsync(() => _library.LibraryContents()).ConfigureAwait(false)).Digest;
 
+    public async Task<LibraryDeletions> GetDeletionsAsync()
+    {
+        var contents = await CoreCall.RunAsync(() => _library.LibraryContents()).ConfigureAwait(false);
+        return new LibraryDeletions(
+            [.. contents.DeletedElsewhere.Select(Guid.Parse)],
+            contents.Connections.Select(record => record.Connection.Id).Concat(contents.Unreadable).Select(Guid.Parse).ToHashSet());
+    }
+
+    public Task ForgetDeletedElsewhereAsync(IReadOnlyList<Guid> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        // No digest: Windows keeps no tag of the file.
+        return CoreCall.RunAsync(() => _library.ForgetDeletedElsewhere([.. ids.Select(id => id.ToString())], null));
+    }
+
     // The library's records of these connections, as a Team Library publish sends them; one the library no longer
     // holds is left out.
     internal async Task<Native.LibraryConnectionRecord[]> RecordsAsync(IReadOnlyCollection<Guid> ids)
@@ -235,4 +250,12 @@ public sealed class ConnectionLibrary : IDisposable
         ArgumentNullException.ThrowIfNull(ids);
         return [.. ids.Select(id => id.ToString())];
     }
+}
+
+// Listed: the connections a pull deleted because another device did, until ForgetDeletedElsewhereAsync names them.
+// Held: the ones the library has, those this version can't read included.
+public sealed record LibraryDeletions(IReadOnlyList<Guid> Listed, IReadOnlySet<Guid> Held)
+{
+    // A connection on both lists is here, so nothing of it goes.
+    public IReadOnlyList<Guid> DeletedElsewhere { get; } = [.. Listed.Where(id => !Held.Contains(id))];
 }

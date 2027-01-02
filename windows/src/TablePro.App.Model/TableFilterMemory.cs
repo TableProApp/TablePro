@@ -18,7 +18,7 @@ public sealed record TableFilterFile
 
 // The last filter applied to each table, per connection, database, schema and table, as macOS keeps it, so a table
 // opened again reads with it. One file for every connection, written whole on each change.
-public sealed class TableFilterMemory
+public sealed class TableFilterMemory : ITableMemory
 {
     private readonly string _path;
     private readonly Lock _lock = new();
@@ -41,7 +41,16 @@ public sealed class TableFilterMemory
         return "team:" + row.Team + "/" + row.Item.ToLowerInvariant();
     }
 
-    public ITableFilters For(string connection, string? database) => new Scope(this, connection, database);
+    public static string ConnectionKey(SessionConnection opened)
+    {
+        ArgumentNullException.ThrowIfNull(opened);
+        return opened.TeamRow is { } row ? ConnectionKey(row) : ConnectionKey(opened.ConnectionId, opened.FilePath);
+    }
+
+    public ITableFilters For(string connection, string? database) => For(() => connection, database);
+
+    // The key is asked for at each use, since an open tab's connection can be saved under another one.
+    public ITableFilters For(Func<string> connection, string? database) => new Scope(this, connection, database);
 
     public TableFilter? Recall(string connection, string? database, TableName table)
     {
@@ -99,8 +108,36 @@ public sealed class TableFilterMemory
         ForgetPrefix(Part(connection) + "." + Part(database) + ".");
     }
 
-    // A deleted connection's tables in each of its databases.
-    public void ForgetConnection(string connection) => ForgetPrefix(Part(connection) + ".");
+    public IReadOnlyList<string> Connections()
+    {
+        lock (_lock)
+        {
+            return TableMemoryKey.Connections(Tables().Keys);
+        }
+    }
+
+    // Each connection's tables in every one of its databases.
+    public bool ForgetConnections(IReadOnlyCollection<string> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        lock (_lock)
+        {
+            var tables = Tables();
+            return !TableMemoryKey.Forget(tables, connections) || Write(tables);
+        }
+    }
+
+    public void CarryConnection(string before, string after, bool keep)
+    {
+        lock (_lock)
+        {
+            var tables = Tables();
+            if (TableMemoryKey.Carry(tables, before, after, keep))
+            {
+                Write(tables);
+            }
+        }
+    }
 
     // The schemas holding a kept filter under the connection and database; null for a table named with no schema.
     public IReadOnlyList<string?> SchemasWithFilters(string connection, string? database)
@@ -147,22 +184,24 @@ public sealed class TableFilterMemory
             : new Dictionary<string, SavedFilter>(StringComparer.Ordinal);
 
     // A file another program holds keeps the filter in memory until the next change writes it.
-    private void Write(Dictionary<string, SavedFilter> tables)
+    private bool Write(Dictionary<string, SavedFilter> tables)
     {
         try
         {
             JsonFile.Write(_path, new TableFilterFile { Tables = tables }, ModelJson.Default.TableFilterFile);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            return false;
         }
     }
 
-    private sealed class Scope(TableFilterMemory memory, string connection, string? database) : ITableFilters
+    private sealed class Scope(TableFilterMemory memory, Func<string> connection, string? database) : ITableFilters
     {
-        public TableFilter? Recall(TableName table) => memory.Recall(connection, database, table);
+        public TableFilter? Recall(TableName table) => memory.Recall(connection(), database, table);
 
-        public void Remember(TableName table, TableFilter? filter) => memory.Remember(connection, database, table, filter);
+        public void Remember(TableName table, TableFilter? filter) => memory.Remember(connection(), database, table, filter);
     }
 }
 
@@ -175,4 +214,40 @@ internal static class TableMemoryKey
     // Escaped dots included, which EscapeDataString leaves, so a dot in a name cannot make two tables one key.
     public static string Part(string? part) =>
         Uri.EscapeDataString(part ?? string.Empty).Replace(".", "%2E", StringComparison.Ordinal);
+
+    // Keys, or the core's scopes, which start the same way.
+    public static IReadOnlyList<string> Connections(IEnumerable<string> keys) =>
+        [.. keys.Select(key => key.Split('.')[0]).Distinct(StringComparer.Ordinal).Select(Uri.UnescapeDataString)];
+
+    // True when something was there.
+    public static bool Forget<T>(Dictionary<string, T> tables, IEnumerable<string> connections)
+    {
+        var gone = connections.Select(Part).ToHashSet(StringComparer.Ordinal);
+        var keys = tables.Keys.Where(key => gone.Contains(key.Split('.')[0])).ToList();
+        keys.ForEach(key => tables.Remove(key));
+        return keys.Count > 0;
+    }
+
+    // As the core's carry_scopes does for the files it keeps.
+    public static bool Carry<T>(Dictionary<string, T> tables, string from, string to, bool keep)
+    {
+        var (old, next) = (Part(from) + ".", Part(to) + ".");
+        if (old == next)
+        {
+            return false;
+        }
+
+        var keys = tables.Keys.Where(key => key.StartsWith(old, StringComparison.Ordinal)).ToList();
+        var changed = !keep && keys.Count > 0;
+        foreach (var key in keys)
+        {
+            changed |= tables.TryAdd(next + key[old.Length..], tables[key]);
+            if (!keep)
+            {
+                tables.Remove(key);
+            }
+        }
+
+        return changed;
+    }
 }

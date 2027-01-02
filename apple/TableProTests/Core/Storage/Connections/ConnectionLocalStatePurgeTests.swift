@@ -103,6 +103,12 @@ struct ConnectionLocalStatePurgeTests {
 
     @MainActor
     private func makeFavorites() -> (SQLFavoriteManager, SyncJournalRecorder) {
+        let (manager, journal, _) = makeFavoritesWithStorage()
+        return (manager, journal)
+    }
+
+    @MainActor
+    private func makeFavoritesWithStorage() -> (SQLFavoriteManager, SyncJournalRecorder, SQLFavoriteStorage) {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
             .appendingPathComponent("purge_favorites_\(UUID().uuidString).db")
@@ -110,11 +116,9 @@ struct ConnectionLocalStatePurgeTests {
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         let journal = SyncJournalRecorder()
-        let manager = SQLFavoriteManager(
-            storage: SQLFavoriteStorage(databaseURL: url, removeDatabaseOnDeinit: true),
-            syncJournal: journal.journal
-        )
-        return (manager, journal)
+        let storage = SQLFavoriteStorage(databaseURL: url, removeDatabaseOnDeinit: true)
+        let manager = SQLFavoriteManager(storage: storage, syncJournal: journal.journal)
+        return (manager, journal, storage)
     }
 
     private func seedFavorite(_ manager: SQLFavoriteManager, connectionId: UUID) async -> SQLFavorite {
@@ -139,6 +143,33 @@ struct ConnectionLocalStatePurgeTests {
 
         #expect(await favorites.fetchFavorites(connectionId: deleted).isEmpty)
         #expect(journal.tombstonedIds(for: .favorite).contains(favorite.id.uuidString))
+    }
+
+    @Test("A purge whose saved queries the database kept is not done, and the next one is")
+    @MainActor
+    func purgeSaysWhenFavoritesStay() async {
+        let (favorites, _, storage) = makeFavoritesWithStorage()
+        let (history, _) = makeHistory()
+        let deleted = UUID()
+        let favorite = await seedFavorite(favorites, connectionId: deleted)
+        #expect(await storage.run("""
+            CREATE TRIGGER refuse_delete BEFORE DELETE ON favorites
+            BEGIN SELECT RAISE(ABORT, 'refused'); END;
+            """))
+
+        let refused = await ConnectionLocalState.purgeAsyncStores(
+            [deleted], sqlFavorites: favorites, queryHistory: history
+        )
+        let kept = await favorites.fetchFavorites(connectionId: deleted).map(\.id)
+        #expect(await storage.run("DROP TRIGGER refuse_delete;"))
+        let cleared = await ConnectionLocalState.purgeAsyncStores(
+            [deleted], sqlFavorites: favorites, queryHistory: history
+        )
+
+        #expect(!refused)
+        #expect(kept == [favorite.id])
+        #expect(cleared)
+        #expect(await favorites.fetchFavorites(connectionId: deleted).isEmpty)
     }
 
     /// A filtered clear deletes from `history` alone, and both snapshot tables keep their own copy

@@ -199,6 +199,16 @@ impl HighlightRuleStore {
         self.change(|document| document.forget_schema(&scope, schema.as_deref()))
     }
 
+    pub fn scopes(&self) -> Vec<String> {
+        self.document().scopes()
+    }
+
+    // For a file or a team's copy that was saved as a connection: what the scopes that start with `from` hold goes under
+    // `to`, and stays under `from` too when `keep` says so.
+    pub fn carry_scopes(&self, from: String, to: String, keep: bool) -> Result<(), CoreError> {
+        self.change(|document| document.carry_scopes(&from, &to, keep))
+    }
+
     pub fn schemas(&self, scope: String) -> Vec<Option<String>> {
         self.document().schemas(&scope)
     }

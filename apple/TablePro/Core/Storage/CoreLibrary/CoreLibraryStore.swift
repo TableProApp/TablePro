@@ -19,7 +19,7 @@ final class CoreLibraryStore {
     let secretLandings: SecretLandings
 
     private let host: CoreStoreHost
-    private let localOnly: LocalOnlyConnections
+    private let keychainScope: LibraryKeychainScope
     private let profileSecrets: ProfileKeychainSecrets
     private let integrity: ConnectionStoreIntegrity
 
@@ -34,6 +34,9 @@ final class CoreLibraryStore {
     // Profiles the core holds that this build cannot read; a write that names one is refused.
     private var heldProfiles: Set<UUID> = []
     private var heldByCore: Set<UUID> = []
+    // The connections another device deleted, as the file this store last read names them, until this Mac cleared what it
+    // keeps for them.
+    private(set) var deletedElsewhere: Set<UUID> = []
     // The previous stable's copies of connections the core holds unread, kept in its file as they are.
     private var legacyHeld: [DatabaseConnection] = []
     private var legacyHeldSSHProfiles: [SSHProfile] = []
@@ -46,7 +49,9 @@ final class CoreLibraryStore {
     private(set) var lastLoadFailure: LibraryReadFailure?
     var lastLoadFailed: Bool { lastLoadFailure != nil }
     // False until a load answers, so nothing reads "trusted" for a store nobody verified.
-    private(set) var isTrusted = false
+    private(set) var isTrusted = false {
+        didSet { keychainScope.setVouched(isTrusted) }
+    }
     // The credential profiles have a seal of their own, as credentialProfiles.json had its own tag: a profile can name a
     // command, and no save but one over profiles TablePro wrote keeps them vouched for, a person's connection save included.
     private(set) var profilesTrusted = false
@@ -70,7 +75,7 @@ final class CoreLibraryStore {
         self.integrity = integrity
         let opened = Self.coreHost(over: folder, keychain: keychain, integrity: integrity)
         host = opened.host
-        localOnly = opened.localOnly
+        keychainScope = opened.keychainScope
         profileSecrets = opened.profileSecrets
         secretLandings = opened.landings
     }
@@ -83,27 +88,28 @@ final class CoreLibraryStore {
         integrity: ConnectionStoreIntegrity
     ) -> (
         host: CoreStoreHost,
-        localOnly: LocalOnlyConnections,
+        keychainScope: LibraryKeychainScope,
         profileSecrets: ProfileKeychainSecrets,
         landings: SecretLandings
     ) {
         if folder.standardizedFileURL == CoreStoreHost.shared.folder.standardizedFileURL {
             return (.shared, .shared, .shared, .shared)
         }
-        let localOnly = LocalOnlyConnections()
+        let keychainScope = LibraryKeychainScope()
         let profileSecrets = ProfileKeychainSecrets(keychain: keychain)
         let host = CoreStoreHost(
             folder: folder,
             makeSecrets: {
                 CoreStoreSecrets(
                     items: nil,
-                    connections: ConnectionKeychainSecrets(keychain: keychain) { id in localOnly.isLocalOnly(id) },
-                    profiles: profileSecrets
+                    connections: ConnectionKeychainSecrets(keychain: keychain) { id in keychainScope.isLocalOnly(id) },
+                    profiles: profileSecrets,
+                    library: keychainScope
                 )
             },
             reportKey: { integrity.libraryReportKey() }
         )
-        return (host, localOnly, profileSecrets, SecretLandings())
+        return (host, keychainScope, profileSecrets, SecretLandings())
     }
 
     // Records this build cannot read, in the core's store or in connections.json; what belongs to them is kept.
@@ -181,6 +187,23 @@ final class CoreLibraryStore {
         }
         mirrorWrite(loaded, coreDigest: digest, byUser: false, removingSecrets: false, removingUnreadable: [])
         return true
+    }
+
+    // Empty while nobody vouches for the file that names them, and never one this Mac still holds.
+    var vouchedDeletions: Set<UUID> {
+        guard isTrusted, let image else { return [] }
+        return deletedElsewhere.subtracting(image.connections.map(\.id)).subtracting(unreadableIds)
+    }
+
+    // The core deletes their secrets on this Mac too, and refuses over any file but the one this store vouched for.
+    func forgetDeletedElsewhere(_ ids: Set<UUID>) {
+        guard isTrusted, let library, let seenDigest else { return }
+        let names = ids.map(\.uuidString)
+        do {
+            try Self.blocking { try await library.forgetDeletedElsewhere(ids: names, over: seenDigest) }
+        } catch {
+            Self.logger.error("The next pass clears deletions of other devices again: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+        }
     }
 
     // False when the core did not take the write; nothing else is written then. `byUser` true is a person's save of
@@ -300,6 +323,7 @@ final class CoreLibraryStore {
         }
         if keepingStoredValues {
             heldByCore = []
+            deletedElsewhere = []
         } else {
             forgetCoreState()
         }
@@ -792,6 +816,7 @@ final class CoreLibraryStore {
         storedSSHProfiles = [:]
         heldProfiles = []
         heldByCore = []
+        deletedElsewhere = []
     }
 
     private func openedLibrary() -> ConnectionLibrary? {
@@ -826,6 +851,7 @@ final class CoreLibraryStore {
         )
         heldByCore = Set(contents.unreadable.compactMap(UUID.init(uuidString:)))
         heldProfiles = Set(contents.unreadableProfiles.compactMap(UUID.init(uuidString:)))
+        deletedElsewhere = Set(contents.deletedElsewhere.compactMap(UUID.init(uuidString:)))
     }
 
     // The core holds what the write named, and the entries it held that the write did not take out.
@@ -872,7 +898,7 @@ final class CoreLibraryStore {
     }
 
     private func updateLocalOnly(_ image: LibraryImage) {
-        localOnly.set(Set(image.connections.filter { !$0.participatesInSync }.map(\.id)))
+        keychainScope.setLocalOnly(Set(image.connections.filter { !$0.participatesInSync }.map(\.id)))
         profileSecrets.remember(image.credentialProfiles)
     }
 

@@ -28,6 +28,7 @@ enum PreferenceKeys {
     static let pluginRegistrySerial = DefaultsKey<Int>("com.TablePro.plugins.registrySerial")
     // Device-local: connections opened from a file or a link and never saved, whose state the next launch removes.
     static let transientConnectionIds = JSONDefaultsKey<[UUID]>("com.TablePro.connections.transientIds")
+    static let teamConnectionRows = JSONDefaultsKey<[TeamConnectionLedger.Row]>("com.TablePro.connections.teamRows")
 
     static let registeredKeyNames: [String] = [
         connectionListSortMode.name,
@@ -48,6 +49,7 @@ enum PreferenceKeys {
         reopenSessionAfterRelaunch.name,
         pluginRegistrySerial.name,
         transientConnectionIds.name,
+        teamConnectionRows.name,
     ]
 
     static let columnDisplayFormatsPrefix = "com.TablePro.columns.displayFormat."

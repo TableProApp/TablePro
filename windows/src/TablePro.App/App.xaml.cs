@@ -52,6 +52,7 @@ public partial class App : Application
             AccountSetup.Portal());
         // Before any window lists a project: the switchers and scoped lists follow the events this read raises.
         _ = workbench.ReadScopeAsync();
+        _ = workbench.ForgetLeftTablesAsync();
         _window = new MainWindow(workbench);
         _window.SessionSaved += (_, _) => ReleaseFolder();
         _window.Closed += (_, _) => ReleaseFolder();

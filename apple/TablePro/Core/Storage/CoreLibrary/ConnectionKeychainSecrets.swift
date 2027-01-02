@@ -54,11 +54,15 @@ nonisolated internal final class ConnectionKeychainSecrets: HostSecrets, @unchec
     // The core deletes a connection for a deletion another device made, which leaves the iCloud Keychain items to it.
     func deleteConnection(connectionId: String) throws {
         let id = try Self.id(connectionId)
-        let keys = keychain.deviceOnlyKeys(endingWith: ".\(id.uuidString)").filter { key in
+        guard let owned = keychain.deviceOnlyKeys(endingWith: ".\(id.uuidString)") else {
+            throw HostSecretError.Failed(detail: "the keychain could not be read")
+        }
+        let keys = owned.filter { key in
             key.hasPrefix("com.TablePro.") && !key.hasPrefix(CredentialProfileStorage.secretKeyPrefix)
         }
-        for key in keys {
-            keychain.delete(forKey: key, deviceOnly: true)
+        let refused = keys.filter { !keychain.removeOwnItem(forKey: $0) }
+        guard refused.isEmpty else {
+            throw HostSecretError.Failed(detail: "the keychain refused the removal")
         }
     }
 

@@ -13,6 +13,9 @@ public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls, IVaultCalls
 
     Task<IReadOnlyList<TeamScopeStatus>> GetTeamScopeStatusAsync(TeamLibraryOwner owner);
 
+    // The scopes the server's last answer named, by team id for a team's; empty until it answered.
+    IReadOnlyList<string> Scopes { get; }
+
     Task<TeamPublish> PublishTeamSavedQueriesAsync(
         TeamLibraryOwner owner,
         string teamId,

@@ -263,6 +263,7 @@ impl Conflicts<'_> {
         match &outcome {
             Outcome::Delete if stored.is_some() => {
                 self.fence.check()?;
+                adapter.deleted_elsewhere(std::slice::from_ref(&key.record_id));
                 adapter
                     .apply_holding(
                         key.scope,

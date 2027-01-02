@@ -125,7 +125,7 @@ public sealed class ColumnLayoutTests : IDisposable
         memory.Remember("id:a", "crm", orders, layout);
         memory.Remember("id:ab", "shop", orders, layout);
 
-        memory.ForgetConnection("id:a");
+        memory.ForgetConnections(["id:a"]);
 
         var again = new ColumnLayoutMemory(path);
         Assert.True(again.Recall("id:a", "shop", orders).IsDefault);

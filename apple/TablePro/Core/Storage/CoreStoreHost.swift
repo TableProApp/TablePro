@@ -20,9 +20,10 @@ nonisolated final class CoreStoreHost: @unchecked Sendable {
             CoreStoreSecrets(
                 items: KeychainHostSecrets(keychain: AccountKeychain(keychain: AppStorageEnvironment.shared.deviceOnlyKeychain)),
                 connections: ConnectionKeychainSecrets(keychain: AppStorageEnvironment.shared.keychain) { id in
-                    LocalOnlyConnections.shared.isLocalOnly(id)
+                    LibraryKeychainScope.shared.isLocalOnly(id)
                 },
-                profiles: .shared
+                profiles: .shared,
+                library: .shared
             )
         },
         reportKey: { ConnectionStoreIntegrity.shared.libraryReportKey() }

@@ -599,6 +599,237 @@ struct CoreLibraryStoreTests {
         #expect(profiles.loadPassword(for: reader.id) == nil)
     }
 
+    @Test("A connection another device deleted takes what this Mac keeps for it along, and is then forgotten")
+    func aPulledDeletionLeavesNothing() async throws {
+        let storage = fixture.launch()
+        let (gone, kept) = (connection("gone"), connection("kept"))
+        for each in [gone, kept] {
+            #expect(storage.addConnection(each, password: "hunter2"))
+            AppSettingsStorage.shared.saveLastDatabase("shop", for: each.id)
+        }
+        defer { AppSettingsStorage.shared.saveLastDatabase(nil, for: kept.id) }
+
+        let pulled = try relaunchAfterAPull(without: gone.id, deletedElsewhere: [gone.id])
+        await ConnectionLocalState.purgeDeletedElsewhere(in: pulled, appSettings: .shared)?.value
+
+        #expect(pulled.loadConnections().map(\.id) == [kept.id])
+        #expect(AppSettingsStorage.shared.loadLastDatabase(for: gone.id) == nil)
+        #expect(AppSettingsStorage.shared.loadLastDatabase(for: kept.id) == "shop")
+        #expect(pulled.loadPassword(for: gone.id) == nil)
+        #expect(pulled.loadPassword(for: kept.id) == "hunter2")
+        #expect(pulled.library.deletedElsewhere.isEmpty)
+        #expect(pulled.updateConnections([kept]))
+    }
+
+    @Test("The runs of a connection another device deleted stay here, and no deletion of them is sent")
+    func aPulledDeletionKeepsTheHistory() async throws {
+        let storage = fixture.launch()
+        let gone = connection("gone")
+        #expect(storage.addConnection(gone))
+        let stores = try CoreMirrorFixture()
+        let runs = QueryHistoryStorage(databaseURL: stores.url("query_history.db"))
+        let mirror = QueryHistoryCoreMirror(storage: runs, database: stores.core) { _ in [gone.id: "gone"] }
+        let history = QueryHistoryManager(storage: runs, isCapturePaused: { false }, coreMirror: mirror)
+        let run = QueryHistoryEntry(
+            query: "SELECT 1",
+            connectionId: gone.id,
+            databaseName: "shop",
+            databaseType: .postgresql,
+            source: .editor,
+            executedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            executionTime: 0.25,
+            rowCount: 1,
+            wasSuccessful: true,
+            errorMessage: nil
+        )
+        #expect(await history.record(run))
+        await mirror.push()
+
+        let pulled = try relaunchAfterAPull(without: gone.id, deletedElsewhere: [gone.id])
+        await ConnectionLocalState
+            .purgeDeletedElsewhere(in: pulled, appSettings: .shared, queryHistory: history)?
+            .value
+        await mirror.push()
+
+        #expect(pulled.library.deletedElsewhere.isEmpty)
+        #expect(await runs.entryIds() == [run.id])
+        #expect(try await stores.core.history().recordIds().uuids == [run.id])
+    }
+
+    @Test("A password the keychain would not let go of is deleted on a later pass")
+    func aRefusedPasswordDeletionIsTriedAgain() async throws {
+        let storage = fixture.launch()
+        let gone = connection("gone")
+        #expect(storage.addConnection(gone, password: "hunter2"))
+        let pulled = try relaunchAfterAPull(without: gone.id, deletedElsewhere: [gone.id])
+
+        fixture.keychain.refuseRemovals(true)
+        await ConnectionLocalState.purgeDeletedElsewhere(in: pulled, appSettings: .shared)?.value
+        let (listed, kept) = (pulled.library.deletedElsewhere, pulled.loadPassword(for: gone.id))
+        fixture.keychain.refuseRemovals(false)
+        await ConnectionLocalState.purgeDeletedElsewhere(in: pulled, appSettings: .shared)?.value
+
+        #expect(listed == [gone.id])
+        #expect(kept == "hunter2")
+        #expect(pulled.loadPassword(for: gone.id) == nil)
+        #expect(pulled.library.deletedElsewhere.isEmpty)
+    }
+
+    @Test("An open window keeps what it writes while the keychain refuses to let go of the password")
+    func aRefusedPasswordDeletionClearsTheRestOnce() async throws {
+        let storage = fixture.launch()
+        let gone = connection("gone")
+        #expect(storage.addConnection(gone, password: "hunter2"))
+        AppSettingsStorage.shared.saveLastDatabase("shop", for: gone.id)
+        defer { AppSettingsStorage.shared.saveLastDatabase(nil, for: gone.id) }
+        let pulled = try relaunchAfterAPull(without: gone.id, deletedElsewhere: [gone.id])
+
+        fixture.keychain.refuseRemovals(true)
+        await ConnectionLocalState.purgeDeletedElsewhere(in: pulled, appSettings: .shared)?.value
+        let first = AppSettingsStorage.shared.loadLastDatabase(for: gone.id)
+        AppSettingsStorage.shared.saveLastDatabase("archive", for: gone.id)
+        await ConnectionLocalState.purgeDeletedElsewhere(in: pulled, appSettings: .shared)?.value
+        fixture.keychain.refuseRemovals(false)
+        await ConnectionLocalState.purgeDeletedElsewhere(in: pulled, appSettings: .shared)?.value
+
+        #expect(first == nil)
+        #expect(AppSettingsStorage.shared.loadLastDatabase(for: gone.id) == "archive")
+        #expect(pulled.loadPassword(for: gone.id) == nil)
+        #expect(pulled.library.deletedElsewhere.isEmpty)
+    }
+
+    @Test("A library file swapped while the app runs deletes nothing here by the deletions it names")
+    func aFileSwappedWhileRunningDeletesNothing() async throws {
+        let storage = fixture.launch()
+        let (gone, kept) = (connection("gone"), connection("kept"))
+        for each in [gone, kept] {
+            #expect(storage.addConnection(each, password: "hunter2"))
+        }
+        AppSettingsStorage.shared.saveLastDatabase("shop", for: gone.id)
+        defer { AppSettingsStorage.shared.saveLastDatabase(nil, for: gone.id) }
+
+        _ = try writeAPull(without: gone.id, deletedElsewhere: [gone.id])
+        storage.readCoreWrites(onlyVerified: true)
+        let whileTrusted = ConnectionLocalState.purgeDeletedElsewhere(in: storage, appSettings: .shared)
+        storage.library.forgetDeletedElsewhere([gone.id])
+        storage.readCoreWrites()
+
+        #expect(whileTrusted == nil)
+        #expect(!storage.storeIsTrusted)
+        #expect(storage.library.vouchedDeletions.isEmpty)
+        #expect(AppSettingsStorage.shared.loadLastDatabase(for: gone.id) == "shop")
+        #expect(storage.loadPassword(for: gone.id) == "hunter2")
+    }
+
+    @Test("A write over a library file nobody vouches for deletes no password the file lists")
+    func anUntrustedFileDeletesNoPasswordOnAWrite() throws {
+        let storage = fixture.launch()
+        let gone = connection("gone")
+        #expect(storage.addConnection(gone, password: "hunter2"))
+
+        let edited = try relaunchAfterAPull(without: gone.id, deletedElsewhere: [gone.id], stamped: false, mirrored: false)
+        try fixture.groups(edited).addGroup(ConnectionGroup(name: "Clients"))
+
+        #expect(!edited.storeIsTrusted)
+        #expect(edited.loadPassword(for: gone.id) == "hunter2")
+    }
+
+    @Test("A connection deleted while its window is open is cleared again at the next launch")
+    func anOpenWindowsStateGoesAtTheNextLaunch() throws {
+        let pool = EphemeralDefaultsPool()
+        let defaults = try pool.make().defaults
+        let (open, closed) = (UUID(), UUID())
+
+        ConnectionLocalState.purge(
+            connectionIds: [open, closed],
+            keepingHistory: true,
+            defaults: defaults,
+            openConnectionIds: [open]
+        )
+
+        #expect(TransientConnectionLedger(defaults: defaults).ids == [open])
+    }
+
+    @Test("A connection that left the library with no word of a deletion keeps what this Mac has for it")
+    func aConnectionThatOnlyLeftKeepsItsState() async throws {
+        let storage = fixture.launch()
+        let (gone, kept) = (connection("gone"), connection("kept"))
+        for each in [gone, kept] {
+            #expect(storage.addConnection(each))
+        }
+        AppSettingsStorage.shared.saveLastDatabase("shop", for: gone.id)
+        defer { AppSettingsStorage.shared.saveLastDatabase(nil, for: gone.id) }
+
+        // As the core takes it out when the account changes: its own write, and no deletion named.
+        try await fixture.core(reporting: true).library().delete(id: gone.id.uuidString)
+        storage.readCoreWrites()
+
+        #expect(storage.loadConnections().map(\.id) == [kept.id])
+        #expect(AppSettingsStorage.shared.loadLastDatabase(for: gone.id) == "shop")
+    }
+
+    @Test("A library file TablePro does not vouch for deletes nothing here by the deletions it names")
+    func anUntrustedFileDeletesNothing() throws {
+        let storage = fixture.launch()
+        let gone = connection("gone")
+        #expect(storage.addConnection(gone))
+        AppSettingsStorage.shared.saveLastDatabase("shop", for: gone.id)
+        defer { AppSettingsStorage.shared.saveLastDatabase(nil, for: gone.id) }
+
+        let edited = try relaunchAfterAPull(without: gone.id, deletedElsewhere: [gone.id], stamped: false, mirrored: false)
+        edited.readCoreWrites()
+
+        #expect(!edited.storeIsTrusted)
+        #expect(edited.library.deletedElsewhere == [gone.id])
+        #expect(AppSettingsStorage.shared.loadLastDatabase(for: gone.id) == "shop")
+    }
+
+    @Test("A library rebuilt from the previous stable's stores drops the deletions the file it replaces names")
+    func aRebuiltLibraryDropsTheDeletionsNamed() throws {
+        let storage = fixture.launch()
+        let gone = connection("gone")
+        #expect(storage.addConnection(gone))
+        AppSettingsStorage.shared.saveLastDatabase("shop", for: gone.id)
+        defer { AppSettingsStorage.shared.saveLastDatabase(nil, for: gone.id) }
+
+        let rebuilt = try relaunchAfterAPull(without: gone.id, deletedElsewhere: [gone.id], stamped: false)
+        rebuilt.readCoreWrites()
+
+        #expect(rebuilt.storeIsTrusted)
+        #expect(rebuilt.loadConnections().map(\.id) == [gone.id])
+        #expect(rebuilt.library.deletedElsewhere.isEmpty)
+        #expect(AppSettingsStorage.shared.loadLastDatabase(for: gone.id) == "shop")
+    }
+
+    private func relaunchAfterAPull(
+        without id: UUID,
+        deletedElsewhere: [UUID],
+        stamped: Bool = true,
+        mirrored: Bool = true
+    ) throws -> ConnectionStorage {
+        let bytes = try writeAPull(without: id, deletedElsewhere: deletedElsewhere)
+        if stamped {
+            #expect(fixture.stampCore(bytes))
+        }
+        let storage = mirrored ? fixture.launch() : try fixture.launchFromCoreOnly()
+        _ = storage.loadConnections()
+        return storage
+    }
+
+    private func writeAPull(without id: UUID, deletedElsewhere: [UUID]) throws -> Data {
+        let data = try Data(contentsOf: fixture.coreURL)
+        var document = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let connections = try #require(document["connections"] as? [[String: Any]])
+        document["connections"] = connections.filter { ($0["id"] as? String)?.lowercased() != id.uuidString.lowercased() }
+        document["deleted_elsewhere"] = deletedElsewhere.map { $0.uuidString.lowercased() }
+        document["secrets_to_delete"] = deletedElsewhere.map {
+            ["kind": "connection", "id": $0.uuidString.lowercased()]
+        }
+        let bytes = try JSONSerialization.data(withJSONObject: document)
+        try bytes.write(to: fixture.coreURL, options: .atomic)
+        return bytes
+    }
+
     @Test("A profile a pull made unreadable here keeps the previous stable's copy")
     func aProfileHeldUnreadKeepsItsLegacyCopy() async throws {
         let storage = fixture.launch()

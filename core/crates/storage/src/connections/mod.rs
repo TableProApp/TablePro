@@ -15,6 +15,7 @@ use crate::{ConnectionTag, ConnectionTagName};
 mod additions;
 mod cloud;
 mod connect_timeout;
+mod deleted_elsewhere;
 mod details;
 mod document;
 mod driver_names;

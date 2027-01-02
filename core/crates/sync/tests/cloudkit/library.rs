@@ -18,14 +18,17 @@ use tablepro_storage::{
 use tablepro_sync::adapters::library::{self, StoreStanding};
 use tablepro_sync::adapters::saved_queries::SavedQueryAdapter;
 use tablepro_sync::adapters::settings::{ConnectionStanding, SettingsAdapter};
+use tablepro_sync::api::cloudkit::CloudKitTransport;
+use tablepro_sync::api::control::{NewIdentityChoice, PassReason, SyncControl};
+use tablepro_sync::api::state::StateFiles;
 use tablepro_sync::api::{AdapterError, HostSettings, RecordAdapter, SettingsDocument};
 use tablepro_sync::cloudkit::fetch::{Categories, FetchReport, Fetcher};
-use tablepro_sync::cloudkit::modify::{PushReport, Pusher, Waits};
+use tablepro_sync::cloudkit::modify::{CloudKitSync, PushReport, Pusher, Waits};
 use tablepro_sync::engine::{Clock, StopSignal};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::support::{A, B, C, D, Rig};
+use crate::support::{A, B, C, D, Rig, USER};
 
 #[derive(Default)]
 struct MacSettings(Mutex<Vec<SettingsDocument>>);
@@ -494,4 +497,104 @@ async fn records_of_a_connection_the_library_does_not_hold_stay_on_the_device_un
         assert!(shelf.rig.zone_fields(*kind, id).is_some(), "{}", kind.as_str());
     }
     assert!(shelf.rig.zone_fields(Kind::Connection, &uuid_id(link)).is_some());
+}
+
+impl Shelf {
+    fn sync(&self, last_account: Option<&str>) -> CloudKitSync {
+        self.rig.sync_of(
+            Arc::clone(&self.rig.cloud) as Arc<dyn CloudKitTransport>,
+            Arc::clone(&self.rig.files) as Arc<dyn StateFiles>,
+            self.adapters(),
+            last_account,
+        )
+    }
+
+    fn held(&self) -> Vec<Uuid> {
+        let list = self.store.list_blocking().unwrap();
+        list.connections.iter().map(|saved| saved.id).collect()
+    }
+
+    // The connections whose secrets and leftovers on this device go.
+    fn left_behind(&self) -> Vec<Uuid> {
+        let deleted = self.store.read_library_blocking().unwrap().deleted_elsewhere;
+        assert_eq!(
+            self.store.has_secrets_to_delete_blocking().unwrap(),
+            !deleted.is_empty(),
+            "the secrets go with the rest or stay with it"
+        );
+        deleted
+    }
+}
+
+fn save_two(rig: &Rig) {
+    for (id, name) in [(A, "Shop"), (C, "Kept")] {
+        rig.save_elsewhere(
+            Kind::Connection,
+            id,
+            &json!({"name": name, "type": "PostgreSQL", "host": "db.internal", "port": 5432, "schema_version": 1}),
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_deletion_the_zone_names_leaves_nothing_on_this_device() {
+    let shelf = Shelf::new().await;
+    save_two(&shelf.rig);
+    shelf.fetch().await;
+
+    shelf.rig.delete_elsewhere(Kind::Connection, A);
+    shelf.fetch().await;
+
+    assert_eq!(shelf.held(), [Uuid::parse_str(C).unwrap()]);
+    assert_eq!(shelf.left_behind(), [Uuid::parse_str(A).unwrap()]);
+}
+
+// A record a full fetch no longer lists leaves the library, but nothing says a person deleted it.
+#[tokio::test]
+async fn a_connection_a_full_fetch_no_longer_lists_keeps_what_this_device_has_for_it() {
+    let shelf = Shelf::new().await;
+    // An older record the zone still holds: this is the zone the connections came from.
+    shelf.rig.save_elsewhere(Kind::Group, B, &json!({"name": "oldest"}));
+    save_two(&shelf.rig);
+    shelf.fetch().await;
+
+    shelf.rig.delete_elsewhere(Kind::Connection, A);
+    shelf.rig.cloud.expire_tokens(USER);
+    let report = shelf.fetch().await;
+
+    assert!(report.full);
+    assert_eq!(shelf.held(), [Uuid::parse_str(C).unwrap()]);
+    assert!(shelf.left_behind().is_empty());
+}
+
+#[tokio::test]
+async fn a_zone_the_person_removed_deletes_no_connection_here() {
+    let shelf = Shelf::new().await;
+    save_two(&shelf.rig);
+    let sync = shelf.sync(None);
+    sync.run_pass(PassReason::Launch).await.unwrap();
+
+    shelf.rig.cloud.remove_zone_by_user(USER);
+    let _ = sync.run_pass(PassReason::Poll).await;
+
+    assert_eq!(shelf.held().len(), 2);
+    assert!(shelf.left_behind().is_empty());
+}
+
+#[tokio::test]
+async fn start_empty_on_another_icloud_account_is_no_deletion() {
+    let shelf = Shelf::new().await;
+    save_two(&shelf.rig);
+    let sync = shelf.sync(None);
+    sync.run_pass(PassReason::Launch).await.unwrap();
+
+    shelf.rig.cloud.switch_account(Some("_9a8b7c"));
+    sync.run_pass(PassReason::AccountChanged).await.unwrap();
+    let plan = sync.plan_new_identity().await.unwrap();
+    sync.choose_for_new_identity(NewIdentityChoice::StartEmpty, plan.account)
+        .await
+        .unwrap();
+
+    assert!(shelf.held().is_empty());
+    assert!(shelf.left_behind().is_empty());
 }

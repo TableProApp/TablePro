@@ -21,7 +21,7 @@ public interface ITableFilterPresets
 }
 
 // Each table's saved filter presets and default filter on this device, stored in the core's versioned file.
-public sealed class FilterPresetMemory : IDisposable
+public sealed class FilterPresetMemory : ITableMemory, IDisposable
 {
     private readonly FilterPresetFile _file;
 
@@ -31,7 +31,9 @@ public sealed class FilterPresetMemory : IDisposable
         _file = file;
     }
 
-    public ITableFilterPresets For(string connection, string? database) => new Scope(this, connection, database);
+    public ITableFilterPresets For(string connection, string? database) => For(() => connection, database);
+
+    public ITableFilterPresets For(Func<string> connection, string? database) => new Scope(this, connection, database);
 
     public IReadOnlyList<FilterPreset> Presets(string connection, string? database, TableName table)
     {
@@ -75,24 +77,38 @@ public sealed class FilterPresetMemory : IDisposable
     public void ForgetTable(string connection, string? database, TableName table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        Forget(() => _file.ForgetTable(ScopeOf(connection, database), table.Schema, table.Name));
+        Written(() => _file.ForgetTable(ScopeOf(connection, database), table.Schema, table.Name));
     }
 
     public void ForgetSchema(string connection, string? database, string schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        Forget(() => _file.ForgetSchema(ScopeOf(connection, database), schema));
+        Written(() => _file.ForgetSchema(ScopeOf(connection, database), schema));
     }
 
     public void ForgetDatabase(string connection, string database)
     {
         ArgumentNullException.ThrowIfNull(database);
-        Forget(() => _file.ForgetScopes(ScopeOf(connection, database)));
+        Written(() => _file.ForgetScopes(ScopeOf(connection, database)));
     }
 
-    // A deleted connection's presets in each of its databases.
-    public void ForgetConnection(string connection) =>
-        Forget(() => _file.ForgetScopes(TableMemoryKey.Part(connection) + "."));
+    public IReadOnlyList<string> Connections() => TableMemoryKey.Connections(_file.Scopes());
+
+    // Each connection's presets in every one of its databases.
+    public bool ForgetConnections(IReadOnlyCollection<string> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        var all = true;
+        foreach (var connection in connections)
+        {
+            all &= Written(() => _file.ForgetScopes(TableMemoryKey.Part(connection) + "."));
+        }
+
+        return all;
+    }
+
+    public void CarryConnection(string before, string after, bool keep) =>
+        Written(() => _file.CarryScopes(TableMemoryKey.Part(before) + ".", TableMemoryKey.Part(after) + ".", keep));
 
     public IReadOnlyList<string?> SchemasWithPresets(string connection, string? database) =>
         _file.Schemas(ScopeOf(connection, database));
@@ -103,32 +119,34 @@ public sealed class FilterPresetMemory : IDisposable
         TableMemoryKey.Part(connection) + "." + TableMemoryKey.Part(database) + ".";
 
     // Nobody asked for this write, and the next one tries again.
-    private static void Forget(Action forget)
+    private static bool Written(Action write)
     {
         try
         {
-            forget();
+            write();
+            return true;
         }
         catch (TableProException)
         {
+            return false;
         }
     }
 
-    private sealed class Scope(FilterPresetMemory memory, string connection, string? database) : ITableFilterPresets
+    private sealed class Scope(FilterPresetMemory memory, Func<string> connection, string? database) : ITableFilterPresets
     {
-        public IReadOnlyList<FilterPreset> Presets(TableName table) => memory.Presets(connection, database, table);
+        public IReadOnlyList<FilterPreset> Presets(TableName table) => memory.Presets(connection(), database, table);
 
-        public TableFilter? DefaultFilter(TableName table) => memory.DefaultFilter(connection, database, table);
+        public TableFilter? DefaultFilter(TableName table) => memory.DefaultFilter(connection(), database, table);
 
         public FilterPreset SavePreset(TableName table, FilterPreset preset) =>
-            memory.SavePreset(connection, database, table, preset);
+            memory.SavePreset(connection(), database, table, preset);
 
         public string? RenamePreset(TableName table, Guid id, string name) =>
-            memory.RenamePreset(connection, database, table, id, name);
+            memory.RenamePreset(connection(), database, table, id, name);
 
-        public bool DeletePreset(TableName table, Guid id) => memory.DeletePreset(connection, database, table, id);
+        public bool DeletePreset(TableName table, Guid id) => memory.DeletePreset(connection(), database, table, id);
 
         public void SetDefaultFilter(TableName table, TableFilter? filter) =>
-            memory.SetDefaultFilter(connection, database, table, filter);
+            memory.SetDefaultFilter(connection(), database, table, filter);
     }
 }

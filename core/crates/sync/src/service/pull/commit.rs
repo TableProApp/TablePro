@@ -19,7 +19,7 @@ use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::state::{
     BaseRow, ConflictRow, DeferredRow, HeldReason, HeldRow, Row, RowKey, ScopeRow, SealedFloorRow, StateTxn,
 };
-use crate::api::transport::PulledRecord;
+use crate::api::transport::{DeletedReason, PulledRecord};
 use crate::engine::{MY_QUERIES, of_mine};
 
 #[derive(Debug, Default)]
@@ -202,6 +202,12 @@ impl ServiceSync {
             .iter()
             .map(|(_, record, _)| RecordKey::new(scope, record.kind.clone(), record.record_id.clone()))
             .collect();
+        let mut named: HashMap<usize, Vec<String>> = HashMap::new();
+        for (index, record, change) in &writes.store {
+            if let (Some(DeletedReason::User), LocalChange::Delete { record_id }) = (record.deleted, change) {
+                named.entry(*index).or_default().push(record_id.clone());
+            }
+        }
         let mut grouped: Vec<(usize, Vec<(PulledRecord, LocalChange)>)> = Vec::new();
         for (index, record, change) in repairs.into_iter().chain(writes.store.drain(..)) {
             match grouped.iter_mut().find(|(held, _)| *held == index) {
@@ -235,6 +241,9 @@ impl ServiceSync {
                     .collect();
                 let (changes, released) =
                     release_secrets(scope, adapter.kind(), landing, pull.passwords, changes).await;
+                if let Some(deleted) = named.get(&index) {
+                    adapter.deleted_elsewhere(deleted);
+                }
                 let applied = apply_keeping(adapter.as_ref(), scope, changes, || self.check_stop()).await;
                 secrets_landed(scope, adapter.kind(), landing, &puts).await;
                 let applied = applied?;
