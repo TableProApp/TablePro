@@ -3,7 +3,8 @@ using TablePro.Interop.Native;
 
 namespace TablePro.Interop;
 
-// The core's codes for tablepro_syntax_tokens and tablepro_script_statements follow these declaration orders.
+// The core's codes for tablepro_syntax_tokens and tablepro_script_statements follow these declaration orders, and so
+// does the core's SqlGrammarTag.
 public enum SqlGrammar
 {
     PostgreSql,
@@ -16,6 +17,19 @@ public enum SqlGrammar
     Oracle,
     Redis,
     Mongo,
+    Surreal,
+    Cypher,
+    Etcd,
+    Elasticsearch,
+    Influx,
+    Typesense,
+    StarRocks,
+    CockroachDb,
+    KingbaseEs,
+    Trino,
+    Snowflake,
+    BigQuery,
+    Hana,
 }
 
 public enum SyntaxKind : byte
@@ -36,6 +50,10 @@ public readonly record struct StatementRange(int Start, int End);
 
 public static class SqlSyntax
 {
+    // The formatter and the SQL commands take no other language.
+    public static bool IsSql(SqlGrammar grammar) =>
+        CoreCall.Run(() => Native.CoreMethods.IsSqlGrammar(Mapping.Grammar(grammar)));
+
     private const int StackTokens = 256;
     private const int StackStatements = 256;
 

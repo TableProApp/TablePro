@@ -16,6 +16,13 @@ public sealed partial class WorkspaceView : IObjectCommands
         Sidebar.Attach(this, _database, _pending);
         Notices.Attach(_workbench, _connection, () => CredentialPrompter);
         Notices.TabRequested += (_, target) => _tabManager.SelectedIndex = target;
+        Notices.CameBack += (_, _) =>
+        {
+            foreach (var tab in _tabManager.TabItems.Select(_tabManager.ContentOf).OfType<QueryTabView>())
+            {
+                tab.ReadAsSession();
+            }
+        };
         Activity.Attach(_activity);
         _activity.Changed += (_, _) => CommandsChanged?.Invoke(this, EventArgs.Empty);
         CommandsChanged += (_, _) => Sidebar.ShowEmpty();

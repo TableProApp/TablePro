@@ -25,7 +25,7 @@ public sealed partial class WorkspaceView
     // A command engine, as Redis or MongoDB, has no statement to explain. Each query tab's Fix reads it, in front or not.
     private bool AssistantTakesStatements =>
         _session is { } session
-        && Grammars.For(session.EngineId) is not (SqlGrammar.Redis or SqlGrammar.Mongo)
+        && session.SpeaksSql
         && AssistantAvailability == AssistantAvailability.Ready;
 
     public void ToggleAssistant()

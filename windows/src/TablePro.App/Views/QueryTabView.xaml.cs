@@ -76,7 +76,7 @@ public sealed partial class QueryTabView
         Results.FileAccessRequested += (_, _) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
         var grid = Results.GridView;
         SqlText.Text = onDisk?.Text ?? sql ?? string.Empty;
-        SqlText.Lexer = new CoreSqlLexer(Grammars.For(engineId));
+        ReadAsSession();
         DisplaySettings.Follow(SqlText);
         if (foldedLines is not null)
         {
@@ -739,6 +739,16 @@ public sealed partial class QueryTabView
         RowEditDialogs.ShowSaveFailedAsync(Owner, Strings.Error(failure), incomplete, "ResultEditSaveUnknown");
 
     private FrameworkElement Owner => DialogOwner ?? this;
+
+    // A reconnect can reach a server that reads SQL another way.
+    internal void ReadAsSession()
+    {
+        var grammar = _share.Session.Grammar;
+        if (SqlText.Lexer is not CoreSqlLexer lexer || lexer.Grammar != grammar)
+        {
+            SqlText.Lexer = new CoreSqlLexer(grammar);
+        }
+    }
 
     private void OnModelStateChanged()
     {

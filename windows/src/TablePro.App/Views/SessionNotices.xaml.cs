@@ -29,6 +29,8 @@ public sealed partial class SessionNotices : UserControl
     // The position of the tab that holds the transaction.
     internal event EventHandler<int>? TabRequested;
 
+    internal event EventHandler? CameBack;
+
     internal void Attach(Workbench workbench, OpenConnection connection, Func<CredentialDialogs> prompt)
     {
         _workbench = workbench;
@@ -102,6 +104,10 @@ public sealed partial class SessionNotices : UserControl
                 }
 
                 ShowHealth(health);
+                if (health is SessionHealth.Online)
+                {
+                    CameBack?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
         catch (Exception exception) when (exception is TableProException or OperationCanceledException or ObjectDisposedException)

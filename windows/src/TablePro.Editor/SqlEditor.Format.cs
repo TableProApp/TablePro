@@ -9,7 +9,7 @@ public sealed partial class SqlEditor
     private bool _formatting;
 
     // The formatter knows only SQL's layout.
-    public bool CanFormat => _lexer is CoreSqlLexer { Grammar: not (SqlGrammar.Redis or SqlGrammar.Mongo) };
+    public bool CanFormat => _lexer is CoreSqlLexer { IsSql: true };
 
     // One undo step. The caret keeps the characters around it; a formatted selection leaves the caret after it.
     public async Task FormatAsync()

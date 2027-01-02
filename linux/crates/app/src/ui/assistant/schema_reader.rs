@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use tablepro_ai::{ColumnShape, MAX_DESCRIBED_TABLES, QueryLanguage, SchemaContext, TableShape};
 use tablepro_core::meta::{ObjectInfo, ObjectScope};
-use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::LexicalSettings;
 use tablepro_core::{ColumnInfo, TableRef};
 use tablepro_session::Session;
@@ -16,9 +15,7 @@ use crate::ui::editor::{CatalogHome, CompletionScope, read_catalog, tables_named
 /// tables `text` names. Shares the catalog's reads with the sidebar and
 /// completion, so it rarely reaches the server.
 pub(crate) async fn read(session: Arc<Session>, engine: String, text: String, home: CatalogHome) -> SchemaContext {
-    let grammar = session
-        .current_dialect()
-        .map_or(SqlGrammar::PostgreSql, |dialect| dialect.grammar());
+    let grammar = session.grammar();
     let language = if grammar.is_sql() {
         QueryLanguage::Sql
     } else {

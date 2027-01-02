@@ -5,7 +5,7 @@ use crate::window_abi::{TpStatementSpan, TpSyntaxToken};
 
 // Indexed by the grammar codes of `tablepro_syntax_tokens`, in `SqlGrammar`'s declaration order.
 // Etcd keeps its slot though no driver links it yet, so the codes past it stay put.
-const GRAMMARS: [SqlGrammar; 16] = [
+const GRAMMARS: [SqlGrammar; 23] = [
     SqlGrammar::PostgreSql,
     SqlGrammar::MySql,
     SqlGrammar::Sqlite,
@@ -22,6 +22,13 @@ const GRAMMARS: [SqlGrammar; 16] = [
     SqlGrammar::Elasticsearch,
     SqlGrammar::Influx,
     SqlGrammar::Typesense,
+    SqlGrammar::StarRocks,
+    SqlGrammar::CockroachDb,
+    SqlGrammar::KingbaseEs,
+    SqlGrammar::Trino,
+    SqlGrammar::Snowflake,
+    SqlGrammar::BigQuery,
+    SqlGrammar::Hana,
 ];
 
 // How an editor reads its text, for the calls that take no session; in `SqlGrammar`'s declaration order.
@@ -43,6 +50,13 @@ pub enum SqlGrammarTag {
     Elasticsearch,
     Influx,
     Typesense,
+    StarRocks,
+    CockroachDb,
+    KingbaseEs,
+    Trino,
+    Snowflake,
+    BigQuery,
+    Hana,
 }
 
 impl From<SqlGrammarTag> for SqlGrammar {
@@ -64,8 +78,51 @@ impl From<SqlGrammarTag> for SqlGrammar {
             SqlGrammarTag::Elasticsearch => Self::Elasticsearch,
             SqlGrammarTag::Influx => Self::Influx,
             SqlGrammarTag::Typesense => Self::Typesense,
+            SqlGrammarTag::StarRocks => Self::StarRocks,
+            SqlGrammarTag::CockroachDb => Self::CockroachDb,
+            SqlGrammarTag::KingbaseEs => Self::KingbaseEs,
+            SqlGrammarTag::Trino => Self::Trino,
+            SqlGrammarTag::Snowflake => Self::Snowflake,
+            SqlGrammarTag::BigQuery => Self::BigQuery,
+            SqlGrammarTag::Hana => Self::Hana,
         }
     }
+}
+
+impl From<SqlGrammar> for SqlGrammarTag {
+    fn from(grammar: SqlGrammar) -> Self {
+        match grammar {
+            SqlGrammar::PostgreSql => Self::PostgreSql,
+            SqlGrammar::MySql => Self::MySql,
+            SqlGrammar::Sqlite => Self::Sqlite,
+            SqlGrammar::MsSql => Self::MsSql,
+            SqlGrammar::ClickHouse => Self::ClickHouse,
+            SqlGrammar::DuckDb => Self::DuckDb,
+            SqlGrammar::Cql => Self::Cql,
+            SqlGrammar::Oracle => Self::Oracle,
+            SqlGrammar::Redis => Self::Redis,
+            SqlGrammar::Mongo => Self::Mongo,
+            SqlGrammar::Surreal => Self::Surreal,
+            SqlGrammar::Cypher => Self::Cypher,
+            SqlGrammar::Etcd => Self::Etcd,
+            SqlGrammar::Elasticsearch => Self::Elasticsearch,
+            SqlGrammar::Influx => Self::Influx,
+            SqlGrammar::Typesense => Self::Typesense,
+            SqlGrammar::StarRocks => Self::StarRocks,
+            SqlGrammar::CockroachDb => Self::CockroachDb,
+            SqlGrammar::KingbaseEs => Self::KingbaseEs,
+            SqlGrammar::Trino => Self::Trino,
+            SqlGrammar::Snowflake => Self::Snowflake,
+            SqlGrammar::BigQuery => Self::BigQuery,
+            SqlGrammar::Hana => Self::Hana,
+        }
+    }
+}
+
+// Whether the formatter and the SQL commands take a text of this grammar.
+#[uniffi::export]
+pub fn is_sql_grammar(grammar: SqlGrammarTag) -> bool {
+    SqlGrammar::from(grammar).is_sql()
 }
 
 // `None` for an unknown grammar code.
@@ -160,5 +217,64 @@ impl<'a> Utf16Offsets<'a> {
         }
         self.byte = next;
         self.units
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::SafeModeLevel;
+
+    use super::*;
+    use crate::{script, statement_at};
+
+    #[test]
+    fn a_grammars_code_is_its_tags_place() {
+        for (code, grammar) in GRAMMARS.into_iter().enumerate() {
+            let tag = SqlGrammarTag::from(grammar);
+            assert_eq!(SqlGrammar::from(tag), grammar);
+            assert_eq!(tag as usize, code, "{grammar:?}");
+        }
+    }
+
+    #[test]
+    fn the_editor_the_caret_and_safe_mode_split_a_text_alike() {
+        let body = "CREATE FUNCTION f() RETURNS int AS $$ BEGIN x := 1; RETURN x; END; $$ LANGUAGE plpgsql;\nSELECT 2";
+        let hash = "SELECT 1 # one; two\n;SELECT 2";
+        let dashes = "SELECT 1 --1; SELECT 2\n;SELECT 3";
+        // Run All sends a text whole where the mysql client can't tell its statements apart, as at a `#` that opens no comment.
+        for (grammar, sql, count, goes_whole) in [
+            (SqlGrammar::KingbaseEs, body, 2, false),
+            (SqlGrammar::StarRocks, hash, 3, true),
+            (SqlGrammar::MySql, hash, 2, false),
+            (SqlGrammar::StarRocks, dashes, 2, false),
+            (SqlGrammar::MySql, dashes, 3, false),
+        ] {
+            let units: Vec<u16> = sql.encode_utf16().collect();
+            let mut spans = vec![TpStatementSpan { start: 0, end: 0 }; 8];
+            let code = SqlGrammarTag::from(grammar) as u32;
+            let found = statements(code, 2, &units, &mut spans).expect("a grammar the core knows");
+            let editor: Vec<(u32, u32)> = spans[..found].iter().map(|span| (span.start, span.end)).collect();
+
+            let caret: Vec<(u32, u32)> = editor
+                .iter()
+                .filter_map(|(start, _)| statement_at::statement_at(sql, *start, grammar))
+                .map(|span| (span.start, span.end))
+                .collect();
+            // A batch leaves out the comments at a statement's edges, so only the starts compare.
+            let gate: Vec<u32> = script::plan(sql, grammar, SafeModeLevel::Silent)
+                .batches
+                .iter()
+                .map(|batch| batch.start)
+                .collect();
+            let sent: Vec<u32> = if goes_whole {
+                vec![0]
+            } else {
+                editor.iter().map(|(start, _)| *start).collect()
+            };
+
+            assert_eq!(found, count, "{grammar:?}");
+            assert_eq!(caret, editor, "{grammar:?}");
+            assert_eq!(gate, sent, "{grammar:?}");
+        }
     }
 }

@@ -42,6 +42,7 @@ use crate::saved_queries::SavedQueryStore;
 use crate::script::{self, ScriptPlanInfo};
 use crate::statement_at::{self, StatementSpan};
 use crate::structure::{self, TableStructure};
+use crate::syntax::SqlGrammarTag;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct ColumnSort {
@@ -676,9 +677,13 @@ impl DatabaseSession {
 
     // Whether the engine reads SQL, so an IN list is something it runs.
     pub fn speaks_sql(&self) -> bool {
-        self.session
-            .current_dialect()
-            .is_some_and(|dialect| dialect.grammar().is_sql())
+        self.session.grammar().is_sql()
+    }
+
+    // What an editor splits and formats with, the one Safe Mode and the driver read by. A reconnect may change it, since
+    // the server decides it on some engines.
+    pub fn grammar(&self) -> SqlGrammarTag {
+        self.session.grammar().into()
     }
 
     // One column's values of `rows` as an IN list in the connected engine's spelling.

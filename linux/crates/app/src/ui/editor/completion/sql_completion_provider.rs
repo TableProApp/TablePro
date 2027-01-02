@@ -124,9 +124,9 @@ impl SqlCompletionProvider {
         let dialect = session.as_ref().and_then(|session| session.current_dialect());
         // With no connection the keywords still complete, and
         // PostgreSQL's reading of the text is the strictest.
-        let grammar = dialect
+        let grammar = session
             .as_ref()
-            .map_or(SqlGrammar::PostgreSql, |dialect| dialect.grammar());
+            .map_or(SqlGrammar::PostgreSql, |session| session.grammar());
         let (start, end) = context_bounds(buffer, word_start);
         let text = buffer.text(&start, &end, false);
         let cursor = usize::try_from(word_start - start.offset()).unwrap_or_default();

@@ -4,20 +4,12 @@ namespace TablePro.Interop;
 
 internal static partial class Mapping
 {
-    public static Native.SqlGrammarTag Grammar(SqlGrammar grammar) => grammar switch
-    {
-        SqlGrammar.PostgreSql => Native.SqlGrammarTag.PostgreSql,
-        SqlGrammar.MySql => Native.SqlGrammarTag.MySql,
-        SqlGrammar.Sqlite => Native.SqlGrammarTag.Sqlite,
-        SqlGrammar.MsSql => Native.SqlGrammarTag.MsSql,
-        SqlGrammar.ClickHouse => Native.SqlGrammarTag.ClickHouse,
-        SqlGrammar.DuckDb => Native.SqlGrammarTag.DuckDb,
-        SqlGrammar.Cql => Native.SqlGrammarTag.Cql,
-        SqlGrammar.Oracle => Native.SqlGrammarTag.Oracle,
-        SqlGrammar.Redis => Native.SqlGrammarTag.Redis,
-        SqlGrammar.Mongo => Native.SqlGrammarTag.Mongo,
-        _ => throw new ArgumentOutOfRangeException(nameof(grammar), grammar, "Not a grammar the core knows."),
-    };
+    // Both enums list the grammars in the core's order.
+    public static Native.SqlGrammarTag Grammar(SqlGrammar grammar) => Enum.IsDefined(grammar)
+        ? (Native.SqlGrammarTag)(int)grammar
+        : throw new ArgumentOutOfRangeException(nameof(grammar), grammar, "Not a grammar the core knows.");
+
+    public static SqlGrammar Grammar(Native.SqlGrammarTag grammar) => (SqlGrammar)(int)grammar;
 
     public static CompletionItem CompletionItem(Native.CompletionItem item) => new(
         item.Label,

@@ -51,6 +51,10 @@ public sealed partial class DatabaseSession : IAsyncDisposable
     // Whether the engine reads SQL, so an IN list copied from its rows is something it runs.
     public bool SpeaksSql => _session.SpeaksSql();
 
+    // What GateRun, StatementAt and the driver read a text with, so an editor splits and formats with it too. A reconnect
+    // to another server may change it.
+    public SqlGrammar Grammar => Mapping.Grammar(_session.Grammar());
+
     // OneDatabase while the session has no connection to ask.
     public DatabaseLayout Layout => Mapping.Layout(_session.DatabaseLayout());
 

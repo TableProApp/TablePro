@@ -12,6 +12,8 @@ public sealed class CoreSqlLexer(SqlGrammar grammar) : ISyntaxLexer, ISqlStructu
 
     public SqlGrammar Grammar { get; } = grammar;
 
+    public bool IsSql { get; } = SqlSyntax.IsSql(grammar);
+
     public SyntaxRoles Roles => s_roles;
 
     public int Tokenize(ReadOnlySpan<char> text, Span<SyntaxSpan> spans)

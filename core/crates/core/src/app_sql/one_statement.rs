@@ -9,6 +9,8 @@ const MYSQL_BODY_OPENERS: [&str; 9] = [
 
 // An app asks its own lexer what a text does before it sends it. Text the engine reads as more statements than the app
 // did would run ones nobody was asked about, so it is one statement only when every way a server may read it says so.
+// That refuses `'it\'s; ok'` on MySQL: before an app runs MySQL or ClickHouse through this, pass the session's backslash
+// setting in.
 pub fn one_statement(sql: &str, grammar: SqlGrammar) -> Result<(), AppSqlError> {
     let one = |plan: ScriptPlan| {
         let runs: u64 = plan
@@ -149,6 +151,13 @@ mod tests {
             Err(AppSqlError::ConditionEndsStatement)
         );
         assert_eq!(goes_on_after("a = ';'", SqlGrammar::MySql), Ok(()));
+    }
+
+    // The grammars whose text an app sends through here now. Another needs its session's backslash setting first.
+    #[test]
+    fn a_mysql_string_with_an_escaped_quote_is_refused_until_the_session_setting_is_passed() {
+        assert!(refused(r"SELECT 'it\'s; ok'", SqlGrammar::MySql));
+        assert_eq!(one_statement("SELECT 'it''s; ok'", SqlGrammar::Oracle), Ok(()));
     }
 
     #[test]

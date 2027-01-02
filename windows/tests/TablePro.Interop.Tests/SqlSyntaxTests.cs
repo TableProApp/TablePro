@@ -108,6 +108,23 @@ public sealed class SqlSyntaxTests
     }
 
     [Fact]
+    public void EachGrammarIsTheCoresInTheSamePlace()
+    {
+        Assert.Equal(Enum.GetNames<Native.SqlGrammarTag>(), Enum.GetNames<SqlGrammar>());
+        Assert.True(SqlSyntax.IsSql(SqlGrammar.StarRocks));
+        Assert.False(SqlSyntax.IsSql(SqlGrammar.Redis));
+    }
+
+    [Fact]
+    public void KingbaseEsKeepsADollarQuotedBodyWholeAndStarRocksEndsAStatementAfterAHash()
+    {
+        const string body = "create function f() returns int as $$ begin return 1; end; $$ language plpgsql";
+
+        Assert.Equal([body, "select 2"], Split(SqlGrammar.KingbaseEs, body + ";\nselect 2"));
+        Assert.Equal(["select 1 # one", "two"], Split(SqlGrammar.StarRocks, "select 1 # one; two"));
+    }
+
+    [Fact]
     public void AnUnknownGrammarIsRefused()
     {
         Assert.Throws<ArgumentOutOfRangeException>(
