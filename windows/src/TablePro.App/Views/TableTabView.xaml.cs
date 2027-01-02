@@ -837,6 +837,13 @@ public sealed partial class TableTabView
         }
 
         var column = e.InPlace ? null : _model.Edits?.Columns.ElementAtOrDefault(source);
+        if (column is not null && _model.ForeignKeyTargetAt(source) is { } fkTarget)
+        {
+            e.Cancel = true;
+            OpenForeignKeyPicker(e.Row, e.Column, source, column, text, fkTarget);
+            return;
+        }
+
         var editor = column is null ? CellEditor.Text : CellEditors.For(column);
         if (column is null || editor == CellEditor.Text)
         {
@@ -846,6 +853,33 @@ public sealed partial class TableTabView
 
         e.Cancel = true;
         OpenCellEditor(editor, e.Row, source, column, text);
+    }
+
+    private void OpenForeignKeyPicker(
+        int row,
+        int displayColumn,
+        int column,
+        EditColumn info,
+        string text,
+        ForeignKeyTarget target)
+    {
+        var grid = Results.GridView;
+        var shown = Results.ShownSet;
+        var cell = (grid.FocusedRow, grid.FocusedColumn);
+        var pending = _model.Edits?.GetCell(row, column);
+        bool isNull = pending is CellEdit.Null
+            || (pending is null && grid.Data is { } data
+                && CellValue.Read(data, shown, row, displayColumn, maxCharacters: 1, maxBytes: 1)?.IsNull == true);
+        var current = isNull ? null : text;
+
+        bool IsCurrent() =>
+            !_model.IsClosed && ReferenceEquals(shown, Results.ShownSet) && cell == (grid.FocusedRow, grid.FocusedColumn);
+
+        CellEditorFlyouts.ShowForeignKey(
+            new CellEditRequest(grid, info, text, IsCurrent, value => ShowCellRefusal(_model.CommitEdit(row, column, value))),
+            target,
+            current,
+            (search, labels, token) => _model.LookupForeignKeyAsync(target.Column, search, labels, token));
     }
 
     private void OpenCellEditor(CellEditor editor, int row, int column, EditColumn info, string text)

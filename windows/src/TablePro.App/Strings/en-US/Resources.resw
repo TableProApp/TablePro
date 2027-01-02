@@ -7202,6 +7202,39 @@ New fingerprint: {2}</value>
   <data name="CellTimeName" xml:space="preserve">
     <value>Time for {0}</value>
   </data>
+  <data name="CellFkSearchPlaceholder" xml:space="preserve">
+    <value>Search referenced rows...</value>
+  </data>
+  <data name="CellFkNoMatches" xml:space="preserve">
+    <value>No matching rows.</value>
+  </data>
+  <data name="CellFkUnsearchable" xml:space="preserve">
+    <value>No searchable text column matches this term.</value>
+  </data>
+  <data name="CellFkLoadFailed" xml:space="preserve">
+    <value>Couldn't load referenced rows.</value>
+  </data>
+  <data name="CellFkRetry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="CellFkUseLiteral" xml:space="preserve">
+    <value>Use "{0}"</value>
+  </data>
+  <data name="CellFkFirstFifty" xml:space="preserve">
+    <value>First 50</value>
+  </data>
+  <data name="CellFkDisplayFormat" xml:space="preserve">
+    <value>Display: {0}</value>
+  </data>
+  <data name="CellFkDisplayNone" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="CellFkShowOnlyKeys" xml:space="preserve">
+    <value>Show only keys</value>
+  </data>
+  <data name="CellFkSetNull" xml:space="preserve">
+    <value>Set NULL</value>
+  </data>
   <data name="ResultModes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Data or JSON</value>
   </data>

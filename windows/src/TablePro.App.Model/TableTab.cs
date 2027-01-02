@@ -617,6 +617,40 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         return new ReferenceMenu(references, keys, rows, row);
     }
 
+    public ForeignKeyTarget? ForeignKeyTargetAt(int column)
+    {
+        if (_keys is not { } keys || IsRunning || IsSaving || _work.IsClosed
+            || column < 0 || column >= _results.Columns.Count)
+        {
+            return null;
+        }
+
+        try
+        {
+            return keys.SingleColumnTarget(_results.Columns[column].Name);
+        }
+        catch (TableProException)
+        {
+            return null;
+        }
+    }
+
+    public Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
+        string column,
+        string searchTerm,
+        IReadOnlyList<string>? labelColumns,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(searchTerm);
+        if (_keys is not { } keys || _work.IsClosed)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        return _session.LookupForeignKeyAsync(keys, column, searchTerm, labelColumns, cancellationToken);
+    }
+
     // Built once a key is chosen. Null when the menu's page or keys are no longer the tab's, as after a reload.
     public FollowedReference? Follow(ReferenceMenu menu, RowReferenceChoice choice)
     {

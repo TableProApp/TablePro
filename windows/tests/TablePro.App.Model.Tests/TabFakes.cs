@@ -459,6 +459,14 @@ internal sealed class FakeSession : ITabSession
         return Task.FromResult<ITableKeys>(keys);
     }
 
+    public Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
+        ITableKeys keys,
+        string column,
+        string searchTerm,
+        IReadOnlyList<string>? labelColumns,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<ForeignKeyLookupResult>(new ForeignKeyLookupResult.Rows([], [], [], true, false));
+
     public ValueTask ReleaseAsync()
     {
         Releases++;
@@ -497,6 +505,8 @@ internal sealed class FakeKeys(FakeSession session) : ITableKeys
         Follows.Add((row, choice));
         return session.Followed;
     }
+
+    public ForeignKeyTarget? SingleColumnTarget(string column) => null;
 
     public void Dispose() => IsDisposed = true;
 }
