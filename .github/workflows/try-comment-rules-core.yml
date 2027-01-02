@@ -1,0 +1,106 @@
+name: Try comment rules in the core
+
+on:
+  push:
+    branches: ['try/comment-rules-core']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          components: clippy, rustfmt
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang libclang-dev libkrb5-dev libdbus-1-dev pkgconf xz-utils
+      - name: Format
+        run: |
+          cargo fmt --all
+          git diff --exit-code | tee "$RUNNER_TEMP/fmt.diff"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fmt
+          path: ${{ runner.temp }}/fmt.diff
+      - name: Core
+        if: always()
+        run: cargo test --locked -p tablepro-core --no-fail-fast
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --keep-going -p tablepro-core -p tablepro-driver-postgres -p tablepro-driver-duckdb -p tablepro-driver-trino -p tablepro-driver-snowflake -p tablepro-driver-hana -p tablepro-driver-bigquery -p tablepro-driver-mysql -p tablepro-driver-cloudflarer2sql -p tablepro-mcp -p tablepro-ffi -p tablepro-session --all-targets -- -D warnings
+      - name: Callers
+        if: always()
+        run: cargo test --locked -p tablepro-mcp -p tablepro-driver-mysql -p tablepro-driver-cloudflarer2sql -p tablepro-driver-postgres -p tablepro-driver-trino -p tablepro-driver-snowflake -p tablepro-driver-hana -p tablepro-driver-bigquery -p tablepro-test-support -p tablepro-ffi -p tablepro-session --lib --no-fail-fast
+      - name: DuckDB
+        if: always()
+        run: cargo test --locked -p tablepro-driver-duckdb --no-fail-fast
+      - name: PostgreSQL server
+        if: always()
+        run: cargo test --locked -p tablepro-driver-postgres --test integration --no-fail-fast -- --ignored --nocapture read_only filter
+
+  starrocks:
+    name: StarRocks smoke (Linux x64)
+    # Nightly only: booting the all-in-one image takes about a minute, so pull requests compile the
+    # ignored smoke in the check job but leave it to run here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+      - name: Install the MySQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends default-mysql-client
+      - name: Start StarRocks
+        run: docker run -d --name starrocks -p 9030:9030 -p 8030:8030 -p 8040:8040 mirror.gcr.io/starrocks/allin1-ubuntu:latest
+      - name: Wait for the backend
+        run: |
+          for i in $(seq 1 60); do
+            if mysql -h127.0.0.1 -P9030 -uroot --connect-timeout=3 -e "SHOW BACKENDS\G" 2>/dev/null | grep -q 'Alive: true'; then
+              echo "ready after ~$((i * 5))s"; exit 0
+            fi
+            sleep 5
+          done
+          echo "backend never came up"; docker logs starrocks | tail -50; exit 1
+      # A filter that matches nothing still reports ok, so check that some test ran.
+      - name: Smoke
+        run: |
+          cargo test --locked -p tablepro-driver-mysql --test integration starrocks_smoke -- --ignored --nocapture --test-threads=1 2>&1 | tee smoke.log
+          grep -E "test result: ok\. [1-9][0-9]* passed" smoke.log
+      - name: How StarRocks reads quotes under a session setting
+        if: always()
+        run: |
+          q() { echo "== $1"; mysql -h127.0.0.1 -P9030 -uroot -N -e "$1" 2>&1 || true; }
+          q "SET sql_mode='ANSI_QUOTES'; SELECT \"a\""
+          q "SET sql_mode='ANSI_QUOTES'; SELECT 'x' AS \"a b\""
+          q "SET sql_mode='NO_BACKSLASH_ESCAPES'; SELECT 'a\\\\b'"
+          q "SET sql_mode='NO_BACKSLASH_ESCAPES'; SELECT 'a\\nb'"
+          q "SET sql_mode='MSSQL'; SELECT 1 AS [a]"
+          q $'SELECT 1.5e-- 1\n'
+          q $'SELECT 1.5 e-- 1\n'
+          q 'SELECT $a$it$a$'
+          q "SELECT @@sql_mode"
