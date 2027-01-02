@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProFFI
 
 extension MainSplitViewController {
     @objc func toggleEditTogether(_ sender: Any?) {
@@ -21,6 +22,11 @@ extension MainSplitViewController {
         return LivePeople.once(state.people).map {
             LiveCursorTarget(person: $0, name: coordinator.livePersonName($0.account))
         }
+    }
+
+    func canGoToLiveCursor(_ menuItem: NSMenuItem) -> Bool {
+        guard let target = menuItem.representedObject as? LiveCursorTarget else { return false }
+        return !target.person.selections.isEmpty
     }
 
     private var liveSession: LiveQuerySession? {

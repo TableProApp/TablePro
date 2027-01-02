@@ -896,7 +896,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             context.canEditTogether = canEditTogether
         }
         if action == #selector(goToLiveCursor(_:)) {
-            context.canGoToLiveCursor = (menuItem.representedObject as? LiveCursorTarget)?.person.selections.isEmpty == false
+            context.canGoToLiveCursor = canGoToLiveCursor(menuItem)
         }
         if action == #selector(openLiveMessages(_:)) {
             context.canOpenLiveMessages = canOpenLiveMessages
