@@ -86964,9 +86964,6 @@ internal record SyntaxProblemTag {
     public record Invalid: SyntaxProblemTag {}
     
     
-    public record SessionDependentBackslash: SyntaxProblemTag {}
-    
-    
 
     
 }
@@ -86990,9 +86987,6 @@ class FfiConverterTypeSyntaxProblemTag : FfiConverterRustBuffer<SyntaxProblemTag
             case 4:
                 return new SyntaxProblemTag.Invalid(
                 );
-            case 5:
-                return new SyntaxProblemTag.SessionDependentBackslash(
-                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSyntaxProblemTag.Read()", value));
         }
@@ -87008,8 +87002,6 @@ class FfiConverterTypeSyntaxProblemTag : FfiConverterRustBuffer<SyntaxProblemTag
             case SyntaxProblemTag.Comment variant_value:
                 return 4;
             case SyntaxProblemTag.Invalid variant_value:
-                return 4;
-            case SyntaxProblemTag.SessionDependentBackslash variant_value:
                 return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSyntaxProblemTag.AllocationSize()", value));
@@ -87030,9 +87022,6 @@ class FfiConverterTypeSyntaxProblemTag : FfiConverterRustBuffer<SyntaxProblemTag
                 break;
             case SyntaxProblemTag.Invalid variant_value:
                 stream.WriteInt(4);
-                break;
-            case SyntaxProblemTag.SessionDependentBackslash variant_value:
-                stream.WriteInt(5);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSyntaxProblemTag.Write()", value));
