@@ -22,7 +22,7 @@ struct RowChangeStatementFactoryRoundedKeyTests {
             rowMatchPolicy: .none,
             columnTypeNames: ["tenant": "TEXT", "id": "INTEGER", "n": "INTEGER"],
             databaseType: .cloudflareD1,
-            pluginDriver: PluginDriverStub()
+            pluginDriver: WindowingDriverStub()
         )
     }
 
@@ -49,18 +49,18 @@ struct RowChangeStatementFactoryRoundedKeyTests {
 
     @Test("A row with a rounded number in any part of its key is neither changed nor deleted", arguments: [ChangeType.update, .delete])
     func roundedKeyIsRefused(type: ChangeType) {
-        let change = change(type, row: ["a", rounded, "1"])
+        let edited = change(type, row: ["a", rounded, "1"])
 
-        #expect(refusal(change)?.contains("id") == true)
-        #expect(refusal(change, primaryKeyColumns: [])?.contains("id") == true)
+        #expect(refusal(edited)?.contains(RoundedNumberText.refusal(column: "id")) == true)
+        #expect(refusal(edited, primaryKeyColumns: [])?.contains(RoundedNumberText.refusal(column: "id")) == true)
     }
 
     @Test("A rounded number is not written back as text")
     func roundedValueIsNotWritten() {
-        #expect(refusal(change(.update, row: ["a", "1", "1"], n: rounded))?.contains("n") == true)
+        #expect(refusal(change(.update, row: ["a", "1", "1"], n: rounded))?.contains(RoundedNumberText.refusal(column: "n")) == true)
 
         let copied = RowChange(rowID: .existing(0), type: .insert, cellChanges: [])
-        #expect(refusal(copied, insertedRowData: [.existing(0): ["a", "1", rounded]])?.contains("n") == true)
+        #expect(refusal(copied, insertedRowData: [.existing(0): ["a", "1", rounded]])?.contains(RoundedNumberText.refusal(column: "n")) == true)
     }
 
     @Test("A text key that starts with ≈, a large key with every digit and a rounded number outside the key are fine")
