@@ -762,7 +762,8 @@ async fn a_login_that_misses_tables_says_so() {
     };
 
     assert!(complete(connection.as_ref()).await);
-    assert_eq!(tables().await, ["seen"]);
+    // The server shows a table that a key of a shown one points at.
+    assert_eq!(tables().await, ["parents", "seen"]);
     assert!(!complete(partly.as_ref()).await);
     let hides = async |schema: &str, table: &str| {
         let table = TableRef::new(Some(schema.to_owned()), table);
@@ -770,7 +771,8 @@ async fn a_login_that_misses_tables_says_so() {
         hides.expect("an answer")
     };
     assert!(!hides("dbo", "seen").await);
-    for table in ["stated", "computed", "filtered", "pointing"] {
+    assert!(!hides("other", "pointing").await);
+    for table in ["stated", "computed", "filtered"] {
         assert!(hides("other", table).await, "{table}");
     }
 
@@ -781,7 +783,14 @@ async fn a_login_that_misses_tables_says_so() {
     assert_eq!(tables().await.len(), 3);
     assert!(complete(partly.as_ref()).await);
 
-    run_ok(admin.as_ref(), "DENY VIEW DEFINITION ON dbo.hidden TO partly").await;
+    for table in ["hidden", "parents"] {
+        run_ok(
+            admin.as_ref(),
+            &format!("DENY VIEW DEFINITION ON dbo.{table} TO partly"),
+        )
+        .await;
+    }
+    assert!(hides("other", "pointing").await);
     assert_eq!(tables().await, ["seen"]);
     assert!(!complete(partly.as_ref()).await);
 }

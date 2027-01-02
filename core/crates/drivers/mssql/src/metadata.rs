@@ -285,7 +285,7 @@ pub(crate) async fn lists_every_table(client: &mut MssqlClient, watch: &Watch) -
 
 /// Without VIEW DEFINITION on the table, the text of a default, a
 /// computed column and an index's filter reads NULL. A key to a table
-/// the login can't see is not listed.
+/// denied to the login is not listed.
 const HIDES_PARTS_SQL: &str = "\
 SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.columns c
                          LEFT JOIN sys.default_constraints d ON d.object_id = c.default_object_id

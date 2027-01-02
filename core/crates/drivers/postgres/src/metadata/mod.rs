@@ -13,7 +13,7 @@ mod objects;
 mod partitioning;
 mod table_info;
 
-pub(crate) use cockroach::{cockroach_hides_parts_of, cockroach_login_is_admin};
+pub(crate) use cockroach::cockroach_login_is_admin;
 pub(crate) use database_choices::database_choices;
 pub(crate) use definitions::fetch_object_definition;
 pub(crate) use estimate::table_estimate;

@@ -975,18 +975,15 @@ async fn a_login_that_misses_tables_says_so() {
 
     assert!(complete(owner.as_ref()).await);
     assert!(!complete(partly.as_ref()).await);
-    for (name, hides) in [("seen", false), ("pointing", true)] {
-        let table = public(name);
-        let keys = partly.fetch_foreign_keys(&table, within(CALL)).await.expect("the keys");
-        let answer = partly.hides_parts_of(&table, within(CALL)).await.expect("an answer");
-        assert_eq!((keys.len(), answer), (0, hides), "{name}");
+    // What it does show is whole, a key to a table it can't see among it.
+    for name in ["seen", "pointing"] {
+        let read = async |connection: &dyn Connection| {
+            let definition = connection.fetch_table_definition(&public(name), within(CALL)).await;
+            let definition = definition.expect("the definition");
+            (definition.columns, definition.foreign_keys)
+        };
+        assert_eq!(read(partly.as_ref()).await, read(owner.as_ref()).await, "{name}");
     }
-    let seen = public("seen");
-    let columns = async |connection: &dyn Connection| {
-        let definition = connection.fetch_table_definition(&seen, within(CALL)).await;
-        definition.expect("the definition").columns
-    };
-    assert_eq!(columns(partly.as_ref()).await, columns(owner.as_ref()).await);
 
     setup(owner.as_ref(), &["GRANT admin TO partly"]).await;
     assert!(complete(partly.as_ref()).await);
