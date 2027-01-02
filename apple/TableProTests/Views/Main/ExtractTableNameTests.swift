@@ -212,6 +212,30 @@ struct ExtractTableNameTests {
         }
     }
 
+    @Test("Before a server answered, a comment servers read differently names no table, and any other still does", arguments: [
+        ("SELECT id, name\n--FROM orders WHERE id = 1\nFROM users", "orders", nil),
+        ("SELECT id /*! , name */ FROM users", "users", nil),
+        ("SELECT id /* a /* b */ FROM orders WHERE id = 1 -- */\nFROM users", "orders", nil),
+        ("SELECT id -- note\rFROM orders WHERE id = 1\nFROM users", nil, nil),
+        ("SELECT id -- note\r\nFROM users", "users", "users"),
+        ("SELECT id -- note\nFROM users", "users", "users"),
+        ("SELECT id --\nFROM users", "users", "users"),
+        ("SELECT * FROM users --", "users", "users"),
+        ("SELECT id /* note */ FROM users", "users", "users"),
+    ] as [(String, String?, String?)])
+    func commentsBeforeAndAfterAnAnswer(sql: String, answeredTable: String?, unansweredTable: String?) {
+        let unanswered = connect(nil)
+        defer { DatabaseManager.shared.removeSession(for: unanswered.id) }
+        let answered = connect(ServerLexicalFactsTests.mySQL)
+        defer { DatabaseManager.shared.removeSession(for: answered.id) }
+
+        for (connection, table) in [(answered, answeredTable), (unanswered, unansweredTable)] {
+            let coordinator = makeCoordinator(for: connection)
+            defer { coordinator.teardown() }
+            #expect(coordinator.extractTableName(from: sql) == table)
+        }
+    }
+
     @Test("Two connections of one type each read the table by their own server, and both stay editable")
     func eachConnectionReadsByItsOwnServer() {
         let unanswered = connect(nil)
