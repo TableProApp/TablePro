@@ -658,7 +658,7 @@ nonisolated extension MSSQLColumnRow {
             dataType: displayType,
             isNullable: isNullable,
             isPrimaryKey: isPrimaryKey,
-            defaultValue: defaultValue,
+            defaultValue: hasUnreadDefault ? MSSQLSchemaQueries.unreadDefault : defaultValue,
             extra: isIdentity ? "IDENTITY" : nil,
             collation: collation,
             comment: comment,

@@ -47,6 +47,10 @@ extension MSSQLPluginDriver {
             }
             guard MSSQLTableDefinitionSQL.computed(new) == nil else { return nil }
             let alteration = MSSQLTableDefinitionSQL.columnAlteration(from: old, to: new)
+            if alteration.writesType || old.defaultValue != new.defaultValue,
+               new.defaultValue == MSSQLSchemaQueries.unreadDefault {
+                return MSSQLDefinitionRefusal.columnDefault(new.name).reason
+            }
             return MSSQLTableDefinitionSQL.refusal(
                 for: new,
                 writesType: alteration.writesType,
@@ -60,7 +64,8 @@ extension MSSQLPluginDriver {
     }
 
     func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
-        guard let columnSQL = MSSQLTableDefinitionSQL.columnDefinition(column, inlinePrimaryKey: nil) else { return nil }
+        guard column.defaultValue != MSSQLSchemaQueries.unreadDefault,
+              let columnSQL = MSSQLTableDefinitionSQL.columnDefinition(column, inlinePrimaryKey: nil) else { return nil }
         let addColumn = "ALTER TABLE \(mssqlQualifiedTable(table, schema: schema)) ADD \(columnSQL)"
         guard let comment = column.comment, !comment.isEmpty else { return addColumn }
         let description = MSSQLTableDefinitionSQL.columnDescriptionStatement(
@@ -125,7 +130,8 @@ extension MSSQLPluginDriver {
         // so re-adding only on a default change left a column the user never touched with no
         // default at all, and every later INSERT that omitted it failed.
         if defaultChanged || needsTypeChange, let defaultValue = newColumn.defaultValue {
-            guard let expression = MSSQLDefinitionText.expression(defaultValue) else { return nil }
+            guard defaultValue != MSSQLSchemaQueries.unreadDefault,
+                  let expression = MSSQLDefinitionText.expression(defaultValue) else { return nil }
             stmts.append("ALTER TABLE \(qt) ADD DEFAULT \(expression) FOR \(colName)")
         }
 
@@ -167,7 +173,8 @@ extension MSSQLPluginDriver {
     ) -> String? {
         let expression = constraint.expression.trimmingCharacters(in: .whitespacesAndNewlines)
         let check = "(" + expression + ")"
-        guard !expression.isEmpty, !constraint.name.isEmpty, MSSQLDefinitionText.isParenthesizedExpression(check) else {
+        guard !expression.isEmpty, expression != MSSQLSchemaQueries.unreadCheck, !constraint.name.isEmpty,
+              MSSQLDefinitionText.isParenthesizedExpression(check) else {
             return nil
         }
         return "ALTER TABLE \(mssqlQualifiedTable(table, schema: schema)) ADD CONSTRAINT "
@@ -179,34 +186,23 @@ extension MSSQLPluginDriver {
         return "ALTER TABLE \(mssqlQualifiedTable(table, schema: schema)) DROP CONSTRAINT \(quoteIdentifier(constraintName))"
     }
 
-    /// `sys.check_constraints.parent_column_id` is 0 for a multi-column check, so the columns come
-    /// from `sys.sql_expression_dependencies`, which lists them for both shapes.
     func fetchCheckConstraints(table: String, schema: String?) async throws -> [PluginCheckConstraintInfo] {
-        let targetLiteral = MSSQLStringLiteral.quoted(mssqlQualifiedTable(table, schema: schema))
-        let query = """
-            SELECT cc.name, cc.definition, cc.is_not_trusted,
-                   COL_NAME(d.referenced_id, d.referenced_minor_id)
-            FROM sys.check_constraints cc
-            LEFT JOIN sys.sql_expression_dependencies d
-                ON d.referencing_id = cc.object_id AND d.referenced_minor_id > 0
-            WHERE cc.parent_object_id = OBJECT_ID(\(targetLiteral))
-            ORDER BY cc.name
-            """
-        let result = try await execute(query: query)
+        let result = try await execute(
+            query: MSSQLSchemaQueries.checkConstraintColumns(schema: effectiveSchema(schema), table: table)
+        )
         // One row per referenced column rather than a FOR XML aggregate, which entity-escapes
         // &, < and > and cannot be split safely when a name contains a comma.
         var ordered: [String] = []
         var byName: [String: PluginCheckConstraintInfo] = [:]
         for row in result.rows {
-            guard let name = row[safe: 0]?.asText,
-                  let definition = row[safe: 1]?.asText else { continue }
+            guard let name = row[safe: 0]?.asText else { continue }
             let existing = byName[name]
             if existing == nil { ordered.append(name) }
             var columns = existing?.columns ?? []
             if let column = row[safe: 3]?.asText?.nilIfEmpty { columns.append(column) }
             byName[name] = PluginCheckConstraintInfo(
                 name: name,
-                expression: MSSQLDefinitionText.unwrappedExpression(definition),
+                expression: MSSQLSchemaQueries.checkExpression(definition: row[safe: 1]?.asText),
                 columns: columns,
                 isValidated: row[safe: 2]?.asText != "1"
             )

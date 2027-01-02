@@ -416,7 +416,7 @@ public enum MSSQLSchemaQueries {
             """
     }
 
-    public static let allColumnsTableNameIndex = 17
+    public static let allColumnsTableNameIndex = 18
 
     // A `rowversion` column reports its type as `timestamp`, and a system-versioned period or ledger column reports a
     // `GeneratedAlwaysType` above zero. Neither is identity or computed, and the server refuses a written value for
@@ -439,7 +439,8 @@ public enum MSSQLSchemaQueries {
                     ELSE 0
                 END AS IS_SERVER_GENERATED,
         \(columnDefinitionSelectList),
-                CAST(ep.value AS NVARCHAR(MAX)) AS COLUMN_COMMENT
+                CAST(ep.value AS NVARCHAR(MAX)) AS COLUMN_COMMENT,
+                CASE WHEN sc.default_object_id <> 0 THEN 1 ELSE 0 END AS HAS_DEFAULT
         """
 
     // The parts a CREATE TABLE restates, after the flags every reader takes, read the same way for a `#name` table.
@@ -551,6 +552,10 @@ public enum MSSQLSchemaQueries {
     // place, when unique, can refuse the rows.
     public static var unreadIndexFilter: String { String(localized: "Can't be read with this login") }
 
+    // What a column shows for a default whose text the catalog keeps back. Shown as no default, a new row would write
+    // NULL over it.
+    public static var unreadDefault: String { String(localized: "Can't be read") }
+
     public static func indexFilter(definition: String?, hasFilter: Bool) -> String? {
         definition ?? (hasFilter ? unreadIndexFilter : nil)
     }
@@ -619,6 +624,35 @@ public enum MSSQLSchemaQueries {
             WHERE cc.parent_object_id = \(object)
             ORDER BY cc.name
             """
+    }
+
+    // Rows are `name, definition, is_not_trusted, column`, one for each column a check reads. Reading
+    // `sys.sql_expression_dependencies` without the right to fails the whole read with error 229, and a login that may
+    // read it can still get no row. `parent_column_id` is always shown, and is 0 for a check on the table.
+    public static func checkConstraintColumns(schema: String, table: String) -> String {
+        let object = "OBJECT_ID(\(MSSQLStringLiteral.quoted(bracketed(schema: schema, table: table))))"
+        let ownColumn = "COL_NAME(cc.parent_object_id, cc.parent_column_id)"
+        return """
+            IF HAS_PERMS_BY_NAME(N'sys.sql_expression_dependencies', 'OBJECT', 'SELECT') = 1
+                SELECT cc.name, cc.definition, cc.is_not_trusted,
+                       COALESCE(COL_NAME(d.referenced_id, d.referenced_minor_id), \(ownColumn))
+                FROM sys.check_constraints cc
+                LEFT JOIN sys.sql_expression_dependencies d
+                    ON d.referencing_id = cc.object_id AND d.referenced_minor_id > 0
+                WHERE cc.parent_object_id = \(object)
+                ORDER BY cc.name
+            ELSE
+                SELECT cc.name, cc.definition, cc.is_not_trusted, \(ownColumn)
+                FROM sys.check_constraints cc
+                WHERE cc.parent_object_id = \(object)
+                ORDER BY cc.name
+            """
+    }
+
+    public static var unreadCheck: String { unreadIndexFilter }
+
+    public static func checkExpression(definition: String?) -> String {
+        definition.map(MSSQLDefinitionText.unwrappedExpression) ?? unreadCheck
     }
 
     // Rows are `part, name`: what the table has and a login without VIEW DEFINITION isn't told the text of. A computed
@@ -740,6 +774,7 @@ public struct MSSQLColumnRow: Sendable, Equatable {
     public let identitySeed: String?
     public let identityIncrement: String?
     public let comment: String?
+    public let hasUnreadDefault: Bool
 
     public init(
         name: String,
@@ -758,7 +793,8 @@ public struct MSSQLColumnRow: Sendable, Equatable {
         isPersisted: Bool = false,
         identitySeed: String? = nil,
         identityIncrement: String? = nil,
-        comment: String? = nil
+        comment: String? = nil,
+        hasUnreadDefault: Bool = false
     ) {
         self.name = name
         self.dataType = dataType
@@ -777,6 +813,7 @@ public struct MSSQLColumnRow: Sendable, Equatable {
         self.identitySeed = identitySeed
         self.identityIncrement = identityIncrement
         self.comment = comment
+        self.hasUnreadDefault = hasUnreadDefault
     }
 
     /// Whether the server refuses any value written to the column, which is what the host treats as generated.
@@ -908,7 +945,8 @@ public extension MSSQLSchemaQueries {
             isPersisted: (row[safe: 13] ?? nil) == "1",
             identitySeed: row[safe: 14] ?? nil,
             identityIncrement: row[safe: 15] ?? nil,
-            comment: (row[safe: 16] ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+            comment: (row[safe: 16] ?? nil).flatMap { $0.isEmpty ? nil : $0 },
+            hasUnreadDefault: (row[safe: 6] ?? nil) == nil && (row[safe: 17] ?? nil) == "1"
         )
     }
 

@@ -159,7 +159,7 @@ nonisolated enum MSSQLTableDefinitionSQL {
             definition += " \(clause)"
         }
         definition += column.isNullable ? " NULL" : " NOT NULL"
-        if let defaultValue = column.defaultValue {
+        if let defaultValue = column.defaultValue, defaultValue != MSSQLSchemaQueries.unreadDefault {
             guard let expression = MSSQLDefinitionText.expression(defaultValue) else { return nil }
             definition += " DEFAULT \(expression)"
         }
@@ -264,7 +264,9 @@ nonisolated enum MSSQLTableDefinitionSQL {
         if writesIdentity, let identity = identity(of: column), identity.clause == nil {
             return MSSQLDefinitionRefusal.identity(column.name, identity.specification).reason
         }
-        if writesDefault, let value = column.defaultValue, MSSQLDefinitionText.expression(value) == nil {
+        // A new table is created without a default that isn't readable, so that one isn't refused here.
+        if writesDefault, let value = column.defaultValue, value != MSSQLSchemaQueries.unreadDefault,
+           MSSQLDefinitionText.expression(value) == nil {
             return MSSQLDefinitionRefusal.columnDefault(column.name).reason
         }
         return nil

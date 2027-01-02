@@ -84,6 +84,18 @@ struct MSSQLTransferEngineTests {
         #expect(catalog.tableDDLIncludesForeignKeys)
     }
 
+    @Test("A default the login isn't shown is not read as no default")
+    func unreadDefaultIsShown() async throws {
+        var row = [PluginCellValue](repeating: .null, count: MSSQLSchemaQueries.allColumnsTableNameIndex)
+        row[0] = .text("state")
+        row[1] = .text("int")
+        row[17] = .text("1")
+        let reads = RecordedCatalogReads([MSSQLSchemaQueries.columns(schema: "sales", table: "orders"): [row]])
+        let columns = try await Self.catalog(reads).fetchColumns(table: "orders", databaseName: "sales")
+
+        #expect(columns.map(\.defaultValue) == [MSSQLSchemaQueries.unreadDefault])
+    }
+
     @Test("A table whose default the login isn't shown says so under its CREATE TABLE")
     func tableDDLNamesWhatIsLeftOut() async throws {
         let reads = RecordedCatalogReads([
