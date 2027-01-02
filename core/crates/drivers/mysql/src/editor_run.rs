@@ -7,7 +7,8 @@ use sqlx::{AssertSqlSafe, Either, Executor as _, Row as _, SqlSafeStr as _, Stat
 use tablepro_core::column::ResultColumn;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken, ScriptTokenKind};
 use tablepro_core::sql_syntax::{
-    SourceTable, SqlGrammar, StatementAccess, source_table, statement_access, turns_read_write,
+    SourceTable, SqlGrammar, StatementAccess, only_changes_the_session, source_table, statement_access,
+    turns_read_write,
 };
 use tablepro_core::{
     DriverError, ErrorCategory, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunOptions,
@@ -163,9 +164,12 @@ pub(crate) async fn run_script(
             }
             if link.read_only {
                 if flavour.is_starrocks() {
-                    // StarRocks does not parse START TRANSACTION READ ONLY and gives no read snapshot, so a
-                    // read-only session refuses a write per statement on our side and opens no transaction.
-                    refuse_writes(text, grammar)?;
+                    // StarRocks does not parse START TRANSACTION READ ONLY and gives no read snapshot, so a read-only
+                    // session refuses a write per statement on our side and opens no transaction. USE and a session
+                    // SET change the session, not data, so they run as a MySQL read-only transaction would run them.
+                    if !only_changes_the_session(text, grammar) {
+                        refuse_writes(text, grammar)?;
+                    }
                 } else if !reads_diagnostics(text, grammar) {
                     in_read_only = true;
                     execute(&mut link.connection, flavour, READ_ONLY_BEGIN).await?;
@@ -184,9 +188,11 @@ pub(crate) async fn run_script(
             read?;
             // sqlx gives an empty set as its OK alone, and the prepare's columns tell it from a statement that sends no rows.
             if let Some(rows_affected) = emitter.held_back.take() {
-                let columns = match stopping() {
-                    true => Vec::new(),
-                    false => described(&mut link.connection, flavour, text).await?,
+                // StarRocks can't prepare reliably, so an empty result falls back to the table's own columns
+                // rather than describing the statement.
+                let columns = match (stopping(), flavour.is_starrocks()) {
+                    (true, _) | (_, true) => Vec::new(),
+                    (false, false) => described(&mut link.connection, flavour, text).await?,
                 };
                 emitter.answered(rows_affected, &columns).await;
             }

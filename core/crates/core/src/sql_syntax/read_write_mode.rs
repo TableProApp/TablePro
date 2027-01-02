@@ -96,6 +96,57 @@ fn spells(word: &str, name: &str) -> bool {
         })
 }
 
+// Words after SET that make it write past the session: to the server (GLOBAL), or to a principal's password, roles or
+// properties. A bare `GLOBAL` names the server scope; `@@global.x` names it inside one token, caught below.
+const SET_REACHES_BEYOND_SESSION: [&str; 5] = ["GLOBAL", "PASSWORD", "PROPERTY", "ROLE", "DEFAULT"];
+
+/// Whether `sql` only points the session at another database (USE) or sets a session or user variable (SET), so a
+/// read-only editor may run it even though StarRocks opens no read-only transaction to hold it. A SET that reaches the
+/// server or a principal is a write and is not one of these. Read every way the server may; one statement that is
+/// neither makes the whole false.
+pub fn only_changes_the_session(sql: &str, grammar: SqlGrammar) -> bool {
+    if !grammar.is_sql() {
+        return false;
+    }
+    let Some(mut plans) = ScriptPlan::server_readings(sql, grammar) else {
+        return false;
+    };
+    let mut any = false;
+    let every = plans.all(|plan| {
+        plan.statements().iter().all(|statement| {
+            any = true;
+            let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
+            let code = code_of(sql, &tokens);
+            let blanks_inside = code.iter().any(|token| token.kind == Kind::Word && token.text.contains(is_blank));
+            session_only(&code) && (!blanks_inside || session_only(&split_at_blanks(&code)))
+        })
+    });
+    any && every
+}
+
+fn session_only(code: &[Code<'_>]) -> bool {
+    code.split(|token| token.kind == Kind::End)
+        .filter(|part| !part.is_empty())
+        .all(part_changes_only_session)
+}
+
+fn part_changes_only_session(part: &[Code<'_>]) -> bool {
+    let Some(first) = part.first().filter(|first| first.kind == Kind::Word) else {
+        return false;
+    };
+    if first.is_word(&["USE"]) {
+        return true;
+    }
+    first.is_word(&["SET"])
+        && !part.iter().any(|token| token.is_word(&SET_REACHES_BEYOND_SESSION))
+        && !part.iter().any(names_server_scope)
+}
+
+// `@@global.x`, the `.` read as part of the word or as a token of its own, names the server scope in one word token.
+fn names_server_scope(token: &Code<'_>) -> bool {
+    matches!(token.kind, Kind::Word | Kind::Quoted) && token.text.to_ascii_uppercase().contains("@@GLOBAL")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +243,40 @@ mod tests {
     fn engines_without_these_statements_answer_no() {
         assert!(!turns_read_write("SET TRANSACTION READ WRITE", SqlGrammar::Redis));
         assert!(!turns_read_write("db.t.find()", SqlGrammar::Mongo));
+    }
+
+    #[test]
+    fn use_and_a_session_set_change_only_the_session() {
+        for sql in [
+            "USE analytics",
+            "use `my db`",
+            "SET query_timeout = 5",
+            "SET SESSION query_timeout = 5",
+            "SET @@session.query_timeout = 5",
+            "SET @x = 1",
+            "SET NAMES utf8",
+            "SET CHARACTER SET utf8",
+            "SET time_zone = '+00:00'",
+            "USE analytics; SET query_timeout = 5",
+        ] {
+            assert!(only_changes_the_session(sql, SqlGrammar::StarRocks), "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_write_or_a_server_wide_set_does_not() {
+        for sql in [
+            "SELECT 1",
+            "SET GLOBAL query_timeout = 5",
+            "SET @@global.query_timeout = 5",
+            "SET PASSWORD = PASSWORD('x')",
+            "SET DEFAULT ROLE ALL TO u",
+            "SET PROPERTY FOR 'u' 'max_user_connections' = '100'",
+            "INSERT INTO t VALUES (1)",
+            "USE analytics; DROP TABLE t",
+            "SET query_timeout = 5; DELETE FROM t",
+        ] {
+            assert!(!only_changes_the_session(sql, SqlGrammar::StarRocks), "{sql}");
+        }
     }
 }
