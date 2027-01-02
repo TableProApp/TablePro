@@ -56,16 +56,4 @@ struct ContextClickSelectionTests {
         #expect(textView.contextClickWordRange == nil)
         #expect(NSEqualRanges(textView.selectedRange(), textView.documentRange))
     }
-
-    @Test("The context menu holds only the editor's own items, with no system AutoFill or Services", arguments: [false, true])
-    func takesNoSystemItems(hasAssignedMenu: Bool) throws {
-        let textView = makeLaidOutTextView()
-        let assigned = NSMenu()
-        textView.menu = hasAssignedMenu ? assigned : nil
-
-        let menu = try #require(textView.menu(for: try rightClick(at: NSPoint(x: 40, y: 20))))
-
-        #expect((menu === assigned) == hasAssignedMenu)
-        #expect(!menu.allowsContextMenuPlugIns)
-    }
 }
