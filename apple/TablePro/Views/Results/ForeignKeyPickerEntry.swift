@@ -33,6 +33,10 @@ internal enum ForeignKeyPickerEntry: Identifiable, Hashable {
         switch keyType {
         case .integer, .decimal:
             return ColumnTypeSQLQuoting.isNumericLiteral(term, for: keyType)
+        case .text where keyType.isUUIDType:
+            // PostgreSQL also reads one in braces or without its hyphens.
+            let digits = term.filter { !"{}-".contains($0) }
+            return digits.count == 32 && digits.allSatisfy { $0.isASCII && $0.isHexDigit }
         default:
             return true
         }
