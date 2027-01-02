@@ -21,6 +21,8 @@ struct R2SQLAddressTests {
         #"{"success":false,"errors":[{"code":7003,"message":"Could not route to /api/v1/accounts/Bearer%20abc/r2-sql"}]}"#,
         "Not found: /api/v1/accounts/Bearer%20abc/r2-sql",
         #"{"path":"\/api\/v1\/accounts\/Bearer%20abc"}"#,
+        #"{"path":"\u002fapi\u002fv1\u002faccounts\u002fBearer%20abc"}"#,
+        "%2Fapi%2Fv1%2Faccounts%2FBearer%20abc",
         String(repeating: "x", count: 280) + "/api/v1/accounts/Bearer%20abc"
     ])
     func addressIsNotRepeated(body: String) throws {
@@ -30,6 +32,15 @@ struct R2SQLAddressTests {
         for text in [try #require(error.errorDescription), String(describing: error)] {
             #expect(!text.contains("Bearer") && !text.contains("accounts"))
         }
+    }
+
+    @Test("A refused token is not blamed on the account")
+    func refusedTokenIsNamed() throws {
+        let body = #"{"success":false,"errors":[{"code":10000,"message":"No access to /api/v1/accounts/abc/r2-sql"}]}"#
+        let error = try #require(throws: R2SQLError.self) {
+            try R2SQLResponseDecoder.decode(R2SQLHTTPResponse(statusCode: 403, body: Data(body.utf8)))
+        }
+        #expect(error.errorDescription?.hasPrefix("HTTP 403. The API token needs") == true)
     }
 
     @Test("Any other text of the server is kept")

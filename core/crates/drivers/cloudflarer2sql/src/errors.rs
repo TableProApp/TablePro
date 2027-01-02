@@ -17,7 +17,7 @@ const TOKEN_SCOPES: &str = "The API token needs the Basin SQL (formerly R2 SQL),
 /// The Cloudflare error code is folded into the message, because the core
 /// has no `ServerCode` for this engine yet.
 pub(crate) fn api_error(status: StatusCode, errors: &[ApiError]) -> DriverError {
-    let message = joined(errors).unwrap_or_else(|| format!("R2 SQL returned HTTP {}", status.as_u16()));
+    let message = joined(status, errors).unwrap_or_else(|| format!("R2 SQL returned HTTP {}", status.as_u16()));
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
             let diagnostics = ServerDiagnostics {
@@ -35,8 +35,8 @@ pub(crate) fn malformed(status: StatusCode, body: &[u8]) -> DriverError {
     let snippet = String::from_utf8_lossy(&body[..body.len().min(300)]);
     let detail = match snippet.trim() {
         "" => "empty body",
-        // JSON may write a slash as `\/`.
-        _ if names_the_path(&String::from_utf8_lossy(body).replace('\\', "")) => "a body that repeats the address",
+        // A slash can be written in many ways here, so the word alone counts.
+        _ if String::from_utf8_lossy(body).contains("accounts") => "a body that may repeat the address",
         text => text,
     };
     DriverError::Protocol(format!(
@@ -51,14 +51,17 @@ fn names_the_path(text: &str) -> bool {
     text.contains(ACCOUNTS_PATH)
 }
 
-fn joined(errors: &[ApiError]) -> Option<String> {
+fn joined(status: StatusCode, errors: &[ApiError]) -> Option<String> {
     let messages: Vec<String> = errors
         .iter()
         .map(|error| match (error.code, error.message.trim()) {
             (_, "") => String::new(),
-            (code, message) if names_the_path(message) => {
-                format!("Cloudflare knows no such account ID or bucket (code {code})")
-            }
+            (code, message) if names_the_path(message) => match status {
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                    format!("Cloudflare refused the API token (code {code})")
+                }
+                _ => format!("Cloudflare knows no such account ID or bucket (code {code})"),
+            },
             (0, message) => message.to_owned(),
             (code, message) => format!("{message} (code {code})"),
         })
@@ -116,7 +119,6 @@ mod tests {
     #[test]
     fn an_answer_that_repeats_the_address_is_not_shown() {
         let path = "/api/v1/accounts/Bearer%20abc/basin-sql/query/logs";
-        let escaped = path.replace('/', "\\/");
         let long = format!("{}{path}", "x".repeat(280));
         for failure in [
             api_error(
@@ -124,13 +126,17 @@ mod tests {
                 &[error(7003, &format!("Could not route to {path}"))],
             ),
             malformed(StatusCode::NOT_FOUND, path.as_bytes()),
-            malformed(StatusCode::NOT_FOUND, escaped.as_bytes()),
+            malformed(StatusCode::NOT_FOUND, path.replace('/', "\\/").as_bytes()),
+            malformed(StatusCode::NOT_FOUND, path.replace('/', "\\u002f").as_bytes()),
+            malformed(StatusCode::NOT_FOUND, path.replace('/', "%2F").as_bytes()),
             malformed(StatusCode::NOT_FOUND, long.as_bytes()),
         ] {
             for text in [failure.to_string(), format!("{failure:?}")] {
                 assert!(!text.contains("Bearer") && !text.contains("accounts"), "{text}");
             }
         }
+        let refused = api_error(StatusCode::FORBIDDEN, &[error(10000, &format!("No access to {path}"))]);
+        assert_eq!(message(&refused), "Cloudflare refused the API token (code 10000)");
         let own = api_error(StatusCode::BAD_REQUEST, &[error(0, "no table /accounts/x")]);
         assert_eq!(message(&own), "no table /accounts/x");
     }

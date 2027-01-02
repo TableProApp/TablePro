@@ -9,6 +9,8 @@ public struct R2SQLAPIError: Decodable, Sendable, Equatable {
         self.message = message
     }
 
+    static let unknownAddress = "Cloudflare knows no such account ID or bucket"
+
     private enum CodingKeys: String, CodingKey {
         case code, message
     }
@@ -17,7 +19,7 @@ public struct R2SQLAPIError: Decodable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         code = try container.decodeIfPresent(Int.self, forKey: .code) ?? 0
         let text = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
-        message = R2SQLError.repeatsAddress(text) ? "Cloudflare knows no such account ID or bucket" : text
+        message = R2SQLError.repeatsAddress(text) ? Self.unknownAddress : text
     }
 }
 
@@ -40,7 +42,8 @@ public enum R2SQLError: Error, LocalizedError, Equatable {
         case .notConnected:
             return "Not connected to R2 SQL."
         case .authentication(let status, let errors):
-            let reason = Self.joined(errors) ?? "HTTP \(status)"
+            // The token is at fault here, not the address.
+            let reason = Self.joined(errors.filter { $0.message != R2SQLAPIError.unknownAddress }) ?? "HTTP \(status)"
             return "\(reason). The API token needs the R2 SQL, R2 Data Catalog and R2 Storage permissions for this account."
         case .api(let status, let errors):
             return Self.joined(errors) ?? "R2 SQL returned HTTP \(status) with no error message."

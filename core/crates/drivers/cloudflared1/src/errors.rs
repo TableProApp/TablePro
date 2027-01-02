@@ -16,7 +16,9 @@ pub(crate) fn is_statement_failure(error: &DriverError) -> bool {
 /// error listed still says what its status was.
 pub(crate) fn api_error(status: StatusCode, envelope: Envelope) -> DriverError {
     let first = envelope.errors.into_iter().next();
+    let refused_token = matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN);
     let message = match &first {
+        Some(error) if names_the_path(error) && refused_token => "Cloudflare refused the API token.".to_owned(),
         Some(error) if names_the_path(error) => "Cloudflare knows no such account or database ID.".to_owned(),
         Some(error) => message(error),
         None => status.to_string(),
@@ -32,9 +34,10 @@ pub(crate) fn api_error(status: StatusCode, envelope: Envelope) -> DriverError {
                 .to_owned(),
         );
     }
-    match status {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => DriverError::auth(Some(diagnostics)),
-        _ => DriverError::reported(diagnostics),
+    if refused_token {
+        DriverError::auth(Some(diagnostics))
+    } else {
+        DriverError::reported(diagnostics)
     }
 }
 
@@ -163,6 +166,22 @@ mod tests {
             panic!("{error:?}");
         };
         assert!(diagnostics.message.contains("account"), "{}", diagnostics.message);
+    }
+
+    #[test]
+    fn a_refused_token_is_not_blamed_on_the_account() {
+        let error = api_error(
+            StatusCode::FORBIDDEN,
+            body(r#"{"success":false,"errors":[{"message":"No access to /client/v4/accounts/abc/d1/database"}]}"#),
+        );
+
+        let DriverError::Auth {
+            diagnostics: Some(diagnostics),
+        } = &error
+        else {
+            panic!("{error:?}");
+        };
+        assert_eq!(diagnostics.message, "Cloudflare refused the API token.");
     }
 
     #[test]
