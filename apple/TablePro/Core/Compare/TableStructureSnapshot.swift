@@ -90,6 +90,16 @@ internal struct TableStructureSnapshot: Hashable {
         return copy
     }
 
+    internal var hasHiddenIndexes: Bool { indexes.contains(where: \.isHidden) }
+
+    internal func droppingIndexVisibility() -> TableStructureSnapshot {
+        var copy = self
+        for index in copy.indexes.indices {
+            copy.indexes[index].dropHiddenWord()
+        }
+        return copy
+    }
+
     internal func droppingUnreadableColumns() -> TableStructureSnapshot {
         var copy = self
         copy.columns = columns.filter(\.isReadable)

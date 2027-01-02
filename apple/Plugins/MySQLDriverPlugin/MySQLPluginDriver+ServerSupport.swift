@@ -29,6 +29,14 @@ internal extension MySQLPluginDriver {
         holdsForServer(MySQLServerVersion.appendsInnoDBStatusToComment(banner:flavor:))
     }
 
+    var serverIndexOptions: MySQLIndexOptions {
+        let identity = bannerAndFlavor
+        return MySQLIndexOptions(
+            takesComment: !MySQLServerVersion.isKnownBelow((5, 5, 3), banner: identity.banner),
+            hiddenWord: MySQLServerVersion.hiddenIndex(banner: identity.banner, flavor: identity.flavor)?.word
+        )
+    }
+
     func schemaNamesAreCaseSensitive() async -> Bool {
         let run: MySQLExportCatalog.Run = { [self] in try await self.execute(ownStatement: $0) }
         return await schemaNamesAreCaseSensitive {

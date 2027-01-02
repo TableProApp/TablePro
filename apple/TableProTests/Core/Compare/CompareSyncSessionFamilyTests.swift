@@ -47,6 +47,17 @@ struct CompareSyncSessionFamilyTests {
         #expect(CompareSyncEngineFamily.keyOrderStorage(.tidb, serverVersion: version) == .unknown)
     }
 
+    @Test("A server that hides an index from its optimizer is known by its version", arguments: [
+        ("5.7.44-log", false), ("8.0.36", true), ("9.1.0", true), ("10.5.28-MariaDB", false),
+        ("5.5.5-10.6.28-MariaDB", true), ("11.4.14-MariaDB-ubu2404", true), ("8.0.11-TiDB-v8.5.0", false), (nil, false)
+    ] as [(String?, Bool)])
+    func olderServersHideNoIndex(version: String?, hides: Bool) {
+        #expect(CompareSyncEngineFamily.hidesIndexes(.mysql, serverVersion: version) == hides)
+        #expect(CompareSyncEngineFamily.hidesIndexes(.mariadb, serverVersion: version) == hides)
+        #expect(!CompareSyncEngineFamily.hidesIndexes(.tidb, serverVersion: version))
+        #expect(CompareSyncEngineFamily.hidesIndexes(.postgresql, serverVersion: version))
+    }
+
     @Test("The order is compared only where both servers are known to store it")
     func bothSidesMustStoreTheOrder() {
         #expect(CompareSyncEngineFamily.comparesKeyOrder(.stored, .stored))

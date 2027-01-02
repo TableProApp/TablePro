@@ -64,6 +64,9 @@ internal enum TableDefinitionRenderer {
         if let whereClause = index.whereClause, !whereClause.isEmpty {
             line += " WHERE \(whereClause)"
         }
+        if let comment = index.catalogComment { line += " COMMENT '\(comment)'" }
+        // One word for both, so MariaDB's IGNORED beside MySQL's INVISIBLE reads as the same.
+        if index.isHidden { line += " INVISIBLE" }
         return line
     }
 

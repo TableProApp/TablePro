@@ -14,6 +14,7 @@ public final class LargeAnswerServer: @unchecked Sendable {
     private let lock = NSLock()
     private var written = 0
     private var dropped = 0
+    private var hasGivenUp = false
     private var requests = 0
     private var unfinished: Set<ObjectIdentifier> = []
 
@@ -21,6 +22,7 @@ public final class LargeAnswerServer: @unchecked Sendable {
     // What the system took from the server so far, and the connections that ended before their answer did.
     public var writtenByteCount: Int { lock.withLock { written } }
     public var droppedConnectionCount: Int { lock.withLock { dropped } }
+    public var gaveUp: Bool { lock.withLock { hasGivenUp } }
 
     // `givesUpAfter` is how long one write may wait before the server drops the connection, as ClickHouse's
     // http_send_timeout does. After `stallsAfterChunks` the server says nothing more and keeps the connection open.
@@ -119,10 +121,11 @@ public final class LargeAnswerServer: @unchecked Sendable {
     }
 
     private func write(_ data: Data, then index: Int, to connection: NWConnection) {
-        let timer = Task { [givesUpAfter] in
+        let timer = Task { [self] in
             guard let givesUpAfter else { return }
             try await Task.sleep(for: givesUpAfter)
             connection.forceCancel()
+            lock.withLock { hasGivenUp = true }
         }
         connection.send(content: data, completion: .contentProcessed { [self] error in
             timer.cancel()

@@ -349,22 +349,15 @@ internal struct CompareRunner {
         var targetSnapshots = targetTables.compactMap {
             $0.snapshot?.droppingCatalogSpellings(ownSchema: context.target.schema)
         }
-        var notice: CompareNotice?
-        if (sourceSnapshots + targetSnapshots).contains(where: \.hasDescendingKeys) {
-            async let sourceOrder = metadataService.keyOrderStorage(context.source, connection: context.sourceConnection)
-            async let targetOrder = metadataService.keyOrderStorage(context.target, connection: context.targetConnection)
-            if try await !CompareSyncEngineFamily.comparesKeyOrder(sourceOrder, targetOrder) {
-                sourceSnapshots = sourceSnapshots.map { $0.droppingKeyOrder() }
-                targetSnapshots = targetSnapshots.map { $0.droppingKeyOrder() }
-                notice = CompareNotice(
-                    title: String(localized: "Index Order Not Compared"),
-                    detail: String(localized: """
-                        One of the two servers doesn't store DESC in an index, or isn't known to. Indexes that differ only \
-                        in that count as equal, and the script writes them ascending.
-                        """)
-                )
-            }
+        var indexRules = CompareIndexRules.everything
+        if (sourceSnapshots + targetSnapshots).contains(where: { $0.hasDescendingKeys || $0.hasHiddenIndexes }) {
+            async let source = metadataService.indexStorage(context.source, connection: context.sourceConnection)
+            async let target = metadataService.indexStorage(context.target, connection: context.targetConnection)
+            indexRules = try await CompareIndexRules(source: source, target: target)
         }
+        let notice = indexRules.notice(for: sourceSnapshots + targetSnapshots)
+        sourceSnapshots = sourceSnapshots.map(indexRules.written)
+        targetSnapshots = targetSnapshots.map(indexRules.written)
 
         let options = session.structureOptions
         let sourceSchema = StructureCompareOptions.listedSchema(
@@ -374,8 +367,8 @@ internal struct CompareRunner {
             endpoint: context.target.schema, tableSchemas: targetTables.map(\.table.schema)
         )
         let tableReport = StructureDiffEngine(options: options).compare(
-            source: sourceSnapshots,
-            target: targetSnapshots,
+            source: sourceSnapshots.map(indexRules.compared),
+            target: targetSnapshots.map(indexRules.compared),
             sourceSchema: sourceSchema,
             targetSchema: targetSchema,
             unreadableSource: sourceTables.filter { $0.failure != nil }.map { (name: $0.table.name, schema: $0.table.schema) },
@@ -395,13 +388,14 @@ internal struct CompareRunner {
         )
 
         var results = tableReport.results.map { result -> CompareObjectResult in
+            let source = sourceByName[result.id]
             let target = result.status == .onlyInTarget
                 ? targetByName[result.id]
                 : targetByKey[options.matchKey(name: result.tableName, schema: result.schema, listedIn: sourceSchema)]
             return CompareObjectResult.from(
-                result,
-                sourceDefinition: sourceByName[result.id].map(TableDefinitionRenderer.lines) ?? [],
-                targetDefinition: target.map(TableDefinitionRenderer.lines) ?? []
+                indexRules.restoringIndexes(in: result, from: [source, target]),
+                sourceDefinition: source.map(indexRules.compared).map(TableDefinitionRenderer.lines) ?? [],
+                targetDefinition: target.map(indexRules.compared).map(TableDefinitionRenderer.lines) ?? []
             )
         }
         results += unreadableResults(sourceTables, targetTables)

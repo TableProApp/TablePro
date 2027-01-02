@@ -234323,46 +234323,6 @@
         }
       }
     },
-    "Index %@ is created again without its comment, and visible if it was hidden." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’index %@ est recréé sans son commentaire, et visible s’il était masqué."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "인덱스 %@이(가) 주석 없이 다시 생성되며, 숨겨져 있었다면 표시 상태가 됩니다."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ indeksi yorumu olmadan yeniden oluşturulur ve gizliyse görünür olur."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chỉ mục %@ được tạo lại mà không có chú thích, và sẽ hiển thị nếu trước đó bị ẩn."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "索引 %@ 重新创建后没有注释，如果原先是隐藏的，则会变为可见。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "索引 %@ 重新建立後沒有註解，如果原先是隱藏的，則會變為可見。"
-          }
-        }
-      }
-    },
     "Index %@ is created again without options such as IGNORE_DUP_KEY, a fill factor or compression." : {
       "localizations" : {
         "fr" : {
@@ -234399,6 +234359,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "索引 %@ 重新建立後沒有 IGNORE_DUP_KEY、填滿因數或壓縮等選項。"
+          }
+        }
+      }
+    },
+    "Index %@ is hidden on the target, and the optimizer uses it again afterwards." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ est masqué sur la cible, et l’optimiseur l’utilise à nouveau ensuite."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@은(는) 대상에서 숨겨져 있으며, 이후 옵티마이저가 다시 사용합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi hedefte gizli ve sonrasında optimizer onu yeniden kullanır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ đang bị ẩn ở đích, và sau đó bộ tối ưu sẽ dùng lại nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 在目标上是隐藏的，之后优化器会重新使用它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 在目標上是隱藏的，之後最佳化工具會重新使用它。"
           }
         }
       }
@@ -234479,6 +234479,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不會建立索引 %@，因為目標保留了另一個同名索引。"
+          }
+        }
+      }
+    },
+    "Index %@ loses its comment. It takes the source's, if that has one." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ perd son commentaire. Il prend celui de la source, si elle en a un."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@의 주석이 사라집니다. 원본에 주석이 있으면 그 주석을 사용합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi yorumunu kaybeder. Kaynakta bir yorum varsa onu alır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ mất chú thích của nó. Nó nhận chú thích của nguồn, nếu nguồn có."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 会丢失其注释。如果源有注释，则使用源的注释。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 會遺失其註解。如果來源有註解，則使用來源的註解。"
           }
         }
       }
@@ -234605,6 +234645,126 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不會刪除目標上的索引 %@，因為無法建立取代它的索引。"
+          }
+        }
+      }
+    },
+    "Index %1$@ is also the replica identity of partition %2$@. Changing it here would lose that, so set another one in SQL first, such as %3$@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %1$@ est aussi l’identité de réplica de la partition %2$@. Le modifier ici la ferait perdre : définissez-en d’abord une autre en SQL, par exemple %3$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %1$@은(는) 파티션 %2$@의 복제 식별자(replica identity)이기도 합니다. 여기에서 변경하면 사라지므로, 먼저 SQL에서 다른 것을 설정하십시오. 예: %3$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ indeksi aynı zamanda %2$@ bölümünün replica identity’si. Onu burada değiştirmek bunu kaybettirir; bu yüzden önce SQL ile başka bir tane ayarlayın, örneğin %3$@."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %1$@ cũng là replica identity của phân vùng %2$@. Thay đổi tại đây sẽ làm mất nó, nên trước tiên hãy đặt replica identity khác bằng SQL, ví dụ %3$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 也是分区 %2$@ 的副本标识 (replica identity)。在此处更改会丢失该标识，因此请先用 SQL 设置其他标识，例如 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 也是分割區 %2$@ 的複本識別 (replica identity)。在這裡變更會遺失該識別，因此請先用 SQL 設定其他識別，例如 %3$@。"
+          }
+        }
+      }
+    },
+    "Index %1$@ is the replica identity of %2$@. Without one, UPDATE and DELETE fail on a published table until you set one again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %1$@ est l’identité de réplica de %2$@. Sans elle, UPDATE et DELETE échouent sur une table publiée jusqu’à ce que vous en définissiez une."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %1$@은(는) %2$@의 복제 식별자(replica identity)입니다. 식별자가 없으면 다시 설정할 때까지 게시된 테이블에서 UPDATE와 DELETE가 실패합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ indeksi %2$@ tablosunun replica identity’si. O olmadan, yeniden ayarlayana kadar yayımlanan bir tabloda UPDATE ve DELETE başarısız olur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %1$@ là replica identity của %2$@. Nếu không có, UPDATE và DELETE sẽ lỗi trên bảng đã publish cho đến khi bạn đặt lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 是 %2$@ 的副本标识 (replica identity)。没有副本标识时，在您重新设置之前，已发布的表上的 UPDATE 和 DELETE 会失败。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 是 %2$@ 的複本識別 (replica identity)。沒有複本識別時，在您重新設定之前，已發布的資料表上的 UPDATE 和 DELETE 會失敗。"
+          }
+        }
+      }
+    },
+    "Index %1$@ is the table's replica identity, and the changed index can't be: it has to be unique, without a condition or an expression, on columns that are NOT NULL. Set another replica identity in SQL first, such as %2$@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %1$@ est l’identité de réplica de la table, et l’index modifié ne peut pas l’être : il doit être unique, sans condition ni expression, sur des colonnes NOT NULL. Définissez d’abord une autre identité de réplica en SQL, par exemple %2$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %1$@은(는) 테이블의 복제 식별자(replica identity)이지만 변경된 인덱스는 그럴 수 없습니다. 고유해야 하고, 조건이나 표현식이 없어야 하며, NOT NULL 열로만 구성되어야 합니다. 먼저 SQL에서 다른 복제 식별자를 설정하십시오. 예: %2$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ indeksi tablonun replica identity’si, ancak değiştirilen indeks bu olamaz: benzersiz olmalı, koşul veya ifade içermemeli ve NOT NULL sütunlarda olmalıdır. Önce SQL ile başka bir replica identity ayarlayın, örneğin %2$@."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %1$@ là replica identity của bảng, nhưng chỉ mục sau khi thay đổi không thể là replica identity: nó phải là duy nhất, không có điều kiện hay biểu thức, và nằm trên các cột NOT NULL. Trước tiên hãy đặt replica identity khác bằng SQL, ví dụ %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 是表的副本标识 (replica identity)，但更改后的索引不能作为副本标识：它必须是唯一索引，不含条件或表达式，并且位于 NOT NULL 列上。请先用 SQL 设置其他副本标识，例如 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 是資料表的複本識別 (replica identity)，但變更後的索引不能作為複本識別：它必須是唯一索引，不含條件或運算式，並且位於 NOT NULL 欄位上。請先用 SQL 設定其他複本識別，例如 %2$@。"
           }
         }
       }
@@ -235253,6 +235413,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "索引使用次數從統計資訊上次於 %@ 重設時開始計算。"
+          }
+        }
+      }
+    },
+    "Index Visibility Not Compared" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visibilité des index non comparée"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 표시 여부는 비교하지 않음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndeks Görünürlüğü Karşılaştırılmadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không so sánh trạng thái ẩn của chỉ mục"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未比较索引可见性"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未比較索引可見性"
           }
         }
       }
@@ -244028,42 +244228,42 @@
         }
       }
     },
-    "Its comment isn't kept either. If the index was the table's replica identity, the table has none afterwards, and UPDATE and DELETE fail on a published table until you set one again." : {
+    "Its comment isn't kept either." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son commentaire n’est pas conservé non plus. Si l’index était l’identité de réplica de la table, celle-ci n’en a plus ensuite, et UPDATE et DELETE échouent sur une table publiée jusqu’à ce que vous en définissiez une."
+            "value" : "Son commentaire n’est pas conservé non plus."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "주석도 유지되지 않습니다. 인덱스가 테이블의 복제 식별자(replica identity)였다면 이후 테이블에 식별자가 없으며, 다시 설정할 때까지 게시된 테이블에서 UPDATE와 DELETE가 실패합니다."
+            "value" : "주석도 유지되지 않습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yorumu da korunmaz. İndeks tablonun replica identity’siyse tabloda artık bir kimlik kalmaz ve yeniden ayarlayana kadar yayımlanan bir tabloda UPDATE ve DELETE başarısız olur."
+            "value" : "Yorumu da korunmaz."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chú thích của chỉ mục cũng không được giữ lại. Nếu chỉ mục là replica identity của bảng, bảng sẽ không còn replica identity, và UPDATE, DELETE sẽ lỗi trên bảng đã publish cho đến khi bạn đặt lại."
+            "value" : "Chú thích của chỉ mục cũng không được giữ lại."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "其注释也不会保留。如果该索引是表的副本标识 (replica identity)，之后表将没有副本标识，在您重新设置之前，已发布的表上的 UPDATE 和 DELETE 会失败。"
+            "value" : "其注释也不会保留。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "其註解也不會保留。如果該索引是資料表的複本識別 (replica identity)，之後資料表將沒有複本識別，在您重新設定之前，已發布的資料表上的 UPDATE 和 DELETE 會失敗。"
+            "value" : "其註解也不會保留。"
           }
         }
       }
@@ -309186,42 +309386,122 @@
         }
       }
     },
-    "One of the two servers doesn't store DESC in an index, or isn't known to. Indexes that differ only in that count as equal, and the script writes them ascending." : {
+    "One of the two servers can't hide an index from its optimizer, or isn't known to. Indexes that differ only in that count as equal." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’un des deux serveurs n’enregistre pas DESC dans un index, ou l’on ignore s’il le fait. Les index qui ne diffèrent que par cela sont considérés comme identiques, et le script les écrit en ordre croissant."
+            "value" : "L’un des deux serveurs ne peut pas masquer un index à son optimiseur, ou l’on ignore s’il le peut. Les index qui ne diffèrent que par cela sont considérés comme identiques."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "두 서버 중 하나는 인덱스에 DESC를 저장하지 않거나 저장하는지 알 수 없습니다. 그 점만 다른 인덱스는 같은 것으로 보며, 스크립트는 오름차순으로 작성합니다."
+            "value" : "두 서버 중 하나는 옵티마이저에서 인덱스를 숨길 수 없거나 숨길 수 있는지 알 수 없습니다. 그 점만 다른 인덱스는 같은 것으로 봅니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İki sunucudan biri bir indekste DESC saklamıyor ya da sakladığı bilinmiyor. Yalnızca bu yönden farklı olan indeksler aynı sayılır ve betik onları artan sırada yazar."
+            "value" : "İki sunucudan biri bir indeksi optimizer’ından gizleyemiyor ya da gizleyebildiği bilinmiyor. Yalnızca bu yönden farklı olan indeksler aynı sayılır."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Một trong hai máy chủ không lưu DESC trong chỉ mục, hoặc không rõ có lưu hay không. Các chỉ mục chỉ khác ở điểm này được coi là giống nhau, và script ghi chúng theo thứ tự tăng dần."
+            "value" : "Một trong hai máy chủ không thể ẩn chỉ mục khỏi bộ tối ưu, hoặc không rõ có thể hay không. Các chỉ mục chỉ khác ở điểm này được coi là giống nhau."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "两个服务器中有一个不会在索引中存储 DESC，或者无法确定是否会存储。仅在这一点上不同的索引视为相同，脚本会以升序写入。"
+            "value" : "两个服务器中有一个无法对优化器隐藏索引，或者无法确定是否可以。仅在这一点上不同的索引视为相同。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "兩個伺服器中有一個不會在索引中儲存 DESC，或者無法確定是否會儲存。僅在這一點上不同的索引視為相同，腳本會以升序寫入。"
+            "value" : "兩個伺服器中有一個無法對最佳化工具隱藏索引，或者無法確定是否可以。僅在這一點上不同的索引視為相同。"
+          }
+        }
+      }
+    },
+    "One of the two servers doesn't store DESC in an index. Indexes that differ only in that count as equal, and the script writes them ascending." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’un des deux serveurs n’enregistre pas DESC dans un index. Les index qui ne diffèrent que par cela sont considérés comme identiques, et le script les écrit en ordre croissant."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 서버 중 하나는 인덱스에 DESC를 저장하지 않습니다. 그 점만 다른 인덱스는 같은 것으로 보며, 스크립트는 오름차순으로 작성합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İki sunucudan biri bir indekste DESC saklamıyor. Yalnızca bu yönden farklı olan indeksler aynı sayılır ve betik onları artan sırada yazar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một trong hai máy chủ không lưu DESC trong chỉ mục. Các chỉ mục chỉ khác ở điểm này được coi là giống nhau, và script ghi chúng theo thứ tự tăng dần."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "两个服务器中有一个不会在索引中存储 DESC。仅在这一点上不同的索引视为相同，脚本会以升序写入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兩個伺服器中有一個不會在索引中儲存 DESC。僅在這一點上不同的索引視為相同，腳本會以升序寫入。"
+          }
+        }
+      }
+    },
+    "One of the two servers isn't known to store DESC in an index. Indexes that differ only in that count as equal, and the script writes DESC where the source has it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On ignore si l’un des deux serveurs enregistre DESC dans un index. Les index qui ne diffèrent que par cela sont considérés comme identiques, et le script écrit DESC là où la source l’utilise."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 서버 중 하나는 인덱스에 DESC를 저장하는지 알 수 없습니다. 그 점만 다른 인덱스는 같은 것으로 보며, 스크립트는 원본에 DESC가 있는 곳에 DESC를 작성합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İki sunucudan birinin bir indekste DESC sakladığı bilinmiyor. Yalnızca bu yönden farklı olan indeksler aynı sayılır ve betik, kaynakta DESC olan yere DESC yazar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không rõ một trong hai máy chủ có lưu DESC trong chỉ mục hay không. Các chỉ mục chỉ khác ở điểm này được coi là giống nhau, và script vẫn ghi DESC ở chỗ nguồn có DESC."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确定两个服务器中的一个是否会在索引中存储 DESC。仅在这一点上不同的索引视为相同，脚本会在源有 DESC 的地方写入 DESC。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法確定兩個伺服器中的一個是否會在索引中儲存 DESC。僅在這一點上不同的索引視為相同，腳本會在來源有 DESC 的地方寫入 DESC。"
           }
         }
       }
@@ -471352,6 +471632,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "外鍵 %1$@ 的參照動作不是 SQL Server 具有的動作：%2$@"
+          }
+        }
+      }
+    },
+    "The replica identity of %@ changed on the server after these statements were written. Save again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’identité de réplica de %@ a changé sur le serveur après l’écriture de ces instructions. Enregistrez à nouveau."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 구문이 작성된 후 서버에서 %@의 복제 식별자(replica identity)가 변경되었습니다. 다시 저장하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu deyimler yazıldıktan sonra %@ tablosunun replica identity’si sunucuda değişti. Yeniden kaydedin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replica identity của %@ đã thay đổi trên máy chủ sau khi các câu lệnh này được tạo. Hãy lưu lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生成这些语句后，%@ 的副本标识 (replica identity) 在服务器上发生了更改。请重新保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "產生這些陳述式後，%@ 的複本識別 (replica identity) 在伺服器上已變更。請重新儲存。"
           }
         }
       }

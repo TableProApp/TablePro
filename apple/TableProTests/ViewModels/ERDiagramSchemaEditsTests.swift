@@ -408,7 +408,7 @@ struct ERDiagramSchemaEditsTests {
 
         let review = await fixture.edits.reviewStatements()
         #expect(review.statements.count == 1)
-        #expect(review.warning?.contains("replica identity") == true)
+        #expect(review.warning?.contains("creates it again") == true)
     }
 
     @Test("Renaming and dropping a column stage on the working copy the Structure tab edits")

@@ -231,6 +231,13 @@ extension DatabaseManager {
         if let refusal {
             throw SchemaOperationRefusedError(reason: refusal)
         }
+        guard let replicaIdentity = script.replicaIdentity else { return }
+        let current = try await ReplicaIdentity.read(
+            table: script.tableName, schema: scope.schema, changes: script.operations, driver: driver
+        )
+        guard current == replicaIdentity else {
+            throw SchemaOperationRefusedError(reason: ReplicaIdentity.changedRefusal(table: script.tableName))
+        }
     }
 
     nonisolated private static func confirmFinished(

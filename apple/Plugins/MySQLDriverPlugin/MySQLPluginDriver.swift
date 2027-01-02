@@ -1510,7 +1510,10 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func generateCreateTableSQL(definition: PluginCreateTableDefinition) -> String? {
         guard !flavor.isDatabend else { return DatabendCatalog.createTableSQL(definition: definition) }
         return mysqlCreateTableSQL(
-            definition: definition, isMariaDB: flavor.isMariaDB, takesInvisible: serverHasInvisibleColumns
+            definition: definition,
+            isMariaDB: flavor.isMariaDB,
+            takesInvisible: serverHasInvisibleColumns,
+            indexOptions: serverIndexOptions
         ).map(literalSpelling.respelled)
     }
 
@@ -1525,7 +1528,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func generateIndexDefinitionSQL(index: PluginIndexDefinition, tableName: String?) -> String? {
         guard !flavor.isDatabend else { return nil }
-        return mysqlIndexDefinitionSQL(index)
+        return mysqlIndexDefinitionSQL(index, options: serverIndexOptions)
     }
 
     func generateForeignKeyDefinitionSQL(fk: PluginForeignKeyDefinition) -> String? {
@@ -1586,7 +1589,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func generateAddIndexSQL(table: String, index: PluginIndexDefinition) -> String? {
         guard !flavor.isDatabend else { return nil }
-        return mysqlAddIndexSQL(table: table, index: index, spelling: literalSpelling)
+        return mysqlAddIndexSQL(table: table, index: index, spelling: literalSpelling, options: serverIndexOptions)
     }
 
     func generateDropIndexSQL(table: String, indexName: String) -> String? {
@@ -1596,7 +1599,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func generateModifyIndexSQL(table: String, oldIndexName: String, newIndex: PluginIndexDefinition) -> String? {
         mysqlModifyIndexSQL(
-            table: table, oldIndexName: oldIndexName, newIndex: newIndex, flavor: flavor, spelling: literalSpelling
+            table: table,
+            oldIndexName: oldIndexName,
+            newIndex: newIndex,
+            flavor: flavor,
+            spelling: literalSpelling,
+            options: serverIndexOptions
         )
     }
 
@@ -1604,7 +1612,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let identity = bannerAndFlavor
         switch operation {
         case .modifyIndex(let old, let new):
-            return mysqlHiddenIndexRefusal(from: old, to: new)
+            return mysqlHiddenIndexRefusal(from: old, to: new, options: serverIndexOptions)
         case .addIndex(let index):
             return mysqlReservedIndexNameRefusal(for: index)
                 ?? MySQLFunctionalKeyParts.refusal(for: index, banner: identity.banner, flavor: identity.flavor)

@@ -297,20 +297,30 @@ final class SchemaSyncScriptBuilderTests: XCTestCase {
     }
 
     func testAReplacedIndexSaysWhatTheNewOneLacks() {
-        func index(_ name: String) -> EditableIndexDefinition {
+        func index(_ name: String, _ spelling: String? = nil) -> EditableIndexDefinition {
             EditableIndexDefinition(
-                id: UUID(), name: name, columns: ["a"], type: .btree, isUnique: false, isPrimary: false, comment: nil
+                id: UUID(), name: name, columns: ["a"], type: .btree, isUnique: false, isPrimary: false, comment: nil,
+                ddlMethodAndKeys: spelling
             )
         }
         func said(
             _ change: SchemaChange, _ family: SQLTypeFamily, _ options: StructureCompareOptions = .default
         ) -> String? {
             SyncSafetyClassifier()
-                .replacedIndexHazards(for: change, addedIndexes: ["ix"], typeFamily: family, options: options).first?.explanation
+                .replacedIndexHazards(for: change, addedIndexes: ["ix": index("ix")], typeFamily: family, options: options)
+                .first?.explanation
         }
         XCTAssertEqual(said(.deleteIndex(index("ix")), .mssql)?.contains("IGNORE_DUP_KEY"), true)
         XCTAssertEqual(said(.deleteIndex(index("ix")), .postgres)?.contains("replica identity"), true)
-        XCTAssertEqual(said(.modifyIndex(old: index("ix"), new: index("ix")), .mysql)?.contains("comment"), true)
+        XCTAssertNil(said(.modifyIndex(old: index("ix"), new: index("ix")), .mysql))
+        let commented = index("ix", "(`a`) USING BTREE COMMENT 'kept'")
+        XCTAssertEqual(said(.modifyIndex(old: commented, new: index("ix")), .mysql)?.contains("comment"), true)
+        XCTAssertEqual(said(.deleteIndex(commented), .mysql)?.contains("comment"), true)
+        XCTAssertNil(said(.modifyIndex(old: commented, new: commented), .mysql))
+        let hidden = index("ix", "(`a`) USING BTREE INVISIBLE")
+        XCTAssertEqual(said(.modifyIndex(old: hidden, new: index("ix")), .mysql)?.contains("hidden"), true)
+        XCTAssertNil(said(.modifyIndex(old: index("ix"), new: hidden), .mysql))
+        XCTAssertNil(said(.modifyIndex(old: hidden, new: index("ix", "(`a` DESC) USING BTREE IGNORED")), .mysql))
         XCTAssertNotNil(said(.deleteIndex(index("IX")), .mssql))
         var exact = StructureCompareOptions.default
         exact.ignoreIdentifierCase = false

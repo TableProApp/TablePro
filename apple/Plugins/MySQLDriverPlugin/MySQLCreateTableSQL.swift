@@ -15,7 +15,8 @@ import TableProPluginKit
 nonisolated internal func mysqlCreateTableSQL(
     definition: PluginCreateTableDefinition,
     isMariaDB: Bool,
-    takesInvisible: Bool = true
+    takesInvisible: Bool = true,
+    indexOptions: MySQLIndexOptions = .commentOnly
 ) -> String? {
     guard !definition.columns.isEmpty else { return nil }
 
@@ -36,7 +37,7 @@ nonisolated internal func mysqlCreateTableSQL(
         parts.append("PRIMARY KEY (\(keyColumns.map(mysqlQuoteIdentifier).joined(separator: ", ")))")
     }
 
-    parts.append(contentsOf: definition.indexes.map(mysqlIndexDefinitionSQL))
+    parts.append(contentsOf: definition.indexes.map { mysqlIndexDefinitionSQL($0, options: indexOptions) })
     parts.append(contentsOf: definition.foreignKeys.map(mysqlForeignKeyDefinitionSQL))
 
     let ifNotExists = definition.ifNotExists ? " IF NOT EXISTS" : ""
@@ -112,7 +113,18 @@ nonisolated internal func mysqlIndexKeys(of index: PluginIndexDefinition) -> [My
     }
 }
 
-nonisolated internal func mysqlIndexDefinitionSQL(_ index: PluginIndexDefinition) -> String {
+// What the server takes after an index's keys. `hiddenWord` is how it says the optimizer leaves the index out.
+nonisolated internal struct MySQLIndexOptions: Equatable {
+    static let commentOnly = MySQLIndexOptions(takesComment: true, hiddenWord: nil)
+
+    let takesComment: Bool
+    let hiddenWord: String?
+}
+
+nonisolated internal func mysqlIndexDefinitionSQL(
+    _ index: PluginIndexDefinition,
+    options: MySQLIndexOptions = .commentOnly
+) -> String {
     let upperType = index.indexType?.uppercased() ?? ""
     let kind: String
     switch upperType {
@@ -120,21 +132,30 @@ nonisolated internal func mysqlIndexDefinitionSQL(_ index: PluginIndexDefinition
     case "SPATIAL": kind = "SPATIAL INDEX"
     default: kind = index.isUnique ? "UNIQUE INDEX" : "INDEX"
     }
-    let read = index.ddlMethodAndKeys?.nilIfEmpty
-    // Each server refuses the other's word, and a copy may go from one to the other.
-    let keys = read.map { spelling in mysqlHiddenWord(in: spelling).map { String(spelling.dropLast($0.count + 1)) } ?? spelling }
-        ?? mysqlIndexKeyClause(mysqlIndexKeys(of: index), type: upperType)
+    let keys = mysqlReadIndexKeys(index, options: options) ?? mysqlIndexKeyClause(mysqlIndexKeys(of: index), type: upperType)
     return "\(kind) \(mysqlQuoteIdentifier(index.name)) \(keys)"
+}
+
+// Each server refuses the other's word, and a script or a copy may go from one to the other.
+nonisolated private func mysqlReadIndexKeys(_ index: PluginIndexDefinition, options: MySQLIndexOptions) -> String? {
+    guard options.takesComment, let spelling = index.ddlMethodAndKeys?.nilIfEmpty else { return nil }
+    guard let word = mysqlHiddenWord(in: spelling) else { return spelling }
+    return ([String(spelling.dropLast(word.count + 1))] + [options.hiddenWord].compactMap { $0 }).joined(separator: " ")
 }
 
 nonisolated private func mysqlHiddenWord(in spelling: String) -> String? {
     ["INVISIBLE", "IGNORED"].first { spelling.hasSuffix(" \($0)") }
 }
 
-// The index added in its place would be one the optimizer uses. An edit that leaves the spelling behind is refused by
-// the structure editor, which names everything in it.
-nonisolated internal func mysqlHiddenIndexRefusal(from old: PluginIndexDefinition, to new: PluginIndexDefinition) -> String? {
-    guard new.ddlMethodAndKeys != nil, let word = old.ddlMethodAndKeys.flatMap(mysqlHiddenWord) else { return nil }
+// A server that hides an index and isn't known to take a word for it: the index added in its place would be in use. An
+// edit that leaves the spelling behind is refused by the structure editor, which names everything in it.
+nonisolated internal func mysqlHiddenIndexRefusal(
+    from old: PluginIndexDefinition,
+    to new: PluginIndexDefinition,
+    options: MySQLIndexOptions
+) -> String? {
+    guard options.hiddenWord == nil, let word = old.ddlMethodAndKeys.flatMap(mysqlHiddenWord),
+          new.ddlMethodAndKeys.flatMap(mysqlHiddenWord) != nil else { return nil }
     return String(
         format: String(localized: "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead."),
         old.name, word
@@ -142,8 +163,13 @@ nonisolated internal func mysqlHiddenIndexRefusal(from old: PluginIndexDefinitio
 }
 
 // `spelling` is the session's: a key part is the catalog's backslash-escaped text.
-nonisolated internal func mysqlAddIndexSQL(table: String, index: PluginIndexDefinition, spelling: MySQLLiteralSpelling) -> String {
-    spelling.respelled("ALTER TABLE \(mysqlQuoteIdentifier(table)) ADD \(mysqlIndexDefinitionSQL(index))")
+nonisolated internal func mysqlAddIndexSQL(
+    table: String,
+    index: PluginIndexDefinition,
+    spelling: MySQLLiteralSpelling,
+    options: MySQLIndexOptions = .commentOnly
+) -> String {
+    spelling.respelled("ALTER TABLE \(mysqlQuoteIdentifier(table)) ADD \(mysqlIndexDefinitionSQL(index, options: options))")
 }
 
 nonisolated internal func mysqlModifyIndexSQL(
@@ -151,12 +177,13 @@ nonisolated internal func mysqlModifyIndexSQL(
     oldIndexName: String,
     newIndex: PluginIndexDefinition,
     flavor: MySQLServerFlavor,
-    spelling: MySQLLiteralSpelling
+    spelling: MySQLLiteralSpelling,
+    options: MySQLIndexOptions = .commentOnly
 ) -> String? {
     guard flavor == .mysql || flavor == .mariadb else { return nil }
     return spelling.respelled(
         "ALTER TABLE \(mysqlQuoteIdentifier(table)) DROP INDEX \(mysqlQuoteIdentifier(oldIndexName)), "
-            + "ADD \(mysqlIndexDefinitionSQL(newIndex))"
+            + "ADD \(mysqlIndexDefinitionSQL(newIndex, options: options))"
     )
 }
 

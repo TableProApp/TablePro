@@ -157,10 +157,13 @@ internal struct SchemaSyncScriptBuilder {
         additionalHazards: (SchemaChange) -> [SyncHazard] = { _ in [] }
     ) throws -> [SyncStatement] {
         let generator = SchemaStatementGenerator(tableName: relation, schema: targetSchema, pluginDriver: targetDriver)
-        let addedIndexes = Set(changes.compactMap { change -> String? in
-            guard case .addIndex(let index) = change else { return nil }
-            return options.matchKey(index.name)
-        })
+        let addedIndexes = Dictionary(
+            changes.compactMap { change -> (String, EditableIndexDefinition)? in
+                guard case .addIndex(let index) = change else { return nil }
+                return (options.matchKey(index.name), index)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
         let ordered = SchemaChangeOrdering.sorted(
             generator.replacingIndexesInOneStatement(changes, matchKey: { options.matchKey($0) })
         )

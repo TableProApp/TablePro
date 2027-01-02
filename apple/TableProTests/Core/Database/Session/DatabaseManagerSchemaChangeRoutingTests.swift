@@ -69,9 +69,14 @@ private final class SchemaRoutingDriver: SchemaRoutingBaseDriver, PluginDatabase
         if let failingStatement, query.contains(failingStatement) {
             throw DatabaseError.queryFailed("statement timed out")
         }
-        return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
+        let rows = answers.first { query.contains($0.key) }?.value ?? []
+        return PluginQueryResult(
+            columns: [], columnTypeNames: [], rows: rows.map { $0.map(PluginCellValue.text) }, rowsAffected: 0, executionTime: 0
+        )
     }
 
+    // Rows for a query that contains the key.
+    var answers: [String: [[String]]] = [:]
     var failingStatement: String?
     var shortfallAfterWriting: String?
     private(set) var statementsRunBeforeShortfallCheck: [Int] = []
@@ -587,6 +592,38 @@ extension GlobalStateSuites {
 
             #expect(pooled.reviewsCheckedBeforeWriting == [composed])
             #expect(pooled.reviewsCheckedAfterWriting == [composed])
+        }
+
+        @Test("A changed index stays the replica identity, unless the server's has changed since the statements were written")
+        func replicaIdentityIsKept() async throws {
+            let (connection, _) = Self.makeSession(type: .postgresql, savedDatabase: "orders", browseSchema: "sales")
+            defer { Self.tearDown(connection) }
+
+            let scope = try #require(Self.makeScope(connection, database: "orders", schema: "sales"))
+            let pooled = try await Self.seedPooledDriver(connection, scope: scope)
+            pooled.answers = [
+                "'indisreplident'": [["1"]],
+                "WITH RECURSIVE": [["ix_ref", "sales", "orders", "own"]],
+                "a.attnotnull": [["ref"]]
+            ]
+            let index = EditableIndexDefinition(
+                id: UUID(), name: "ix_ref", columns: ["ref"], type: .btree, isUnique: true, isPrimary: false, comment: nil
+            )
+            let script = try await DatabaseManager.shared.schemaChangeStatements(
+                tableName: "orders", objectKind: .table, changes: [.modifyIndex(old: index, new: index)], scope: scope
+            )
+            #expect(script.statements.count == 2)
+            #expect(script.statements.last?.sql.contains("REPLICA IDENTITY USING INDEX") == true)
+            try await DatabaseManager.shared.executeSchemaChanges(script, databaseType: .postgresql, scope: scope)
+            #expect(pooled.executedQueries.last { $0.contains("REPLICA IDENTITY") } == script.statements.last?.sql)
+
+            let before = pooled.executedQueries.filter { $0.contains("DROP INDEX") }.count
+            pooled.answers["WITH RECURSIVE"] = []
+            let error = await #expect(throws: SchemaOperationRefusedError.self) {
+                try await DatabaseManager.shared.executeSchemaChanges(script, databaseType: .postgresql, scope: scope)
+            }
+            #expect(error?.reason.contains("replica identity of orders") == true)
+            #expect(pooled.executedQueries.filter { $0.contains("DROP INDEX") }.count == before)
         }
 
         /// The save's questions went to the driver through a cast to the plugin adapter, so a

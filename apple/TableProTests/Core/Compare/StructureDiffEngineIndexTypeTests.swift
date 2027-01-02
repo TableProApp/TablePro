@@ -62,7 +62,7 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(source.hasDescendingKeys)
         #expect(!target.hasDescendingKeys)
         #expect(StructureDiffEngine().compareTable(source: source.droppingKeyOrder(), target: target).status == .identical)
-        #expect(source.droppingKeyOrder().indexes.first?.toPlugin().ddlMethodAndKeys == nil)
+        #expect(source.droppingKeyOrder().indexes.first?.toPlugin().ddlMethodAndKeys == "(`a`, `b`) USING BTREE")
         #expect(source.droppingKeyOrder().indexes.first?.toPlugin().descendingColumns == nil)
         #expect(target.droppingKeyOrder() == target)
         #expect(StructureDiffEngine().compareTable(source: target, target: source.droppingKeyOrder()).status == .identical)

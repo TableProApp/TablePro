@@ -26,6 +26,35 @@ extension EditableIndexDefinition {
         return spelling?.parts.map(Self.nullsOrder)
     }
 
+    // MySQL's INVISIBLE or MariaDB's IGNORED, either of which the optimizer leaves out.
+    var isHidden: Bool { hiddenWord != nil }
+
+    // The comment MySQL or MariaDB keeps on the index.
+    var catalogComment: String? {
+        guard !namesMethodFirst, var options = spelling?.rest else { return nil }
+        if let hiddenWord { options.removeLast(hiddenWord.count + 1) }
+        guard options.hasSuffix("'"), let start = options.range(of: " COMMENT '")?.upperBound else { return nil }
+        return options[start...].dropLast()
+            .replacingOccurrences(of: "''", with: "'", options: .literal)
+            .replacingOccurrences(of: "\\\\", with: "\\", options: .literal)
+    }
+
+    var spellingWithoutHiddenWord: String? {
+        guard let hiddenWord, let ddlMethodAndKeys else { return nil }
+        return String(ddlMethodAndKeys.dropLast(hiddenWord.count + 1))
+    }
+
+    var spellingWithoutKeyOrder: String? {
+        guard let spelling else { return nil }
+        let keys = spelling.parts.map { SQLIndexKeyList.withoutSortOrder($0, lexicalFeatures: spellingFeatures) }
+        return "(\(keys.joined(separator: ", ")))\(spelling.rest)"
+    }
+
+    private var hiddenWord: String? {
+        guard !namesMethodFirst, let options = spelling?.rest else { return nil }
+        return ["INVISIBLE", "IGNORED"].first { options.hasSuffix(" \($0)") }
+    }
+
     // What an index written from the fields of `edited` loses, such as `COLLATE "C"`, `NULLS LAST` or an operator
     // class. Nil where the spelling can't be cut, so nobody can tell.
     func clausesLost(by edited: EditableIndexDefinition) -> [String]? {

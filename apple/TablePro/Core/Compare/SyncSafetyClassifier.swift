@@ -85,31 +85,48 @@ internal struct SyncSafetyClassifier {
         }
     }
 
-    // What a compare doesn't read of an index, so the one it writes in its place doesn't have it.
+    // What the index written in its place doesn't have, either because a compare doesn't read it or because the source's
+    // differs in something the compare leaves out.
     internal func replacedIndexHazards(
         for change: SchemaChange,
-        addedIndexes: Set<String>,
+        addedIndexes: [String: EditableIndexDefinition],
         typeFamily: SQLTypeFamily,
         options: StructureCompareOptions
     ) -> [SyncHazard] {
-        let name: String
+        let old: EditableIndexDefinition
+        let new: EditableIndexDefinition
         switch change {
-        case .modifyIndex(let old, _): name = old.name
-        case .deleteIndex(let index) where addedIndexes.contains(options.matchKey(index.name)): name = index.name
-        default: return []
-        }
-        let format: String
-        switch typeFamily {
-        case .mysql:
-            format = String(localized: "Index %@ is created again without its comment, and visible if it was hidden.")
-        case .mssql:
-            format = String(localized: "Index %@ is created again without options such as IGNORE_DUP_KEY, a fill factor or compression.")
-        case .postgres:
-            format = String(localized: "Index %@ is created again without a comment or tablespace it had. If it was the table's replica identity, the table has none afterwards.")
+        case .modifyIndex(let replaced, let added):
+            (old, new) = (replaced, added)
+        case .deleteIndex(let index):
+            guard let added = addedIndexes[options.matchKey(index.name)] else { return [] }
+            (old, new) = (index, added)
         default:
             return []
         }
-        return [SyncHazard(kind: .tableRebuild, severity: .warning, explanation: String(format: format, name))]
+        var formats: [String] = []
+        switch typeFamily {
+        case .mysql:
+            if old.catalogComment != nil, old.catalogComment != new.catalogComment {
+                formats.append(String(localized: "Index %@ loses its comment. It takes the source's, if that has one."))
+            }
+            if old.isHidden, !new.isHidden {
+                formats.append(String(localized: "Index %@ is hidden on the target, and the optimizer uses it again afterwards."))
+            }
+        case .mssql:
+            formats.append(String(
+                localized: "Index %@ is created again without options such as IGNORE_DUP_KEY, a fill factor or compression."
+            ))
+        case .postgres:
+            formats.append(String(
+                localized: "Index %@ is created again without a comment or tablespace it had. If it was the table's replica identity, the table has none afterwards."
+            ))
+        default:
+            break
+        }
+        return formats.map {
+            SyncHazard(kind: .tableRebuild, severity: .warning, explanation: String(format: $0, old.name))
+        }
     }
 
     internal func hazards(forDropping tableName: String) -> [SyncHazard] {

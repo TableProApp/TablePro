@@ -16,6 +16,8 @@ struct SchemaChangeScript: Sendable {
     let review: PluginSchemaChangeReview
     // What the statements do that their text doesn't say. Review Changes and the gate's sheet both show it.
     var warning: String?
+    // As the server had it when the statements were written. Nil where they touch none.
+    var replicaIdentity: ReplicaIdentity?
 
     static func warning(for changes: [SchemaChange], databaseType: DatabaseType) -> String? {
         let changesIndex = changes.contains { if case .modifyIndex = $0 { true } else { false } }
@@ -24,10 +26,7 @@ struct SchemaChangeScript: Sendable {
             Changing an index creates it again. A setting this tab doesn't show, such as its tablespace, filegroup or \
             compression, isn't kept.
             """)
-        guard SQLTypeFamily.of(databaseType) == .postgres, ![.redshift, .cockroachdb].contains(databaseType) else { return lost }
-        return lost + " " + String(localized: """
-            Its comment isn't kept either. If the index was the table's replica identity, the table has none afterwards, \
-            and UPDATE and DELETE fail on a published table until you set one again.
-            """)
+        guard ReplicaIdentity.exists(on: databaseType) else { return lost }
+        return lost + " " + String(localized: "Its comment isn't kept either.")
     }
 }

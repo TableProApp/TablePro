@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProMySQLCore
 import TableProPluginKit
 import Testing
 
@@ -63,35 +64,94 @@ struct MySQLIndexGroupingTests {
         #expect(mysqlIndexKeys(of: edited(read, type: "FULLTEXT")).allSatisfy { !$0.isDescending })
     }
 
-    @Test("A comment and a hidden index are in the spelling, and a hidden one isn't replaced by one in use")
-    func commentAndVisibilityAreRead() throws {
-        func read(comment: String?, hidden: String?) throws -> PluginIndexDefinition {
-            var row = try #require(catalogRow("i_a", column: "a"))
-            row.options = MySQLIndexRow.options(comment: comment, hidden: hidden)
-            let info = try #require(grouped([row])["i_a"])
-            return PluginIndexDefinition(
-                name: info.name, columns: info.columns, isUnique: false, indexType: "BTREE", columnPrefixes: nil,
-                whereClause: nil, expressions: nil, includedColumns: nil, ddlMethodAndKeys: info.ddlMethodAndKeys,
-                ddlWhereClause: nil, descendingColumns: nil, isConstraint: false, schema: nil
-            )
-        }
-        let plain = try read(comment: "", hidden: nil)
-        #expect(plain.ddlMethodAndKeys == nil)
-        #expect(mysqlHiddenIndexRefusal(from: plain, to: plain) == nil)
+    private static let mysql = MySQLIndexOptions(takesComment: true, hiddenWord: "INVISIBLE")
+    private static let mariaDB = MySQLIndexOptions(takesComment: true, hiddenWord: "IGNORED")
 
+    private func read(comment: String?, hidden: String?) throws -> PluginIndexDefinition {
+        var row = try #require(catalogRow("i_a", column: "a"))
+        row.options = MySQLIndexRow.options(comment: comment, hidden: hidden)
+        let info = try #require(grouped([row])["i_a"])
+        return PluginIndexDefinition(
+            name: info.name, columns: info.columns, isUnique: false, indexType: "BTREE", columnPrefixes: nil,
+            whereClause: nil, expressions: nil, includedColumns: nil, ddlMethodAndKeys: info.ddlMethodAndKeys,
+            ddlWhereClause: nil, descendingColumns: nil, isConstraint: false, schema: nil
+        )
+    }
+
+    @Test("A comment is in the spelling, and only a server that takes one gets it")
+    func commentIsReadAndWritten() throws {
+        #expect(try read(comment: "", hidden: nil).ddlMethodAndKeys == nil)
         let commented = try read(comment: #"it's a \ INVISIBLE"#, hidden: nil)
-        #expect(mysqlIndexDefinitionSQL(commented) == #"INDEX `i_a` (`a`) USING BTREE COMMENT 'it''s a \\ INVISIBLE'"#)
-        #expect(mysqlHiddenIndexRefusal(from: commented, to: commented) == nil)
+        #expect(mysqlIndexDefinitionSQL(commented, options: Self.mysql)
+            == #"INDEX `i_a` (`a`) USING BTREE COMMENT 'it''s a \\ INVISIBLE'"#)
         #expect(mysqlIndexExpressionRefusal(for: commented, flavor: .mysql) == nil)
+        #expect(mysqlIndexDefinitionSQL(commented, options: MySQLIndexOptions(takesComment: false, hiddenWord: nil))
+            == "INDEX `i_a` (`a`) USING BTREE")
+    }
 
-        for word in ["INVISIBLE", "IGNORED"] {
-            let hidden = try read(comment: "x", hidden: word)
-            #expect(hidden.ddlMethodAndKeys == "(`a`) USING BTREE COMMENT 'x' \(word)")
-            #expect(mysqlHiddenIndexRefusal(from: hidden, to: hidden)?.contains(" \(word).") == true)
-            #expect(mysqlHiddenIndexRefusal(from: plain, to: hidden) == nil)
-            #expect(mysqlHiddenIndexRefusal(from: hidden, to: plain) == nil)
-            #expect(mysqlIndexDefinitionSQL(hidden) == "INDEX `i_a` (`a`) USING BTREE COMMENT 'x'")
+    @Test("A hidden index is written in the word its server takes", arguments: ["INVISIBLE", "IGNORED"])
+    func hiddenIndexIsReadAndWritten(word: String) throws {
+        let hidden = try read(comment: "x", hidden: word)
+        let plain = try read(comment: nil, hidden: nil)
+        #expect(hidden.ddlMethodAndKeys == "(`a`) USING BTREE COMMENT 'x' \(word)")
+        #expect(mysqlIndexDefinitionSQL(hidden, options: Self.mysql) == "INDEX `i_a` (`a`) USING BTREE COMMENT 'x' INVISIBLE")
+        #expect(mysqlIndexDefinitionSQL(hidden, options: Self.mariaDB) == "INDEX `i_a` (`a`) USING BTREE COMMENT 'x' IGNORED")
+        #expect(mysqlIndexDefinitionSQL(hidden) == "INDEX `i_a` (`a`) USING BTREE COMMENT 'x'")
+        #expect(mysqlModifyIndexSQL(
+            table: "t", oldIndexName: "i_a", newIndex: hidden, flavor: .mariadb, spelling: .backslashEscapes, options: Self.mariaDB
+        )?.hasSuffix("COMMENT 'x' IGNORED") == true)
+        #expect(mysqlAddIndexSQL(table: "t", index: hidden, spelling: .backslashEscapes, options: Self.mysql)
+            .hasSuffix("COMMENT 'x' INVISIBLE"))
+
+        let table = PluginCreateTableDefinition(
+            tableName: "t", columns: [PluginColumnDefinition(name: "a", dataType: "INT")], indexes: [hidden]
+        )
+        #expect(mysqlCreateTableSQL(definition: table, isMariaDB: true, indexOptions: Self.mariaDB)?
+            .contains("INDEX `i_a` (`a`) USING BTREE COMMENT 'x' IGNORED") == true)
+
+        #expect(mysqlHiddenIndexRefusal(from: hidden, to: hidden, options: Self.mysql) == nil)
+        #expect(mysqlHiddenIndexRefusal(from: hidden, to: hidden, options: .commentOnly)?.contains(" \(word).") == true)
+        #expect(mysqlHiddenIndexRefusal(from: hidden, to: plain, options: .commentOnly) == nil)
+        #expect(mysqlHiddenIndexRefusal(from: plain, to: hidden, options: .commentOnly) == nil)
+    }
+
+    @Test("Each server hides an index from its own release on, in its own word")
+    func hiddenWordFollowsTheRelease() {
+        func word(_ banner: String?, _ flavor: MySQLServerFlavor) -> String? {
+            MySQLServerVersion.hiddenIndex(banner: banner, flavor: flavor)?.word
         }
+        #expect(word("8.0.36", .mysql) == "INVISIBLE")
+        #expect(word("5.7.44", .mysql) == nil)
+        #expect(word(nil, .mysql) == nil)
+        #expect(word("10.6.21-MariaDB", .mariadb) == "IGNORED")
+        #expect(word("10.5.28-MariaDB", .mariadb) == nil)
+        #expect(word("8.0.11-TiDB-v8.5.0", .tidb(version: nil)) == "INVISIBLE")
+        #expect(word("5.7.25-OceanBase-v4.3", .oceanbase(version: nil)) == nil)
+        #expect(MySQLServerVersion.hasIndexComments(banner: "5.5.62", flavor: .mysql))
+        #expect(!MySQLServerVersion.hasIndexComments(banner: "5.1.73", flavor: .mysql))
+    }
+
+    @Test("The whole-schema read asks for a comment and visibility only where the release has them")
+    func catalogReadsCommentAndVisibility() throws {
+        func cells(_ hidden: String) -> [PluginCellValue] {
+            ["t", "i_a", "a", "1", "BTREE", nil, "A", nil, "by a", hidden].map { $0.map(PluginCellValue.text) ?? .null }
+        }
+        func spelling(_ catalog: MySQLIndexCatalog, _ hidden: String) -> String? {
+            MySQLIndexGrouping.group([cells(hidden)].compactMap(catalog.row))["t"]?.first?.ddlMethodAndKeys
+        }
+        let current = MySQLIndexCatalog(banner: "8.4.11", flavor: .mysql)
+        #expect(current.query(database: "o'ps").contains("EXPRESSION, INDEX_COMMENT, IS_VISIBLE"))
+        #expect(current.query(database: "o'ps").contains(mysqlEscapeStringLiteral("o'ps")))
+        #expect(spelling(current, "NO") == "(`a`) USING BTREE COMMENT 'by a' INVISIBLE")
+        #expect(spelling(current, "YES") == "(`a`) USING BTREE COMMENT 'by a'")
+
+        let mariaDB = MySQLIndexCatalog(banner: "11.4.14-MariaDB", flavor: .mariadb)
+        #expect(mariaDB.query(database: "shop").contains("NULL, INDEX_COMMENT, IGNORED"))
+        #expect(spelling(mariaDB, "YES") == "(`a`) USING BTREE COMMENT 'by a' IGNORED")
+        #expect(spelling(mariaDB, "NO") == "(`a`) USING BTREE COMMENT 'by a'")
+
+        #expect(MySQLIndexCatalog(banner: "5.7.44", flavor: .mysql).query(database: "shop").contains("NULL, INDEX_COMMENT, NULL"))
+        #expect(MySQLIndexCatalog(banner: "5.1.73", flavor: .mysql).query(database: "shop").contains("NULL, NULL, NULL"))
     }
 
     private func edited(_ index: PluginIndexInfo, type: String) -> PluginIndexDefinition {

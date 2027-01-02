@@ -193,8 +193,14 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
     // For a server that reads `DESC` and keeps every key ascending.
     mutating func dropKeyOrder() {
         guard !descendingColumns.isEmpty else { return }
+        let ascending = spellingWithoutKeyOrder
         descendingColumns = []
-        catalogKeys = nil
+        catalogKeys = ascending.map { CatalogSpelling(value: keyShape, spelling: $0) }
+    }
+
+    mutating func dropHiddenWord() {
+        guard let visible = spellingWithoutHiddenWord else { return }
+        catalogKeys = CatalogSpelling(value: keyShape, spelling: visible)
     }
 
     /// The column names the table must have for this index: its key columns that are not expressions,

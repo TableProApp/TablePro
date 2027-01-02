@@ -321,8 +321,12 @@ private extension StructureDiffEngine {
             options.columnListKey(index.columns.filter(index.descendingColumns.contains)),
             String(index.isUnique),
             options.matchKey(index.type.rawValue),
-            options.columnListKey(index.includedColumns)
+            options.columnListKey(index.includedColumns),
+            String(index.isHidden)
         ]
+        if !options.ignoreCommentsAndOwners {
+            parts.append(options.normalizedText(index.catalogComment) ?? "")
+        }
         let prefixes = index.columnPrefixes
             .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
             .map { "\(options.matchKey($0.key)):\($0.value)" }

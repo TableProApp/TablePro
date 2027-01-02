@@ -225,9 +225,9 @@ struct StructureSaveConfirmationTests {
             _ = await Self.gate(level, confirm: confirm, auth: StubAuthenticating(answer: true)).authorize(request)
             #expect(confirm.lastRequest?.note == warning, "\(level.rawValue)")
         }
-        #expect(!warning.contains("replica identity"))
-        #expect(SchemaChangeScript.warning(for: [change], databaseType: .postgresql)?.contains("replica identity") == true)
-        #expect(SchemaChangeScript.warning(for: [change], databaseType: .cockroachdb)?.contains("replica identity") == false)
+        #expect(!warning.contains("comment"))
+        #expect(SchemaChangeScript.warning(for: [change], databaseType: .postgresql)?.contains("comment") == true)
+        #expect(SchemaChangeScript.warning(for: [change], databaseType: .cockroachdb)?.contains("comment") == false)
         #expect(SchemaChangeScript.warning(for: [.deleteIndex(Self.emailIndex)], databaseType: .postgresql) == nil)
     }
 

@@ -1,5 +1,5 @@
 import Foundation
-import TableProHTTP
+@testable import TableProHTTP
 import TableProTestSupport
 import TableProTLSClientIdentity
 import TableProTLSTestFixtures
@@ -19,7 +19,7 @@ struct HeldBackSessionTests {
         let task: URLSessionDataTask
 
         var peak: Int { lock.withLock { mostWaiting } }
-        var nowWaiting: Int { lock.withLock { waiting } }
+        var isHeld: Bool { held.urlSession.delegateQueue.isSuspended }
 
         init(_ held: HeldBackSession, _ request: URLRequest) {
             self.held = held
@@ -76,6 +76,18 @@ struct HeldBackSessionTests {
         }
     }
 
+    // Time the session reads, which moves only when a case moves it.
+    private final class SteppedTime: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current = ContinuousClock.now
+
+        var now: ContinuousClock.Instant { lock.withLock { current } }
+
+        func advance(by duration: Duration) {
+            lock.withLock { current += duration }
+        }
+    }
+
     // One chunk comes on top of the limit, and the system hands over up to a few megabytes at once.
     private static let mostThatMayWait = HeldBackSession.waitingByteLimit + 8_388_608
 
@@ -86,7 +98,7 @@ struct HeldBackSessionTests {
     }
 
     private static func waitUntilHeld(_ reader: Reader) async throws {
-        try await waitUntil { reader.nowWaiting >= HeldBackSession.waitingByteLimit }
+        try await waitUntil { reader.isHeld }
     }
 
     @Test("A download waits for its reader instead of piling up, and the answer still arrives whole")
@@ -152,13 +164,17 @@ struct HeldBackSessionTests {
         let server = try LargeAnswerServer(chunkCount: 400, givesUpAfter: .milliseconds(500))
         try await server.start()
         defer { server.stop() }
-        let held = HeldBackSession(like: URLSession(configuration: .ephemeral), reportedWait: .seconds(1))
+        let time = SteppedTime()
+        let held = HeldBackSession(
+            like: URLSession(configuration: .ephemeral), reportedWait: .seconds(1), now: { time.now }
+        )
         let reader = Reader(held, try Self.request(server))
 
         let error = await #expect(throws: HeldBackReadError.self) {
             try await reader.read {
                 try await Self.waitUntilHeld(reader)
-                try await Task.sleep(for: .seconds(2))
+                try await waitUntil { server.gaveUp }
+                time.advance(by: .seconds(2))
             }
         }
         #expect(error == .serverClosed(waitedSeconds: 2))
@@ -169,14 +185,15 @@ struct HeldBackSessionTests {
         let server = try LargeAnswerServer(chunkCount: 400)
         try await server.start()
         defer { server.stop() }
-        let reader = Reader(
-            HeldBackSession(like: URLSession(configuration: .ephemeral)), try Self.request(server, timeout: 1)
-        )
+        let time = SteppedTime()
+        let held = HeldBackSession(like: URLSession(configuration: .ephemeral), now: { time.now })
+        let reader = Reader(held, try Self.request(server, timeout: 1))
 
         let error = await #expect(throws: HeldBackReadError.self) {
             try await reader.read {
                 try await Self.waitUntilHeld(reader)
-                try await Task.sleep(for: .seconds(3))
+                try await waitUntil { reader.task.state == .completed }
+                time.advance(by: .seconds(3))
             }
         }
         #expect(error == .timedOut(waitedSeconds: 3))

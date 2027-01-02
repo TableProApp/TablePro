@@ -32,6 +32,7 @@ public final class HeldBackSession: @unchecked Sendable {
     private let queue = OperationQueue()
     private let waitingByteLimit: Int
     private let reportedWait: Duration
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let lock = NSLock()
     private var waitingBytes = 0
     private var heldSince: ContinuousClock.Instant?
@@ -45,13 +46,25 @@ public final class HeldBackSession: @unchecked Sendable {
     // `session` lends its configuration and its delegate, so the server's certificate is checked the same way. The time
     // a reader holds the download counts against the resource timeout, so that goes back to the system's seven days.
     // A connection lost after a wait shorter than `reportedWait` was lost for another reason.
-    public init(
+    public convenience init(
         like session: URLSession,
         waitingByteLimit: Int = HeldBackSession.waitingByteLimit,
         reportedWait: Duration = .seconds(5)
     ) {
+        self.init(
+            like: session, waitingByteLimit: waitingByteLimit, reportedWait: reportedWait, now: { ContinuousClock.now }
+        )
+    }
+
+    init(
+        like session: URLSession,
+        waitingByteLimit: Int = HeldBackSession.waitingByteLimit,
+        reportedWait: Duration = .seconds(5),
+        now: @escaping @Sendable () -> ContinuousClock.Instant
+    ) {
         self.waitingByteLimit = waitingByteLimit
         self.reportedWait = reportedWait
+        self.now = now
         queue.maxConcurrentOperationCount = 1
         let configuration = session.configuration
         configuration.timeoutIntervalForResource = URLSessionConfiguration.default.timeoutIntervalForResource
@@ -91,7 +104,7 @@ public final class HeldBackSession: @unchecked Sendable {
     // The task's error, or what the person has to know when the reader's own pace ended the transfer.
     public func explained(_ error: any Error, requestTimeout: TimeInterval) -> any Error {
         let (longest, recent, sinceRelease) = lock.withLock {
-            (longestWait, recentWait, releasedAt.map { ContinuousClock.now - $0 } ?? .zero)
+            (longestWait, recentWait, releasedAt.map { now() - $0 } ?? .zero)
         }
         switch (error as? URLError)?.code {
         case .networkConnectionLost, .cannotParseResponse:
@@ -111,7 +124,7 @@ public final class HeldBackSession: @unchecked Sendable {
     // Under the lock.
     private func holdOrRelease() {
         let holds = !isFinished && waitingBytes >= waitingByteLimit
-        let now = ContinuousClock.now
+        let now = now()
         if holds, heldSince == nil {
             if let releasedAt, now - releasedAt > .seconds(1) { recentWait = .zero }
             heldSince = now

@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProMySQLCore
 import TableProPluginKit
 
 /// One row of `SHOW INDEX` or `INFORMATION_SCHEMA.STATISTICS`, in the fields both spell the same.
@@ -60,6 +61,50 @@ struct MySQLIndexRow {
             return "COMMENT '\(escaped)'"
         }
         return [quoted, hidden].compactMap { $0 }
+    }
+}
+
+// `INFORMATION_SCHEMA.STATISTICS` with the columns the server's release has.
+struct MySQLIndexCatalog {
+    private let expression: String
+    private let comment: String
+    private let hidden: (word: String, catalogColumn: String, hiddenValue: String)?
+
+    init(banner: String?, flavor: MySQLServerFlavor) {
+        expression = MySQLFunctionalKeyParts.catalogReportsExpressions(banner: banner, flavor: flavor) ? "EXPRESSION" : "NULL"
+        comment = MySQLServerVersion.hasIndexComments(banner: banner, flavor: flavor) ? "INDEX_COMMENT" : "NULL"
+        hidden = MySQLServerVersion.hiddenIndex(banner: banner, flavor: flavor)
+    }
+
+    func query(database: String) -> String {
+        """
+        SELECT
+            TABLE_NAME, INDEX_NAME, COLUMN_NAME,
+            CAST(NON_UNIQUE AS CHAR), INDEX_TYPE, CAST(SUB_PART AS CHAR),
+            COLLATION, \(expression), \(comment), \(hidden?.catalogColumn ?? "NULL")
+        FROM INFORMATION_SCHEMA.STATISTICS
+        WHERE TABLE_SCHEMA = '\(mysqlEscapeStringLiteral(database))'
+        ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
+        """
+    }
+
+    func row(_ cells: [PluginCellValue]) -> MySQLIndexRow? {
+        guard let table = cells[safe: 0]?.asText, let index = cells[safe: 1]?.asText else { return nil }
+        var row = MySQLIndexRow(
+            table: table,
+            index: index,
+            column: cells[safe: 2]?.asText,
+            catalogExpression: cells[safe: 7]?.asText,
+            prefixLength: cells[safe: 5]?.asText.flatMap { Int($0) },
+            collation: cells[safe: 6]?.asText,
+            isNonUnique: cells[safe: 3]?.asText == "1",
+            type: cells[safe: 4]?.asText ?? "BTREE"
+        )
+        row?.options = MySQLIndexRow.options(
+            comment: cells[safe: 8]?.asText,
+            hidden: hidden.flatMap { cells[safe: 9]?.asText == $0.hiddenValue ? $0.word : nil }
+        )
+        return row
     }
 }
 

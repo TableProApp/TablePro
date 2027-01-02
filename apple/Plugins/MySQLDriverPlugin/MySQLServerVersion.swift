@@ -97,6 +97,28 @@ nonisolated internal enum MySQLServerVersion {
         }
     }
 
+    // An index takes a comment from 5.5.3, and `STATISTICS` has its `INDEX_COMMENT` from then on.
+    static func hasIndexComments(banner: String?, flavor: MySQLServerFlavor) -> Bool {
+        isAtLeast((5, 5, 3), banner: banner) && flavor.hasMySQLObjectCatalogs
+    }
+
+    // How the server hides an index from its optimizer, with the `STATISTICS` column that says so and its value there.
+    static func hiddenIndex(
+        banner: String?,
+        flavor: MySQLServerFlavor
+    ) -> (word: String, catalogColumn: String, hiddenValue: String)? {
+        switch flavor {
+        case .mysql:
+            return isAtLeast((8, 0, 0), banner: banner) ? ("INVISIBLE", "IS_VISIBLE", "NO") : nil
+        case .mariadb:
+            return isAtLeast((10, 6, 0), banner: banner) ? ("IGNORED", "IGNORED", "YES") : nil
+        case .tidb:
+            return ("INVISIBLE", "IS_VISIBLE", "NO")
+        case .oceanbase, .databend, .starrocks:
+            return nil
+        }
+    }
+
     /// What `REFERENTIAL_CONSTRAINTS` reports for a foreign key whose `CREATE TABLE` names no
     /// `ON DELETE` or `ON UPDATE`, so a key parsed out of `SHOW CREATE TABLE` reads the same as the
     /// catalog would have answered.

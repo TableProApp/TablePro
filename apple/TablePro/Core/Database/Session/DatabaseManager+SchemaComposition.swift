@@ -60,12 +60,19 @@ extension DatabaseManager {
                     isDestructive: false
                 )
             }
+            let replicaIdentity = try await ReplicaIdentity.read(
+                table: tableName, schema: scope.schema, changes: operations, driver: driver
+            )
+            let kept = try await replicaIdentity?.plan(for: changes, driver: driver)
+            let warnings = [SchemaChangeScript.warning(for: changes, databaseType: driver.connection.type), kept?.warning]
+                .compactMap { $0 }
             return SchemaChangeScript(
                 tableName: tableName,
-                statements: leading + statements,
+                statements: leading + statements + [kept?.statement].compactMap { $0 },
                 operations: operations,
                 review: review,
-                warning: SchemaChangeScript.warning(for: changes, databaseType: driver.connection.type)
+                warning: warnings.isEmpty ? nil : warnings.joined(separator: " "),
+                replicaIdentity: replicaIdentity
             )
         }
     }
