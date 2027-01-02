@@ -47,4 +47,15 @@ public struct Emphasis: Equatable {
         self.selectInDocument = selectInDocument
         self.toolTip = toolTip
     }
+
+    func moved(to range: NSRange) -> Emphasis {
+        Emphasis(
+            range: range,
+            style: style,
+            flash: flash,
+            inactive: inactive,
+            selectInDocument: selectInDocument,
+            toolTip: toolTip
+        )
+    }
 }

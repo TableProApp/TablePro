@@ -9269,6 +9269,7 @@ dependencies = [
  "chrono",
  "hex",
  "httpdate",
+ "live-text",
  "percent-encoding",
  "reqwest",
  "secrecy",

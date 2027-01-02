@@ -1,14 +1,15 @@
 //! How R2 SQL spells the SQL the app generates.
 //!
 //! R2 SQL's grammar is Apache DataFusion's, close to PostgreSQL:
-//! double-quoted identifiers, `TRUE`/`FALSE`, `LIKE ... ESCAPE` and
+//! double-quoted identifiers, `TRUE`/`FALSE`, `LIKE`, `ILIKE` and
 //! `LIMIT`/`OFFSET` paging. There is no dedicated grammar variant yet, so
 //! it reuses the PostgreSQL grammar for lexing and history. The API takes
 //! no bound parameters, so every value is written inline as a literal.
 
 use tablepro_core::column::{ColumnType, SqlExpression};
 use tablepro_core::dialect::{
-    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LiteralError, Placeholder, SqlDialect,
+    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LikeCase, LikeForm, LiteralError,
+    Placeholder, SqlDialect,
 };
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
@@ -90,6 +91,17 @@ impl SqlDialect for CloudflareR2SqlDialect {
             escaped.push(character);
         }
         escaped
+    }
+
+    // DataFusion escapes a wildcard with a backslash and takes no other character in an ESCAPE clause.
+    fn like_predicate(&self, column_sql: &str, pattern_sql: &str, form: LikeForm) -> String {
+        let operator = match (form.negated, form.case) {
+            (false, LikeCase::EngineDefault) => "LIKE",
+            (true, LikeCase::EngineDefault) => "NOT LIKE",
+            (false, LikeCase::Insensitive) => "ILIKE",
+            (true, LikeCase::Insensitive) => "NOT ILIKE",
+        };
+        format!("{column_sql} {operator} {pattern_sql}")
     }
 
     fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
@@ -216,6 +228,17 @@ mod tests {
             .expect("a literal");
         assert_eq!(placeholder, Placeholder::inline("7"));
         assert!(placeholder.param.is_none());
+    }
+
+    #[test]
+    fn a_pattern_takes_no_escape_clause() {
+        let dialect = CloudflareR2SqlDialect;
+
+        assert_eq!(dialect.escape_like_text("50%"), "50\\%");
+        assert_eq!(
+            dialect.like_predicate("\"a\"", "'%x%'", LikeForm::contains_ignoring_case()),
+            "\"a\" ILIKE '%x%'"
+        );
     }
 
     #[test]

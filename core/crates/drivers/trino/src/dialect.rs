@@ -270,6 +270,10 @@ mod tests {
             dialect().like_predicate("\"a\"", "'x'", insensitive),
             "lower(\"a\") LIKE lower('x')"
         );
+        assert_eq!(
+            dialect().like_predicate("\"a\"", "'x'", LikeForm::contains_ignoring_case()),
+            "lower(\"a\") LIKE lower('x') ESCAPE '!'"
+        );
     }
 
     #[test]

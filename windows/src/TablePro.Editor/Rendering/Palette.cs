@@ -39,6 +39,11 @@ internal sealed class Palette
 
     public bool Dark { get; private init; }
 
+    // One for each number the core gives a person. They follow the background, and high contrast has the text's color.
+    public IReadOnlyList<Color> People => HighContrast
+        ? [.. Enumerable.Repeat(Text, PeopleColors.Count)]
+        : [.. PeopleColors.On(0xFF000000u | ((uint)Background.R << 16) | ((uint)Background.G << 8) | Background.B).Select(Colors)];
+
     // Indexed by TablePro.Interop.SyntaxKind.
     public Color?[] Syntax { get; private init; } = [];
 

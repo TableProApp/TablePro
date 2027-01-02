@@ -45,6 +45,8 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     let moveBook = FakeQueryMoves()
     // What `FakeTeamEncryption.swift` answers with.
     let encryption = FakeTeamEncryption()
+    // What `FakeLiveEditing.swift` answers with.
+    let live = FakeLiveEditing()
     // What `FakeItemHistory.swift` answers with.
     let versionBook = FakeItemHistory()
 

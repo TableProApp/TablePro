@@ -836,7 +836,7 @@ impl SyncService {
     }
 
     pub async fn sign_out_keys(&self) -> Result<SignOutOutcomeTag, CoreError> {
-        self.on_keys(move |keys| async move { keys.sign_out().await.map(SignOutOutcomeTag::from) })
+        self.on_engine(move |engine| async move { engine.sign_out_keys().await.map(SignOutOutcomeTag::from) })
             .await
     }
 

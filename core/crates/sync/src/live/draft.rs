@@ -30,6 +30,8 @@ pub struct Draft {
     pub chain: Vec<u8>,
     // The hashes of the last saved texts, the newest last, for the next snapshot.
     pub saving: Vec<[u8; 32]>,
+    // The hash of a saved text the log doesn't have yet.
+    pub save: Option<[u8; 32]>,
     // Goes out again byte for byte: it can't be sealed a second time.
     pub sending: Option<SentBatch>,
     // Whether the text has typing in it that has no number yet.
@@ -84,6 +86,7 @@ struct Wire {
     state: String,
     chain: String,
     saving: Vec<String>,
+    save: Option<String>,
     sending: Option<WireBatch>,
     unsent: bool,
 }
@@ -101,6 +104,13 @@ struct WireBatch {
 }
 
 impl Draft {
+    // What the editor had, typing that never went out included. None when it doesn't read.
+    pub(super) fn text(&self) -> Option<String> {
+        let state = live_text::State::read(&self.state).ok()?;
+        // Nothing is hashed for it.
+        Some(live_text::Session::restore(state, |_| [0; 32]).ok()?.text())
+    }
+
     pub(super) fn write(&self) -> Result<Vec<u8>, SyncError> {
         let wire = Wire {
             epoch: self.epoch.0,
@@ -110,6 +120,7 @@ impl Draft {
             state: b64::encode(&self.state),
             chain: b64::encode(&self.chain),
             saving: self.saving.iter().map(|hash| b64::encode(hash)).collect(),
+            save: self.save.as_ref().map(|hash| b64::encode(hash)),
             sending: self.sending.as_ref().map(|batch| WireBatch {
                 count: batch.count,
                 after: batch.after,
@@ -159,6 +170,7 @@ impl Draft {
                 .iter()
                 .map(|hash| b64::decode_exact(hash))
                 .collect::<Result<_, _>>()?,
+            save: wire.save.as_deref().map(b64::decode_exact).transpose()?,
             sending,
             unsent: wire.unsent,
         })

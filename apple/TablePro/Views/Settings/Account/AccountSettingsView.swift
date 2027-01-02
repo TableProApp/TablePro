@@ -655,10 +655,12 @@ internal struct AccountDeviceRow: View {
 internal struct AccountTeamsPage: View {
     @ObservedObject var model: AccountSettingsModel
     @StateObject private var keptEdits: KeptEditsModel
+    @StateObject private var keptLiveTexts: KeptLiveTextsModel
 
     init(model: AccountSettingsModel, library: TeamLibrary = .shared) {
         self.model = model
         _keptEdits = StateObject(wrappedValue: KeptEditsModel(library: library))
+        _keptLiveTexts = StateObject(wrappedValue: KeptLiveTextsModel(library: library))
     }
 
     var body: some View {
@@ -685,11 +687,13 @@ internal struct AccountTeamsPage: View {
                 }
             }
             KeptEditsSection(model: keptEdits, library: keptEdits.library)
+            KeptLiveTextsSection(model: keptLiveTexts, library: keptLiveTexts.library)
         }
         .formStyle(.grouped)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsPage.accountTeams.pageIdentifier)
         .modifier(KeptEditsPresentations(model: keptEdits))
+        .modifier(KeptLiveTextsPresentations(model: keptLiveTexts))
     }
 }
 

@@ -158,7 +158,7 @@ fn kind_holds(kind: &ColumnKind, read: &Value) -> bool {
 }
 
 // `0.1` is a double by its shortest form, and `9007199254740993` is not one.
-fn exact_double(input: &str) -> Option<f64> {
+pub fn exact_double(input: &str) -> Option<f64> {
     if let Some(value) = non_finite(input) {
         return Some(value);
     }

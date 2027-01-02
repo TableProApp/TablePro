@@ -113,6 +113,22 @@ public sealed partial class ShellTests
         app.Chord(() => EditorLines(app) == Typed, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_Z);
     }
 
+    // Q is also the letter of Save query in that menu, which the chord must not reach.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AnItemsLetterWorksAfterAltWithItsMenus(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        OpenSample(app);
+        app.TypeInto("Query 1", "select TrackId, Name from Track");
+
+        app.Chord(
+            () => app.TryFindMenuItem("Format query") is { IsEnabled: true }, VirtualKeyShort.ALT, VirtualKeyShort.KEY_Q);
+        app.Chord(() => EditorLines(app).Contains('\n', StringComparison.Ordinal), VirtualKeyShort.KEY_M);
+
+        Assert.StartsWith("select\n", EditorLines(app), StringComparison.Ordinal);
+    }
+
     [Theory]
     [MemberData(nameof(Themes))]
     public void FormatQueryReflowsTheSelectionAloneFromTheQueryMenu(string theme)

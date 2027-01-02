@@ -53,11 +53,24 @@ pub enum CellEdit {
     // The double this text names, where `PendingCell::float` marks one: there typed text binds as text, so a REAL put
     // back as typed would come back as TEXT. Any other column parses it as typed.
     Float { value: String },
+    // A value as the row it came from stores it, where `PendingCell::storage` or a key picked from another table says so:
+    // a column of no declared type would keep a typed 5 as the text '5', which is not equal to the number.
+    Stored { value: String, storage: StorageClass },
     // The value a toggle picked: a boolean whatever the cell holds, where the text would stay text over text in a
     // document store's sampled column.
     Toggle { value: bool },
     // Raw bytes for a binary column, loaded from a file or restored from a pending edit.
     Bytes { bytes: Vec<u8> },
+}
+
+// How a value is kept, which only a column that takes any type has to be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StorageClass {
+    // As the column's own type reads the text.
+    Declared,
+    Integer,
+    Real,
+    Text,
 }
 
 // Why no row of the table, of the page or of the query result can be changed.
@@ -144,6 +157,8 @@ pub struct PendingCell {
     pub float: bool,
     // A boolean in a boolean column, which its text would put back as text over text: `CellEdit::Toggle` keeps it.
     pub toggle: bool,
+    // What a column of any type keeps the value as, which its text does not say: `CellEdit::Stored` puts it back.
+    pub storage: StorageClass,
     // The whole length of a value in a binary column: `pending_bytes` reads it and `CellEdit::Bytes` puts it back.
     pub byte_length: Option<u64>,
 }

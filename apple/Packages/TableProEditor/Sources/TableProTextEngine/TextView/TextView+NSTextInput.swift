@@ -47,7 +47,7 @@ extension TextView: NSTextInputClient {
     private func _insertText(insertString: String, replacementRanges: [NSRange]) {
         var insertString = insertString
         if LineEnding(rawValue: insertString) == .carriageReturn
-            && layoutManager.detectedLineEnding == .carriageReturnLineFeed {
+            && insertedLineEnding == .carriageReturnLineFeed {
             insertString = LineEnding.carriageReturnLineFeed.rawValue
         }
 

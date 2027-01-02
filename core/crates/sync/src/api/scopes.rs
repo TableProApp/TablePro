@@ -45,6 +45,8 @@ pub struct ScopeInfo {
     pub approved: Option<bool>,
     // A team's Team Library, from a server that seals one (0152). None from an older server.
     pub library: Option<LibraryInfo>,
+    // A vault whose people may edit a query together (0164).
+    pub live_editing: bool,
     // The other team a team scope belongs to, and what the scope is called (0152, Several scopes of one team). None from
     // today's server, where every team scope is its own team.
     pub team: Option<TeamId>,

@@ -91,10 +91,10 @@ struct ConfirmDestructiveOperationToolTests {
 
     @Test("Only a destructive statement belongs here, and the gate decides that")
     func onlyDestructiveStatementsQualify() {
-        #expect(ExternalStatementGate.isDestructive("DROP TABLE users", databaseType: .postgresql))
-        #expect(ExternalStatementGate.isDestructive("DELETE FROM users", databaseType: .postgresql))
-        #expect(!ExternalStatementGate.isDestructive("DELETE FROM users WHERE id = 1", databaseType: .postgresql))
-        #expect(!ExternalStatementGate.isDestructive("UPDATE users SET a = 1", databaseType: .postgresql))
-        #expect(!ExternalStatementGate.isDestructive("SELECT 1", databaseType: .postgresql))
+        #expect(ExternalStatementGate.isDestructive("DROP TABLE users", databaseType: .postgresql, connectionId: UUID()))
+        #expect(ExternalStatementGate.isDestructive("DELETE FROM users", databaseType: .postgresql, connectionId: UUID()))
+        #expect(!ExternalStatementGate.isDestructive("DELETE FROM users WHERE id = 1", databaseType: .postgresql, connectionId: UUID()))
+        #expect(!ExternalStatementGate.isDestructive("UPDATE users SET a = 1", databaseType: .postgresql, connectionId: UUID()))
+        #expect(!ExternalStatementGate.isDestructive("SELECT 1", databaseType: .postgresql, connectionId: UUID()))
     }
 }

@@ -49,6 +49,8 @@ struct MenuValidationContext: Equatable {
     var hasVisibleColumns = false
     var canToggleWrapText = false
     var isQueryTab = false
+    var canEditTogether = false
+    var canGoToLiveCursor = false
     // A tab showing read-only code (object source, DDL, a trigger, a type's definition) exports it with Save As.
     var hasShownCode = false
     var hasResultRows = false
@@ -674,6 +676,11 @@ extension MainSplitViewController: NSMenuItemValidation {
         // The versions are on this Mac, so a tab whose connection dropped can still go back.
         case #selector(revertToQueryTabVersion(_:)), #selector(browseQueryTabVersions(_:)):
             return context.isQueryTab
+        // Offline too: leaving needs no connection, to the database or to anyone.
+        case #selector(toggleEditTogether(_:)):
+            return context.canEditTogether
+        case #selector(goToLiveCursor(_:)):
+            return context.canGoToLiveCursor
         default:
             return nil
         }
@@ -885,6 +892,12 @@ extension MainSplitViewController: NSMenuItemValidation {
         if Self.routineDebugSelectors.contains(action) {
             context.routineDebug = routineDebugMenuState
         }
+        if action == #selector(toggleEditTogether(_:)) {
+            context.canEditTogether = canEditTogether
+        }
+        if action == #selector(goToLiveCursor(_:)) {
+            context.canGoToLiveCursor = canGoToLiveCursor(menuItem)
+        }
         if action == #selector(openLiveMessages(_:)) {
             context.canOpenLiveMessages = canOpenLiveMessages
         }
@@ -1006,6 +1019,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(setChangesLayout(_:)):
             let current = AppStorageEnvironment.shared.defaults.string(forKey: TextDiffLayout.preferenceKey) ?? TextDiffLayout.split.rawValue
             setState((menuItem.representedObject as? String) == current ? .on : .off, on: menuItem)
+        case #selector(toggleEditTogether(_:)):
+            setState(isEditingTogether ? .on : .off, on: menuItem)
         case #selector(toggleManualCommit(_:)):
             applyManualCommitState(to: menuItem)
         case #selector(toggleShowAllContainers(_:)):

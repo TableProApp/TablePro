@@ -38,6 +38,7 @@
     <CoreRustFlags Condition="$(CargoTriple.EndsWith('-windows-msvc'))">-C target-feature=+crt-static -C link-arg=/NODEFAULTLIB:libucrt.lib -C link-arg=/DEFAULTLIB:ucrt.lib</CoreRustFlags>
     <CoreBuildEnvironment Condition="'$(CoreRustFlags)' != ''">RUSTFLAGS=$(RUSTFLAGS) $(CoreRustFlags)</CoreBuildEnvironment>
     <!-- The terminal, on libghostty-vt (core ADR 0132). -p:CoreTerminal=false builds the core without it, where every terminal call answers terminal.unavailable. -->
+    <!-- scripts/ci/check-shipped-fakes.sh names the same features. -->
     <CoreFeatureArguments Condition="'$(CoreTerminal)' != 'false'">--features terminal</CoreFeatureArguments>
     <!-- The pseudo console host the core loads from beside the app, by absolute path (core/crates/process/src/pty/windows.rs). -->
     <ConptyArchitecture Condition="'$(CoreRuntimeIdentifier)' == 'win-x64'">x64</ConptyArchitecture>

@@ -32,6 +32,7 @@ use tablepro_sync::api::transport::{
     PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, QueryCarrier, StopSignal, Wake};
+use tablepro_sync::live::Follow;
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -580,8 +581,12 @@ impl ServiceTransport for Wire {
         self.client.scopes(if_none_match, proof).await
     }
 
-    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
-        self.client.events(first_comment_within).await
+    async fn events(
+        &self,
+        first_comment_within: Duration,
+        follow: Option<Follow>,
+    ) -> Result<Box<dyn EventStream>, NoStream> {
+        self.client.events(first_comment_within, follow).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {

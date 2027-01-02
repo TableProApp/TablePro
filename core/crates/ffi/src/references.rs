@@ -60,6 +60,15 @@ pub enum FollowedReference {
     Refused { refusal: ReferenceRefusal },
 }
 
+// A single-column outbound foreign key that the cell editor can pick values from.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ForeignKeyTarget {
+    pub key_name: String,
+    pub ref_table: TableName,
+    pub column: String,
+    pub ref_column: String,
+}
+
 #[uniffi::export]
 impl DatabaseSession {
     // Both ways in one operation, so a reconnect between the reads cannot pair keys of two connections.
@@ -94,6 +103,10 @@ impl DatabaseSession {
 
 #[uniffi::export]
 impl TableKeys {
+    pub fn single_column_target(&self, column: String) -> Option<ForeignKeyTarget> {
+        self.find_single_column_target(&column)
+    }
+
     // The table's keys that hold `column` (any column when None) and the other tables' keys, from `row` of `rows`.
     // Only whether each key's cells hold a value is read, so a menu copies no value; `follow_reference` builds the
     // filter of the one chosen.
@@ -203,6 +216,33 @@ impl TableKeys {
             Err(ReferenceError::ComparedOtherwise { table }) => ReferenceRefusal::ComparedOtherwise { table },
         };
         Ok(FollowedReference::Refused { refusal })
+    }
+}
+
+impl TableKeys {
+    // None as well for a column a composite key also holds: one value picked alone could break that key.
+    pub(crate) fn find_single_column_target(&self, column: &str) -> Option<ForeignKeyTarget> {
+        let in_composite =
+            |key: &OutboundForeignKey| key.key.columns.len() > 1 && key.key.columns.iter().any(|name| name == column);
+        if self.outbound.iter().any(in_composite) {
+            return None;
+        }
+        let key = self
+            .outbound
+            .iter()
+            .find(|fk| fk.key.columns.len() == 1 && fk.key.ref_columns.len() == 1 && fk.key.columns[0] == column)?;
+        if self.table.schema.is_some() && key.key.ref_schema.is_none() {
+            return None;
+        }
+        Some(ForeignKeyTarget {
+            key_name: key.key.name.clone(),
+            ref_table: TableName {
+                schema: key.key.ref_schema.clone(),
+                name: key.key.ref_table.clone(),
+            },
+            column: key.key.columns[0].clone(),
+            ref_column: key.key.ref_columns[0].clone(),
+        })
     }
 }
 

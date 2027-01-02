@@ -311,6 +311,12 @@ public sealed partial class SqlEditor : UserControl, IDisposable
 
     private void OnSelectionsChanged()
     {
+        // Narrator would read the caret's line again for a change that is somebody else's.
+        if (_model.IsApplyingRemote)
+        {
+            Invalidate();
+            return;
+        }
         RestartBlink();
         Invalidate();
         _peer?.RaiseSelectionChanged();

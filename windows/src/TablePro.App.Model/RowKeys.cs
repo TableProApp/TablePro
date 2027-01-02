@@ -56,6 +56,26 @@ public static class RowKeys
         return keys;
     }
 
+    // One row's key as Read gives it.
+    internal static string? At(IReadOnlyList<EditColumn> columns, int row, StoredValueReader stored)
+    {
+        var key = Columns(columns);
+        if (key.Count == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var parts = key.Select(column => stored(column, row, 1)).ToList();
+            return parts.Any(part => part.Count == 0) ? null : Joined([.. parts.Select(part => part[0])]);
+        }
+        catch (TableProException)
+        {
+            return null;
+        }
+    }
+
     internal static Dictionary<string, int> Index(IReadOnlyList<string> keys)
     {
         var rows = new Dictionary<string, int>(keys.Count, StringComparer.Ordinal);

@@ -149,6 +149,61 @@ public sealed partial class TeamKeysView
         }
     }
 
+    // Text typed together that never reached the others and can't go out from here any more (core ADR 0164).
+    private void AddKeptLiveTexts()
+    {
+        foreach (var kept in _workbench.TeamLibrary.KeptLiveTexts)
+        {
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            if (kept.Text is not null)
+            {
+                actions.Children.Add(ActionButton("LiveKeptMove", "LiveKeptMove", () => MoveLiveTextAsync(kept)));
+            }
+
+            actions.Children.Add(ActionButton("LiveKeptDiscard", "TeamDiscardEllipsis", () => DiscardLiveTextAsync(kept)));
+            TeamsHost.Children.Add(Card(
+                "LiveKept",
+                LiveText.Title(kept),
+                Strings.Sentences(kept.Blocked is { } blocked ? LiveText.Blocked(blocked) : null, Strings.Get("LiveKeptMessage")),
+                actions));
+        }
+    }
+
+    // It leaves the core only once My Queries has it.
+    private async Task MoveLiveTextAsync(UnsentLiveText kept)
+    {
+        if (kept.Text is not { } text || await _workbench.GetSavedQueriesAsync().ConfigureAwait(true) is not { } store)
+        {
+            _keptFailure = (Strings.Get("LiveKeptMoveFailed"), Strings.Get("LiveKeptStillHere"));
+            return;
+        }
+
+        try
+        {
+            await store.AddAsync(LiveText.Title(kept), text).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            ShowKept("LiveKeptMoveFailed", exception.Error);
+            return;
+        }
+
+        ShowKept("LiveKeptDiscardFailed", await _workbench.TeamLibrary.DiscardLiveTextAsync(kept).ConfigureAwait(true));
+    }
+
+    private async Task DiscardLiveTextAsync(UnsentLiveText kept)
+    {
+        if (await KeyDialogs.ConfirmAsync(
+                this,
+                Strings.Get("LiveKeptDiscardTitle"),
+                Strings.Get("LiveKeptDiscardMessage"),
+                Strings.Get("TeamDiscardButton"),
+                "LiveKeptDiscardDialog").ConfigureAwait(true))
+        {
+            ShowKept("LiveKeptDiscardFailed", await _workbench.TeamLibrary.DiscardLiveTextAsync(kept).ConfigureAwait(true));
+        }
+    }
+
     private async Task CopyKeptAsync(KeptTeamEdits kept) =>
         ShowKept("VaultKeptCopyFailed", await _workbench.TeamLibrary.CopyKeptAsync(kept).ConfigureAwait(true));
 

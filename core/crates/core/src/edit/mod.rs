@@ -28,7 +28,8 @@ pub use is_unchanged::is_unchanged;
 pub use new_draft_cell::{new_draft_cell, read_cell};
 pub use parse_edit_text::{parse_edit_text, parse_edit_text_with, refuse_rounding};
 pub use parse_literal_text::{
-    parse_filter_text, parse_literal_text, parse_time_with_offset, parse_timestamp_with_offset, parse_untyped_number,
+    exact_double, parse_filter_text, parse_literal_text, parse_time_with_offset, parse_timestamp_with_offset,
+    parse_untyped_number,
 };
 pub use result_target::{
     ResultLock, ResultSource, ResultTarget, parsed_origins, result_source, result_target, value_for_column,

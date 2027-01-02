@@ -143,7 +143,8 @@ extension TextViewController {
             queue: .main
         ) { [weak self] _ in
             self?.updateCursorPosition()
-            self?.emphasizeSelectionPairs()
+            // The brackets already marked move with their text, and marking them again would flash them.
+            if self?.textView.isApplyingRemoteEdits == false { self?.emphasizeSelectionPairs() }
         }
     }
 

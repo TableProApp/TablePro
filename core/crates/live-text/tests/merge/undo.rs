@@ -234,6 +234,27 @@ fn a_run_of_typing_is_one_step_and_others_text_is_none() {
     assert!(!session.can_redo());
 }
 
+// An input method writes "tieng" key by key and then turns it into the word that stays.
+#[test]
+fn an_accepted_word_of_an_input_method_is_one_step_after_the_one_before() {
+    let mut session = Session::open(Writer(1), hash, "").expect("an empty text");
+    type_at(&mut session, 0, "a ");
+    for (delete, text) in [(0, "t"), (1, "tie"), (3, "tiếng")] {
+        session
+            .edited(&[Edit::new(2, delete, text)], &[], UndoStep::None)
+            .expect("an edit in the text");
+    }
+    session.accepted(&[(2, 5)], false).expect("the word is there");
+    assert_eq!(session.text(), "a tiếng");
+    session.undo();
+    assert_eq!(session.text(), "a ");
+    session.redo();
+    assert_eq!(session.text(), "a tiếng");
+    session.undo();
+    session.undo();
+    assert_eq!((session.text().as_str(), session.can_undo()), ("", false));
+}
+
 #[test]
 fn the_oldest_steps_go_first() {
     let mut session = Session::open(Writer(1), hash, "").expect("an empty text");

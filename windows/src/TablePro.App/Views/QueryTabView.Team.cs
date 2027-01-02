@@ -27,6 +27,7 @@ public sealed partial class QueryTabView
     private void OnTeamLibraryChanged(object? sender, EventArgs e)
     {
         _model.FollowTeamQuery();
+        ShowLive();
         if (TeamSaveBar.IsOpen && (_model.TeamQuery is not { } query
             || _workbench.TeamLibrary.IsSent(query.TeamId, query.Id)))
         {

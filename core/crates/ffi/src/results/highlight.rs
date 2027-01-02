@@ -173,7 +173,7 @@ mod tests {
     use crate::filter::{FilterOpTag, FilterValueArg};
     use crate::highlight::{HighlightTargetTag, highlight_rule_new};
     use crate::results::ResultStore;
-    use crate::row_edits::{OverlayCell, OverlayRow};
+    use crate::row_edits::{OverlayCell, OverlayRow, StorageClass};
 
     fn set() -> Arc<ResultSet> {
         let columns: Arc<[ResultColumn]> = vec![
@@ -275,6 +275,7 @@ mod tests {
                         text: "error".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -286,6 +287,7 @@ mod tests {
                         text: String::new(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -299,6 +301,7 @@ mod tests {
                         text: "1".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                     PendingCell {
@@ -306,6 +309,7 @@ mod tests {
                         text: "Error".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 ],
@@ -331,6 +335,7 @@ mod tests {
                     text: "0xabab".to_owned(),
                     float: false,
                     toggle: false,
+                    storage: StorageClass::Declared,
                     byte_length,
                 },
             }],

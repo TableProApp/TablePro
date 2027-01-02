@@ -118,6 +118,18 @@ extension MySQLPluginDriver {
         return (.tidb(version: version), nil)
     }
 
+    func commentRules(
+        for flavor: MySQLServerFlavor,
+        on connection: MariaDBPluginConnection,
+        deadline: MySQLConnectDeadline
+    ) async throws -> MySQLCommentRules? {
+        guard MySQLCommentRules.areAsked(of: flavor) else { return MySQLCommentRules.known(for: flavor) }
+        return MySQLCommentRules(
+            probeAnswer: try await probeRows(MySQLCommentRules.probe, on: connection, deadline: deadline)?
+                .first?.first?.asText
+        )
+    }
+
     func killTarget(
         for flavor: MySQLServerFlavor,
         on connection: MariaDBPluginConnection,

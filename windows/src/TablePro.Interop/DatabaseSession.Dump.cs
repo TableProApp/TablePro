@@ -91,6 +91,12 @@ public enum DumpSkipReason
 
     // A partitioned table loads as an ordinary one with all its rows.
     PartitioningNotCarried,
+
+    // A column in the file without the default the login may not read.
+    DefaultNotCarried,
+
+    // A computed column whose formula the login may not read, in the file as an ordinary one with its values.
+    FormulaNotCarried,
 }
 
 // What a dump has written so far, reported a few times a second while it runs.
@@ -173,6 +179,8 @@ public sealed partial class DatabaseSession
         Native.DumpSkipReasonTag.ExpressionNotCarried => DumpSkipReason.ExpressionNotCarried,
         Native.DumpSkipReasonTag.VersioningNotCarried => DumpSkipReason.VersioningNotCarried,
         Native.DumpSkipReasonTag.PartitioningNotCarried => DumpSkipReason.PartitioningNotCarried,
+        Native.DumpSkipReasonTag.DefaultNotCarried => DumpSkipReason.DefaultNotCarried,
+        Native.DumpSkipReasonTag.FormulaNotCarried => DumpSkipReason.FormulaNotCarried,
         _ => DumpSkipReason.NotSupported,
     };
 }

@@ -6,6 +6,7 @@
 mod applied;
 mod events;
 mod history;
+mod live;
 mod pull;
 mod push;
 mod scopes;
@@ -131,6 +132,8 @@ pub(crate) struct Team {
     pub(crate) made_with: Option<(String, String)>,
     // How many live items the team's plan takes.
     pub(crate) item_limit: Option<usize>,
+    // Its server lets people edit a query together (0164).
+    pub(crate) live_editing: bool,
 }
 
 impl Team {
@@ -611,8 +614,15 @@ impl FakeServer {
                 creator: None,
                 made_with: None,
                 item_limit: None,
+                live_editing: false,
             },
         );
+    }
+
+    pub fn set_live_editing(&self, vault: TeamId, on: bool) {
+        if let Some(data) = self.lock().teams.get_mut(&vault) {
+            data.live_editing = on;
+        }
     }
 
     // None takes any number of items again.

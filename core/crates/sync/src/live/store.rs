@@ -66,6 +66,14 @@ struct Held {
     lock: Option<File>,
     pool: Option<SqlitePool>,
     key: Option<DraftKey>,
+    // Since `close`. After Sign Out a late draft would make a new key and a new file.
+    closed: bool,
+}
+
+impl Held {
+    fn let_go(&mut self) {
+        (self.lock, self.pool, self.key) = (None, None, None);
+    }
 }
 
 struct SealedRow {
@@ -107,6 +115,19 @@ impl LiveDrafts {
         &self.path
     }
 
+    // Before a session starts, joins or goes on, until `close`. Two apps would otherwise go on from one draft.
+    pub async fn hold(&self) -> Result<(), SyncError> {
+        let mut held = self.held.lock().await;
+        if held.closed {
+            return Err(SyncError::Cancelled);
+        }
+        Ok(self.lock(&mut held)?)
+    }
+
+    pub async fn open_again(&self) {
+        self.held.lock().await.closed = false;
+    }
+
     // A locked device store is an error, not an empty answer: the draft is still there. So is a file another process has.
     pub async fn load(&self, place: &QueryPlace) -> Result<Stored, SyncError> {
         let mut held = self.held.lock().await;
@@ -130,6 +151,9 @@ impl LiveDrafts {
     pub async fn save(&self, place: &QueryPlace, draft: &Draft) -> Result<(), SyncError> {
         let plaintext = Zeroizing::new(draft.write()?);
         let mut held = self.held.lock().await;
+        if held.closed {
+            return Err(SyncError::Cancelled);
+        }
         for again in [false, true] {
             let key = self.key_to_seal(&mut held).await?;
             let sealed = seal_draft(&key, &self.place(place), FORMAT, &plaintext)?;
@@ -189,12 +213,15 @@ impl LiveDrafts {
         let mut held = self.held.lock().await;
         // The lock is a file, and an app that never edited together gets none.
         if !std::fs::exists(&self.path).map_err(io)? && self.device_store.load(self.item()).await?.is_none() {
+            held.let_go();
             return Ok(());
         }
         self.lock(&mut held)?;
         let key = self.device_store.delete(self.item()).await;
-        self.start_over(&mut held).await?;
-        *held = Held::default();
+        let file = self.start_over(&mut held).await;
+        // Also after a failure: a draft written under a key the store no longer has never opens again.
+        held.let_go();
+        file?;
         Ok(key?)
     }
 
@@ -203,7 +230,8 @@ impl LiveDrafts {
         if let Some(pool) = held.pool.take() {
             pool.close().await;
         }
-        *held = Held::default();
+        held.let_go();
+        held.closed = true;
     }
 
     fn lock(&self, held: &mut Held) -> Result<(), StateError> {

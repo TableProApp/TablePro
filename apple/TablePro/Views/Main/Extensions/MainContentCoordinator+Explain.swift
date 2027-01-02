@@ -53,6 +53,8 @@ extension MainContentCoordinator {
         subjectSQL: String?,
         onTab tabId: UUID
     ) -> Task<Void, Never>? {
+        // As a run does, so that what is explained is what the screen shows.
+        liveQueries.session(for: tabId)?.sync()
         flushEditorText(forTab: tabId)
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return nil }
         guard !tabExecution.isExecuting(tabId) else {
@@ -86,8 +88,25 @@ extension MainContentCoordinator {
             }
             return nil
         }
-        guard let target = queryExecutionCoordinator.runTarget(onTab: tabId) else { return nil }
+        let runs = (variant ?? connection.type.explainVariants.first)?.runsStatement == true
+            || request.operationKind(databaseType: connection.type).declaresWrite
+        guard runs else { return authorizeExplain(request, anchor: anchor, onTab: tabId) }
+        // Nil when somebody else's change has to be asked about first. The plan's own statement is not at a known place.
+        var started: Task<Void, Never>?
+        confirmLiveRun(onTab: tabId, of: subjectSQL == nil ? statement.range : nil) { [weak self] in
+            started = self?.authorizeExplain(request, anchor: anchor, onTab: tabId)
+        }
+        return started
+    }
 
+    private func authorizeExplain(
+        _ request: ExplainRequest,
+        anchor: StatementAnchor?,
+        onTab tabId: UUID
+    ) -> Task<Void, Never>? {
+        guard !isShowingSafeModePrompt,
+              let tab = tabManager.tabs.first(where: { $0.id == tabId }),
+              let target = queryExecutionCoordinator.runTarget(onTab: tabId) else { return nil }
         isShowingSafeModePrompt = true
         let authorization = authorizationRequest(for: request, runsIn: scope(for: tab))
         return Task {

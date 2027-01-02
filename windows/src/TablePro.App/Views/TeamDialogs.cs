@@ -264,12 +264,23 @@ internal static class TeamDialogs
         var dialog = KeyDialogs.Dialog(owner, "TeamSignOutDialog");
         dialog.Title = Strings.Get("TeamSignOutTitle");
         dialog.CloseButtonText = Strings.Get("Cancel");
+        var liveTexts = question.LiveTexts switch
+        {
+            null => Strings.Get("LiveSignOutUnlisted"),
+            0 => null,
+            _ => Strings.Get("LiveSignOutUnsent"),
+        };
         if (!question.CanUpload)
         {
-            dialog.Content = KeyDialogs.Paragraph(question.Names is { } lost
-                ? Strings.Format("TeamSignOutLost", Strings.ListAnd(lost))
-                : Strings.Get("TeamSignOutUnreadable"));
-            dialog.PrimaryButtonText = Strings.Get(question.AreLost ? "AccountSignOut" : "TeamSignOutDiscard");
+            var edits = question.Names switch
+            {
+                null => Strings.Get("TeamSignOutUnreadable"),
+                { Count: 0 } => null,
+                { } lost => Strings.Format("TeamSignOutLost", Strings.ListAnd(lost)),
+            };
+            dialog.Content = KeyDialogs.Paragraph(Strings.Sentences(edits, liveTexts));
+            dialog.PrimaryButtonText = Strings.Get(
+                question.AreLost && liveTexts is null ? "AccountSignOut" : "TeamSignOutDiscard");
             dialog.DefaultButton = ContentDialogButton.Close;
             return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
                 ? TeamSignOutAnswer.Discard
@@ -280,7 +291,8 @@ internal static class TeamDialogs
             question.UploadFailure is { } code ? Strings.Format("TeamSignOutUploadFailed", SyncText.Code(code)) : null,
             question.Names is { } names
                 ? Strings.Format("TeamSignOutUnsent", Strings.ListAnd(names))
-                : Strings.Get("TeamSignOutUnlisted")));
+                : Strings.Get("TeamSignOutUnlisted"),
+            liveTexts));
         dialog.PrimaryButtonText = Strings.Get("TeamSignOutUpload");
         dialog.SecondaryButtonText = Strings.Get("TeamSignOutDiscard");
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) switch

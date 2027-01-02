@@ -24,7 +24,7 @@ extension TextView {
             return
         }
 
-        insertText(layoutManager.detectedLineEnding.rawValue)
+        insertText(insertedLineEnding.rawValue)
     }
 
     override public func insertTab(_ sender: Any?) {
@@ -35,7 +35,7 @@ extension TextView {
     // expects the caret back where it was.
     override public func insertNewlineIgnoringFieldEditor(_ sender: Any?) {
         guard isEditable else { return }
-        let lineEnding = layoutManager.detectedLineEnding.rawValue
+        let lineEnding = insertedLineEnding.rawValue
         replaceVerbatim(selectionManager.textSelections.map { TextReplacement(range: $0.range, string: lineEnding) })
     }
 
@@ -76,9 +76,9 @@ extension TextView {
 
         // One string per cursor when the counts match, as a multi-cursor kill left them; otherwise every cursor gets
         // the whole entry.
-        let pieces = strings.count == targets.count
+        let pieces = (strings.count == targets.count
             ? strings
-            : Array(repeating: strings.joined(separator: "\n"), count: targets.count)
+            : Array(repeating: strings.joined(separator: "\n"), count: targets.count)).map(withSharedLineEndings)
         replaceVerbatim(zip(targets, pieces).map { TextReplacement(range: $0, string: $1) })
 
         var inserted: [NSRange] = []

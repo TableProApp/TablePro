@@ -35,12 +35,15 @@ extension TabPersistenceCoordinator {
 
     /// The disconnect and window-close paths, which are synchronous because the run loop may not
     /// service a Task before everything holding these tabs is torn down. Ending a session is not
-    /// closing your tabs, so this never clears.
-    func saveAggregatedSync() {
+    /// closing your tabs, so this never clears. False when nothing was written.
+    @discardableResult
+    func saveAggregatedSync() -> Bool {
         let tabs = MainContentCoordinator.aggregatedTabs(for: connectionId)
-        guard !tabs.isEmpty else { return }
+        guard !tabs.isEmpty else { return false }
         let selectedId = MainContentCoordinator.aggregatedSelectedTabId(for: connectionId)
         let fingerprint = currentFingerprint()
-        if saveNowSync(tabs: tabs, selectedTabId: selectedId) { savedFingerprint = fingerprint }
+        guard saveNowSync(tabs: tabs, selectedTabId: selectedId) else { return false }
+        savedFingerprint = fingerprint
+        return true
     }
 }

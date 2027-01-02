@@ -169,7 +169,7 @@ mod tests {
 
     use super::*;
     use crate::results::ResultStore;
-    use crate::row_edits::{OverlayCell, OverlayRow};
+    use crate::row_edits::{OverlayCell, OverlayRow, StorageClass};
 
     fn set(rows: Vec<Vec<Value>>) -> Arc<ResultSet> {
         let columns: Arc<[ResultColumn]> = vec![
@@ -267,6 +267,7 @@ mod tests {
                         text: "plum".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -278,6 +279,7 @@ mod tests {
                         text: "crab apple".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -291,6 +293,7 @@ mod tests {
                         text: String::new(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                     PendingCell {
@@ -298,6 +301,7 @@ mod tests {
                         text: "apple".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 ],
@@ -323,6 +327,7 @@ mod tests {
                     text: "0xabab".to_owned(),
                     float: false,
                     toggle: false,
+                    storage: StorageClass::Declared,
                     byte_length: Some(2),
                 },
             }],

@@ -116,7 +116,9 @@ public actor MCPAuthPolicy {
         }
 
         // Before the approval prompt, so nobody is asked about a statement the request already ruled out.
-        if readOnly, Self.intendsToWrite(tool: tool, sql: sql, databaseType: snapshot.databaseType) {
+        if readOnly, Self.intendsToWrite(
+            tool: tool, sql: sql, databaseType: snapshot.databaseType, connectionId: connectionId
+        ) {
             return .denied(reason: MCPStatementGate.readOnlyRefusal)
         }
 
@@ -124,7 +126,8 @@ public actor MCPAuthPolicy {
             principal: principal,
             tool: tool,
             sql: sql,
-            databaseType: snapshot.databaseType
+            databaseType: snapshot.databaseType,
+            connectionId: connectionId
         ) {
             return denial
         }
@@ -133,7 +136,8 @@ public actor MCPAuthPolicy {
             tool: tool,
             sql: sql,
             externalAccess: snapshot.externalAccess,
-            databaseType: snapshot.databaseType
+            databaseType: snapshot.databaseType,
+            connectionId: connectionId
         ) {
             return .denied(reason: writeReason)
         }
@@ -411,10 +415,11 @@ public actor MCPAuthPolicy {
         principal: MCPPrincipal,
         tool: MCPToolName,
         sql: String?,
-        databaseType: String
+        databaseType: String,
+        connectionId: UUID
     ) -> AuthDecision? {
         guard MCPToolName.writeQueryTools.contains(tool), let sql, !sql.isEmpty else { return nil }
-        guard QueryClassifier.isWriteQuery(sql, databaseType: DatabaseType(rawValue: databaseType)) else {
+        guard writes(sql, databaseType: databaseType, connectionId: connectionId) else {
             return nil
         }
         guard !principal.has(.toolsWrite) else { return nil }
@@ -441,20 +446,33 @@ public actor MCPAuthPolicy {
         tool: MCPToolName,
         sql: String?,
         externalAccess: ExternalAccessLevel,
-        databaseType: String
+        databaseType: String,
+        connectionId: UUID
     ) -> String? {
         guard externalAccess != .readWrite,
-              Self.intendsToWrite(tool: tool, sql: sql, databaseType: databaseType)
+              Self.intendsToWrite(tool: tool, sql: sql, databaseType: databaseType, connectionId: connectionId)
         else { return nil }
         return String(localized: "Connection is read only for external clients")
     }
 
-    private static func intendsToWrite(tool: MCPToolName, sql: String?, databaseType: String) -> Bool {
+    private static func intendsToWrite(
+        tool: MCPToolName,
+        sql: String?,
+        databaseType: String,
+        connectionId: UUID
+    ) -> Bool {
         if MCPToolName.requiresAdminScope.contains(tool) || MCPToolName.alwaysWriteTools.contains(tool) {
             return true
         }
         guard MCPToolName.writeQueryTools.contains(tool), let sql else { return false }
-        return QueryClassifier.isWriteQuery(sql, databaseType: DatabaseType(rawValue: databaseType))
+        return writes(sql, databaseType: databaseType, connectionId: connectionId)
+    }
+
+    private static func writes(_ sql: String, databaseType: String, connectionId: UUID) -> Bool {
+        let type = DatabaseType(rawValue: databaseType)
+        return QueryClassifier.isWriteQuery(
+            sql, databaseType: type, readings: SQLLexicalResolver.readings(for: type, connectionId: connectionId)
+        )
     }
 
     static var outsideActiveProjectRefusal: String {

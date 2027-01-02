@@ -13,7 +13,7 @@ mod filter_set;
 mod operators_for;
 mod validate_raw_predicate;
 
-pub use build_filter::build_filter;
+pub use build_filter::{build_filter, contains_ignoring_case};
 pub use build_filter_error::BuildFilterError;
 pub use filter_op::FilterOp;
 pub use filter_rule::{FilterRule, FilterValue};

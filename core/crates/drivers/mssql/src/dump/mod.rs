@@ -506,18 +506,26 @@ impl CatalogRead<'_> {
 fn unread_parts(definition: &TableDefinition) -> impl Iterator<Item = DumpSkip> {
     let table = &definition.table;
     definition.unseen.iter().cloned().map(|part| {
-        let (kind, name) = match part {
-            UnseenPart::IndexFilter(name) => (DumpObjectKind::Index, name),
-            UnseenPart::ForeignKey(name) => (DumpObjectKind::ForeignKey, name),
-            UnseenPart::ColumnDefault(column) | UnseenPart::ComputedColumn(column) => {
-                (DumpObjectKind::Constraint, format!("{}.{column}", table.name))
-            }
+        let of_column = |column: String| format!("{}.{column}", table.name);
+        let (kind, name, reason) = match part {
+            UnseenPart::IndexFilter(name) => (DumpObjectKind::Index, name, DumpSkipReason::NotReadable),
+            UnseenPart::ForeignKey(name) => (DumpObjectKind::ForeignKey, name, DumpSkipReason::NotReadable),
+            UnseenPart::ColumnDefault(column) => (
+                DumpObjectKind::Table,
+                of_column(column),
+                DumpSkipReason::DefaultNotCarried,
+            ),
+            UnseenPart::ComputedColumn(column) => (
+                DumpObjectKind::Table,
+                of_column(column),
+                DumpSkipReason::FormulaNotCarried,
+            ),
         };
         DumpSkip {
             kind,
             schema: table.schema.clone(),
             name,
-            reason: DumpSkipReason::NotReadable,
+            reason,
         }
     })
 }

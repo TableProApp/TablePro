@@ -23,6 +23,7 @@ use tablepro_core::{
 use tablepro_driver_postgres::{PgDriver, WORKSPACE_POOL_MAX_SIZE};
 use tablepro_net::DirectTcpTransport;
 use tablepro_session::connect::{SshTunnel, SshTunnels};
+use tablepro_session::reference_lookup::{ReferenceLookup, look_up_references};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{
     ConnectRequest, ConnectServices, ConnectionLease, ConnectionMetadata, Connector, DefaultDeadlines, DriverConnector,
@@ -300,6 +301,63 @@ async fn pg_terminate_backend_next_query_succeeds() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
+async fn a_reference_is_looked_up_by_its_label_in_any_case() {
+    let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
+    let connector = direct_connector();
+    let session = start(
+        connector.clone(),
+        establish(&connector, request(direct_target(&fixture))).await,
+    );
+    let users = TableRef::new(Some("public".to_owned()), "users");
+    set_up(
+        &fixture,
+        &users,
+        &[
+            "CREATE TABLE users (id uuid UNIQUE, name text)",
+            "INSERT INTO users VALUES (NULL, 'Ada without a key'), \
+             ('00000000-0000-0000-0000-000000000001', 'Ada_Lovelace'), \
+             ('00000000-0000-0000-0000-000000000002', 'Adam'), \
+             ('00000000-0000-0000-0000-000000000003', 'Grace')",
+        ],
+    )
+    .await;
+    let found = |term: &str| {
+        let session = session.clone();
+        let lookup = ReferenceLookup {
+            table: users.clone(),
+            key: "id".to_owned(),
+            term: term.to_owned(),
+            labels: None,
+        };
+        async move {
+            let found = look_up_references(&session, &lookup, &CancellationToken::new())
+                .await
+                .expect("the lookup");
+            let names: Vec<String> = found
+                .rows
+                .into_iter()
+                .filter_map(|row| row.labels.into_iter().next().flatten())
+                .collect();
+            (names, found.typed_key.is_some())
+        }
+    };
+
+    assert_eq!(found("").await.0, ["Ada_Lovelace", "Adam", "Grace"]);
+    assert_eq!(
+        found("aDA").await,
+        (vec!["Ada_Lovelace".to_owned(), "Adam".to_owned()], false)
+    );
+    assert_eq!(found("a_l").await.0, ["Ada_Lovelace"]);
+    assert_eq!(
+        found("00000000-0000-0000-0000-000000000003").await,
+        (vec!["Grace".to_owned()], true)
+    );
+    let report = session.begin_shutdown().await.expect("the close task");
+    assert_eq!(report, tablepro_session::CloseReport::Closed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
 async fn saturated_pool_operation_busy_probe_ok_stays_online() {
     let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
     let connector = direct_connector();
@@ -486,16 +544,26 @@ fn notes() -> TableRef {
     TableRef::new(Some("public".to_owned()), "notes")
 }
 
-/// The notes table with one row, written outside the session.
+/// The notes table with one row.
 async fn create_notes(fixture: &PostgresFixture) {
+    set_up(
+        fixture,
+        &notes(),
+        &[
+            "CREATE TABLE notes (id integer PRIMARY KEY, body text NOT NULL)",
+            "INSERT INTO notes VALUES (1, 'before the restart')",
+        ],
+    )
+    .await;
+}
+
+/// Statements that make a table, run outside the session.
+async fn set_up(fixture: &PostgresFixture, table: &TableRef, statements: &[&str]) {
     let setup = admin(fixture).await;
-    for sql in [
-        "CREATE TABLE notes (id integer PRIMARY KEY, body text NOT NULL)",
-        "INSERT INTO notes VALUES (1, 'before the restart')",
-    ] {
+    for sql in statements {
         let batch = WriteBatch::new(
             WriteKind::SchemaChanges,
-            notes(),
+            table.clone(),
             vec![GuardedStatement::unguarded(statement(sql))],
             ForeignKeyMode::Enforced,
         );

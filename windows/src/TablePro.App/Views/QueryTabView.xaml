@@ -125,7 +125,67 @@
             <AppBarButton x:Uid="ResultEditPreviewButton" x:Name="PreviewSqlButton" AutomationProperties.AutomationId="ResultPreviewSqlButton" Icon="Preview" IsEnabled="False" Click="OnPreviewSql" Visibility="Collapsed" />
         </CommandBar>
 
-        <editor:SqlEditor x:Name="SqlText" Grid.Row="1" AutomationProperties.AutomationId="SqlEditor" />
+        <Grid Grid.Row="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- What editing together has to say, before the text it is about. -->
+            <InfoBar
+                x:Name="LiveNoticeBar"
+                Margin="8"
+                AutomationProperties.AutomationId="LiveNoticeBar"
+                Closed="OnLiveNoticeClosed"
+                IsOpen="False"
+                Visibility="Collapsed" />
+
+            <editor:SqlEditor x:Name="SqlText" Grid.Row="1" AutomationProperties.AutomationId="SqlEditor" />
+
+            <!-- Only for a vault's query that can be edited together. A Grid is in the automation tree only with a name. -->
+            <Grid
+                x:Uid="LiveBar"
+                x:Name="LiveBar"
+                Grid.Row="2"
+                Padding="12,4"
+                AutomationProperties.AutomationId="LiveBar"
+                ColumnSpacing="8"
+                Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ProgressRing x:Name="LiveRing" Width="16" Height="16" IsActive="False" Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="LiveStatus"
+                    local:CutText.Tip="{x:Bind LiveStatus.Text, Mode=OneWay}"
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="LiveStatus"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap" />
+                <DropDownButton
+                    x:Name="LivePeopleButton"
+                    Grid.Column="1"
+                    AutomationProperties.AutomationId="LivePeople"
+                    Visibility="Collapsed">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout x:Name="LivePeopleMenu" Opening="OnLivePeopleOpening" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <!-- It's off while it joins, and the keyboard stays on it. -->
+                <Button
+                    x:Name="LiveButton"
+                    Grid.Column="2"
+                    AllowFocusWhenDisabled="True"
+                    AutomationProperties.AutomationId="LiveButton"
+                    Click="OnLiveButton" />
+            </Grid>
+        </Grid>
 
         <toolkit:GridSplitter
             x:Uid="QuerySplitter"

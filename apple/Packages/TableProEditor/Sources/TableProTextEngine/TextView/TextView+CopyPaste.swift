@@ -47,14 +47,9 @@ extension TextView {
         return selections.map { Self.cutRange(for: $0, in: text) }
     }
 
-    // By code unit: `\r\n` is one grapheme cluster, so a Character search for `\r` misses a CRLF-only clipboard.
     private func normalizedLineEndings(in string: String) -> String {
-        let target = layoutManager.detectedLineEnding
-        let carriesReturn = (string as NSString).range(of: "\r").location != NSNotFound
-        if target == .lineFeed, !carriesReturn { return string }
-        let unified = string
-            .replacingOccurrences(of: LineEnding.carriageReturnLineFeed.rawValue, with: "\n", options: .literal)
-            .replacingOccurrences(of: LineEnding.carriageReturn.rawValue, with: "\n", options: .literal)
+        let target = insertedLineEnding
+        let unified = LineEnding.toLineFeeds(string)
         guard target != .lineFeed else { return unified }
         return unified.replacingOccurrences(of: "\n", with: target.rawValue, options: .literal)
     }

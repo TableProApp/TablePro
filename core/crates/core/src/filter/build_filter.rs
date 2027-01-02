@@ -104,20 +104,16 @@ fn rule_sql(
                 FilterOp::StartsWith => format!("{escaped}%"),
                 _ => format!("%{escaped}"),
             };
-            let marker = builder.bind(dialect, Value::Text(pattern), BindTarget::Pattern)?;
-            Ok(dialect.like_predicate(&text_sql, &marker, LikeForm::contains()))
+            like_sql(builder, dialect, column, pattern, LikeForm::contains())
         }
+        // The user typed the wildcards, so they stay.
         FilterOp::Like | FilterOp::NotLike => {
-            // The user typed the wildcards, so they stay.
-            let pattern = Value::Text(require_single(rule)?.clone());
-            let marker = builder.bind(dialect, pattern, BindTarget::Pattern)?;
             let form = LikeForm::raw(rule.op == FilterOp::NotLike);
-            Ok(dialect.like_predicate(&text_sql, &marker, form))
+            like_sql(builder, dialect, column, require_single(rule)?.clone(), form)
         }
         FilterOp::Ilike => {
-            let pattern = Value::Text(require_single(rule)?.clone());
-            let marker = builder.bind(dialect, pattern, BindTarget::Pattern)?;
-            Ok(dialect.like_predicate(&text_sql, &marker, LikeForm::insensitive(false)))
+            let pattern = require_single(rule)?.clone();
+            like_sql(builder, dialect, column, pattern, LikeForm::insensitive(false))
         }
         FilterOp::In | FilterOp::NotIn => {
             let list = require_list(rule)?;
@@ -148,6 +144,39 @@ fn rule_sql(
             Ok(format!("{compared_sql} BETWEEN {low} AND {high}"))
         }
     }
+}
+
+/// The predicate of a search box: `text` anywhere in the column, in any
+/// case, its wildcards taken as data. The engine's own case rules stand
+/// where it has no other, and `None` where the column matches no pattern.
+pub fn contains_ignoring_case(
+    builder: &mut StatementBuilder,
+    dialect: &dyn SqlDialect,
+    column: &ColumnInfo,
+    text: &str,
+) -> Result<Option<String>, BuildFilterError> {
+    let operators = dialect.filter_operators(column);
+    let form = match operators.contains(&FilterOp::Ilike) {
+        true => LikeForm::contains_ignoring_case(),
+        false if operators.contains(&FilterOp::Contains) => LikeForm::contains(),
+        false => return Ok(None),
+    };
+    let pattern = format!("%{}%", dialect.escape_like_text(text));
+    like_sql(builder, dialect, column, pattern, form).map(Some)
+}
+
+fn like_sql(
+    builder: &mut StatementBuilder,
+    dialect: &dyn SqlDialect,
+    column: &ColumnInfo,
+    pattern: String,
+    form: LikeForm,
+) -> Result<String, BuildFilterError> {
+    let operand = dialect
+        .text_operand(column)
+        .unwrap_or_else(|| dialect.quote_identifier(&column.name));
+    let marker = builder.bind(dialect, Value::Text(pattern), BindTarget::Pattern)?;
+    Ok(dialect.like_predicate(&operand, &marker, form))
 }
 
 fn comparison_operator(op: FilterOp) -> &'static str {
@@ -353,6 +382,30 @@ mod tests {
         let statement = built(&single("name", FilterOp::Ilike, "abc"));
 
         assert_eq!(statement.sql(), r#""name" ILIKE $1"#);
+    }
+
+    #[test]
+    fn a_search_ignores_case_and_takes_wildcards_as_data() {
+        let dialect = TestDialect::default();
+        let name = columns().into_iter().find(|column| column.name == "name").unwrap();
+        let mut builder = StatementBuilder::new();
+
+        let sql = contains_ignoring_case(&mut builder, &dialect, &name, "50%_Off").unwrap();
+
+        assert_eq!(sql.as_deref(), Some(r#""name" ILIKE $1 ESCAPE '!'"#));
+        let params = builder.finish();
+        assert_eq!(params.params()[0].value(), &Value::Text("%50!%!_Off%".to_owned()));
+    }
+
+    #[test]
+    fn a_number_matches_no_search_pattern() {
+        let age = columns().into_iter().find(|column| column.name == "age").unwrap();
+        let mut builder = StatementBuilder::new();
+
+        let sql = contains_ignoring_case(&mut builder, &TestDialect::default(), &age, "4").unwrap();
+
+        assert_eq!(sql, None);
+        assert_eq!(builder.param_count(), 0);
     }
 
     #[test]

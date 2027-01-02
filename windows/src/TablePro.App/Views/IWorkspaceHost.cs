@@ -32,7 +32,10 @@ internal interface IWorkspaceHost
     void MoveToNewWindow(TabViewItem tab);
 
     // At once and on this thread, before a table tab's save sends anything; a refused write is logged.
-    void WriteSessionNow();
+    bool WriteSessionNow();
+
+    // Brings the tab that edits this one's query together already to the front. False when there is none.
+    bool ShowShared(QueryTabView query);
 
     // Settings on one of its pages, in the window with the rail.
     void ShowSettings(SettingsPage page);

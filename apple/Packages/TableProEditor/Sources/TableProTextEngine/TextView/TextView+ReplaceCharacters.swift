@@ -8,6 +8,17 @@
 import AppKit
 import TextStory
 
+extension TextView {
+    // A text other people edit too has line feeds only, whatever the document had when it was opened.
+    var insertedLineEnding: LineEnding {
+        editorUndoManager?.sharedHistory == nil ? layoutManager.detectedLineEnding : .lineFeed
+    }
+
+    func withSharedLineEndings(_ string: String) -> String {
+        editorUndoManager?.sharedHistory == nil ? string : LineEnding.toLineFeeds(string)
+    }
+}
+
 public extension TextView {
     /// Replace the characters in the given ranges with the given string.
     /// - Parameters:
@@ -47,6 +58,9 @@ public extension TextView {
         asksDelegate: Bool
     ) {
         guard isEditable else { return }
+        let replacements = replacements.map {
+            TextReplacement(range: $0.range, string: withSharedLineEndings($0.string))
+        }
         NotificationCenter.default.post(name: Self.textWillChangeNotification, object: self)
         textStorage.beginEditing()
 
