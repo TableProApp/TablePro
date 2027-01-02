@@ -9,6 +9,7 @@ mod pasted_rows;
 mod pasted_table;
 mod sql_file;
 mod sql_import;
+mod type_infer;
 
 pub use csv_import::{
     CsvImportOptions, CsvRowError, CsvSheet, ImportError, MAX_CSV_FILE_BYTES, MAX_FIELDS, MAX_PREVIEW_ROWS, cell_for,
@@ -23,4 +24,8 @@ pub use sql_file::{SqlFileError, SqlFileReader};
 pub use sql_import::{
     MAX_KEPT_FAILURES, SqlImportEnd, SqlImportErrorPolicy, SqlImportFailure, SqlImportFault, SqlImportOptions,
     SqlImportProgress, SqlImportReport, TransactionOutcome, run_sql_import,
+};
+pub use type_infer::{
+    InferredKind, MAX_INFER_ROWS, NewTableColumnSpec, NewTableImportError, NewTableImportPlan, infer_column_kind,
+    plan_new_table_import, propose_columns, suggest_sql_type,
 };
