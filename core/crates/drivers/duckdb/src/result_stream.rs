@@ -106,8 +106,7 @@ fn next_chunk(statement: &duckdb::Statement<'_>) -> Result<Option<StructArray>, 
     statement.step().map_err(map_error)
 }
 
-// duckdb-rs runs every statement of a text but the last as it prepares it, and doesn't say how many it found, so
-// DuckDB's own parser counts them in a text that could hold more than one. It serializes SELECTs alone.
+// How many statements DuckDB's own parser reads in a text, since duckdb-rs doesn't say. It serializes SELECTs alone.
 const COUNT_STATEMENTS: &str = "SELECT system.main.json_array_length(s.parsed, '$.statements'), \
      system.main.json_extract_string(s.parsed, '$.error_type') \
      FROM (SELECT system.main.json_serialize_sql(CAST(? AS VARCHAR)) AS parsed) AS s";
@@ -122,18 +121,17 @@ fn refuse_more_than_one(link: &Link, sql: &str) -> Result<(), DriverError> {
             Ok((row.get::<_, Option<u64>>(0)?, row.get::<_, Option<String>>(1)?))
         })
         .map_err(map_error)?;
-    let one = match count {
-        Some(count) => count == 1,
-        // Nothing of a text DuckDB can't parse runs, and the prepare gives its message.
-        None if error.as_deref() == Some("parser") => true,
-        None => main_verb(sql).as_deref() != Some("SELECT") && split_statements(sql).len() <= 1,
+    let refusal = match count {
+        Some(1) => return Ok(()),
+        Some(_) => "a read the app built holds more than one statement",
+        // The prepare gives DuckDB's own message for a text it can't parse.
+        None if error.as_deref() == Some("parser") => return Ok(()),
+        // DuckDB serializes no PIVOT, for one.
+        None if main_verb(sql).as_deref() == Some("SELECT") => "DuckDB can't check this filter, so the read wasn't run",
+        None if split_statements(sql).len() <= 1 => return Ok(()),
+        None => "a read the app built holds more than one statement",
     };
-    match one {
-        true => Ok(()),
-        false => Err(DriverError::Protocol(
-            "a read the app built holds more than one statement".to_owned(),
-        )),
-    }
+    Err(DriverError::Protocol(refusal.to_owned()))
 }
 
 /// A read the app built, kept to `limit` rows, and whether there were

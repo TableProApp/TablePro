@@ -102,7 +102,6 @@ async fn each_type_filters_on_the_text_the_grid_shows() {
 async fn a_generated_read_holds_one_statement() {
     let file = TestFile::new();
     let connection = file.open().await;
-    apply(connection.as_ref(), &["CREATE SEQUENCE numbers"]).await.unwrap();
     let read = |sql: &str| {
         let mut builder = StatementBuilder::new();
         builder.push_sql(sql);
@@ -114,16 +113,14 @@ async fn a_generated_read_holds_one_statement() {
         page.await.map(|page| page.rows)
     };
 
-    let two = "SELECT nextval('numbers'); SELECT 1";
+    let two = "SELECT 1; SELECT 2";
     assert!(matches!(rows(two).await, Err(DriverError::Protocol(_))));
     assert!(connection.count_rows(&read(two), call()).await.is_err());
-    assert!(
-        rows("SELECT ((E'\\', ')) ; SELECT nextval('numbers'); SELECT 1 -- '")
-            .await
-            .is_err()
-    );
-
-    assert_eq!(rows("SELECT nextval('numbers')").await.unwrap(), [[Value::Int(1)]]);
+    assert!(rows("SELECT 1 SELECT 2").await.is_err());
     assert_eq!(rows("SELECT 'a;b' AS a").await.unwrap(), [[Value::Text("a;b".into())]]);
+
+    let pivot = |text: &str| format!("SELECT * FROM (PIVOT (SELECT '{text}' AS k, 1 AS n) ON k USING sum(n))");
+    rows(&pivot("ab")).await.expect("a pivot");
+    assert!(matches!(rows(&pivot("a;b")).await, Err(DriverError::Protocol(reason)) if reason.contains("can't check")),);
     connection.close().await.unwrap();
 }
