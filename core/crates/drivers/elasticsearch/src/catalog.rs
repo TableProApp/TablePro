@@ -272,4 +272,36 @@ mod tests {
         assert_eq!(encode("a,b"), "a%2Cb");
         assert_eq!(encode("logs-*"), "logs-*");
     }
+
+    #[test]
+    fn an_import_without_id_is_planned_for_the_server_to_name_the_document() {
+        use tablepro_core::Value;
+        use tablepro_core::edit::CellInput;
+        use tablepro_core::import::{ImportColumn, plan_import};
+        use tablepro_core::meta::TableRef;
+
+        use crate::dialect::ElasticsearchDialect;
+
+        let columns = vec![
+            ImportColumn {
+                info: meta_column(ID_COLUMN, "keyword", true),
+                server_filled: false,
+            },
+            ImportColumn {
+                info: meta_column("name", "keyword", false),
+                server_filled: false,
+            },
+        ];
+        // The file writes name, not _id; Elasticsearch names the document, so the import is planned, not refused.
+        let rows = vec![vec![
+            CellInput::Default,
+            CellInput::Value(Value::Text("ada".to_owned())),
+        ]];
+        let plan = plan_import(&ElasticsearchDialect, &TableRef::unqualified("books"), &columns, rows)
+            .expect("an import plan, not a refusal");
+        assert!(
+            plan.batch.steps[0].guard.probe().is_none(),
+            "the server names the document, so the row is not probed"
+        );
+    }
 }
