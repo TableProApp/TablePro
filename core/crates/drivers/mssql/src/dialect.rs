@@ -288,10 +288,16 @@ impl SqlDialect for MssqlDialect {
         }
     }
 
-    /// xml takes neither LIKE nor `=`.
+    /// xml takes neither LIKE nor `=`, and LOWER refuses text and ntext.
     fn text_operand(&self, column: &ColumnInfo) -> Option<String> {
-        matches!(column.column_type.kind, ColumnKind::Xml)
-            .then(|| format!("CAST({} AS nvarchar(max))", self.quote_identifier(&column.name)))
+        match column.column_type.kind {
+            ColumnKind::Xml => Some(format!(
+                "CAST({} AS nvarchar(max))",
+                self.quote_identifier(&column.name)
+            )),
+            ColumnKind::Text { .. } => self.compared_operand(column),
+            _ => None,
+        }
     }
 
     fn equality_as_text(&self, column: &ColumnInfo) -> bool {
@@ -593,6 +599,20 @@ mod tests {
                 .placeholder(0, Value::Int(1), BindTarget::EngineRowId(EngineRowIdPart::SqliteRowid))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_legacy_text_column_is_cast_before_it_meets_a_pattern() {
+        assert_eq!(
+            dialect().text_operand(&column("text")).as_deref(),
+            Some("CAST([c] AS varchar(max))")
+        );
+        assert_eq!(
+            dialect().text_operand(&column("ntext")).as_deref(),
+            Some("CAST([c] AS nvarchar(max))")
+        );
+        assert_eq!(dialect().text_operand(&column("nvarchar(50)")), None);
+        assert!(!dialect().equality_as_text(&column("ntext")));
     }
 
     #[test]
