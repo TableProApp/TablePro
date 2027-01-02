@@ -23,7 +23,7 @@ use tablepro_core::{
     Connection, Credentials, DatabaseDriver, DriverError, EditorSession, ForeignKeyMode, ReadStatement, RowLimit,
     RunEnd, RunOptions, TableRef, TlsConfig, UserSql, Value, WorkspaceSettings, WriteBatch, WriteKind,
 };
-use tablepro_driver_mysql::StarRocksDriver;
+use tablepro_driver_mysql::{MysqlDriver, StarRocksDriver};
 use tablepro_test_support::conformance::test_liveness;
 use tokio_util::sync::CancellationToken;
 
@@ -34,7 +34,10 @@ use crate::support::{
 const DB: &str = "tablepro_smoke";
 
 fn host_port() -> (String, u16) {
-    let addr = std::env::var("TABLEPRO_TEST_STARROCKS").unwrap_or_else(|_| "127.0.0.1:9030".to_owned());
+    parsed(std::env::var("TABLEPRO_TEST_STARROCKS").unwrap_or_else(|_| "127.0.0.1:9030".to_owned()))
+}
+
+fn parsed(addr: String) -> (String, u16) {
     let (host, port) = addr.rsplit_once(':').expect("host:port");
     (host.to_owned(), port.parse().expect("a port"))
 }
@@ -58,6 +61,35 @@ async fn connect(tls: TlsConfig, read_only: bool) -> Result<Arc<dyn Connection>,
         liveness,
     );
     StarRocksDriver.connect(options, CancellationToken::new()).await
+}
+
+// The driver sets MySQL's session variables as it logs in, and neither server has all of them. Doris is tried where
+// `TABLEPRO_TEST_DORIS` says it runs, which takes a backend too: a frontend alone answers no SELECT.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn a_mysql_connection_needs_variables_these_servers_lack() {
+    let servers = [Some(host_port()), std::env::var("TABLEPRO_TEST_DORIS").ok().map(parsed)];
+    for (host, port) in servers.into_iter().flatten() {
+        let liveness = test_liveness();
+        let options = options_over(
+            direct(&host, port, &liveness),
+            root(),
+            "information_schema",
+            TlsConfig::disabled(),
+            WorkspaceSettings::workspace(false),
+            liveness,
+        );
+        match MysqlDriver.connect(options, CancellationToken::new()).await {
+            Err(DriverError::Server(error)) => {
+                assert!(
+                    error.message.contains("nknown system variable"),
+                    "{host}:{port}: {error:?}"
+                );
+            }
+            Err(other) => panic!("{host}:{port}: {other:?}"),
+            Ok(_) => panic!("{host}:{port}: a MySQL connection opened"),
+        }
+    }
 }
 
 /// Print an operation's outcome. A server or protocol error is recorded as

@@ -18,6 +18,7 @@ pub(crate) fn texts(sql: &str, grammar: SqlGrammar) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use tablepro_core::app_sql::one_statement;
+    use tablepro_core::script_run::plan_script;
     use tablepro_core::sql_syntax::SqlGrammar;
 
     // The cases below pin the MySQL split; StarRocks has its own test.
@@ -38,6 +39,24 @@ mod tests {
             for sql in ["SELECT 1 --; SELECT 2", "SELECT 1; SELECT 2", "SELECT 1"] {
                 let one_part = super::texts(sql, grammar).len() == 1;
                 assert_eq!(one_part, one_statement(sql, grammar).is_ok(), "{grammar:?} {sql:?}");
+            }
+        }
+    }
+
+    // `the_editor_the_caret_and_safe_mode_split_a_text_alike` compares the other readers of a text.
+    #[test]
+    fn the_driver_splits_a_text_as_run_all_does() {
+        for grammar in [SqlGrammar::MySql, SqlGrammar::StarRocks] {
+            for sql in [
+                "SELECT 1 # one; two\n;SELECT 2",
+                "SELECT 1 --1; SELECT 2\n;SELECT 3",
+                "SELECT 1 -- one\n;SELECT 2",
+                "SELECT 1 /*! ; SELECT 2 */;SELECT 3",
+            ] {
+                let plan = plan_script(sql, grammar, 0);
+                let run_all: Vec<&str> = plan.batches.iter().map(|planned| planned.batch.text.as_str()).collect();
+                let driver: Vec<&str> = super::texts(sql, grammar).into_iter().map(str::trim).collect();
+                assert_eq!(driver, run_all, "{grammar:?} {sql:?}");
             }
         }
     }
