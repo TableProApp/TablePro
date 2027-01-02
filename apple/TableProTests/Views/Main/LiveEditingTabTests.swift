@@ -7,6 +7,7 @@ import AppKit
 import SwiftUI
 @testable import TablePro
 import TableProFFI
+import TableProPluginKit
 import TableProTestSupport
 import Testing
 
@@ -45,6 +46,9 @@ struct LiveEditingTabTests {
             teamOrigin: TeamQueryOrigin(QueryMoveFixture.teamQuery("q1", team: TeamLibraryFixture.team, query: "select 1"))
         )
         let id = try #require(coordinator.tabManager.selectedTabId)
+        // As in a window that read its saved tabs, so that it may write them.
+        coordinator.registerEagerly()
+        coordinator.persistence.markObservedTabs()
         return Window(fixture: fixture, coordinator: coordinator, id: id)
     }
 
@@ -62,6 +66,11 @@ struct LiveEditingTabTests {
     }
 
     private static func failure(_ code: String) -> CoreError { TeamConflictFixture.failure(code) }
+
+    private static func close(_ sut: Window) {
+        sut.coordinator.teardown()
+        TabDiskActor.clearSync(connectionId: sut.coordinator.connectionId)
+    }
 
     private func join(_ sut: Window) async throws {
         sut.coordinator.editTogether(sut.id)
@@ -111,7 +120,7 @@ struct LiveEditingTabTests {
     @Test("Where the others have another text, unsaved text goes to a tab of its own and this one takes theirs")
     func anotherText() async throws {
         let sut = try await Self.open("select mine")
-        defer { sut.coordinator.teardown() }
+        defer { Self.close(sut) }
         sut.live.answer(.success(FakeLiveQuery("select theirs")))
         try await join(sut)
         #expect(sut.tab?.content.query == "select theirs")
@@ -119,6 +128,42 @@ struct LiveEditingTabTests {
         #expect(sut.coordinator.tabManager.selectedTabId == sut.id)
         #expect(sut.coordinator.tabManager.tabs.last?.content.teamOrigin == nil)
         #expect(sut.queries.notices[sut.id] == .textMoved)
+    }
+
+    @Test("The core drops its copy of the person's text only once the tab for it is in the file")
+    func keepsAfterTheWrite() async throws {
+        let sut = try await Self.open()
+        defer { Self.close(sut) }
+        let query = FakeLiveQuery("select 1")
+        sut.live.answer(.success(query))
+        try await join(sut)
+        let session = try #require(sut.queries.session(for: sut.id))
+
+        query.give(mine: "select mine")
+        session.sync()
+        #expect(query.calls.contains("kept"))
+        let saved = await TabDiskActor.shared.load(connectionId: sut.coordinator.connectionId)
+        #expect(saved?.tabs.map(\.query) == ["select 1", "select mine"])
+    }
+
+    @Test("Where the file can't be written, no tab is left over, the core keeps the text and the session ends")
+    func refusedWrite() async throws {
+        let sut = try await Self.open()
+        defer { Self.close(sut) }
+        let query = FakeLiveQuery("select 1")
+        sut.live.answer(.success(query))
+        try await join(sut)
+        let session = try #require(sut.queries.session(for: sut.id))
+        // The gate of a connection whose saved tabs nobody has read.
+        sut.coordinator.persistence.endSession()
+
+        query.give(mine: "select mine")
+        session.sync()
+        try await waitUntil { sut.queries.session(for: sut.id) == nil }
+        #expect(!query.calls.contains("kept"))
+        #expect(sut.coordinator.tabManager.tabs.map(\.id) == [sut.id])
+        #expect(sut.coordinator.tabManager.selectedTabId == sut.id)
+        #expect(sut.queries.notices[sut.id] == .ended(LiveEditingEnd(code: "sync.live.not_kept", hadJoined: true)))
     }
 
     @Test("A tab as it was saved just takes the text of the others")
@@ -244,6 +289,35 @@ struct LiveEditingTabTests {
         var ran = 0
         sut.coordinator.confirmLiveRun(onTab: sut.id, of: nil) { ran += 1 }
         #expect(ran == 1)
+    }
+
+    @Test("A plan that runs the statement asks when somebody just changed it", arguments: [true, false])
+    func explainAsks(runsStatement: Bool) async throws {
+        let text = "select * from a"
+        let sut = try await Self.open(text)
+        defer { sut.coordinator.teardown() }
+        let gate = RequestRecordingGate(allows: false)
+        sut.coordinator.executionGate = gate
+        let query = FakeLiveQuery(text)
+        sut.live.answer(.success(query))
+        try await join(sut)
+        var asked: [LiveRunWarning] = []
+        sut.queries.confirmsRun = {
+            asked.append($0)
+            return false
+        }
+        // The core has it, and its call waits behind the click.
+        query.receive([LiveEditInfo(NSRange(location: 0, length: 8), "delete")])
+
+        let variant = ExplainVariant(
+            id: "x", label: "x", sqlPrefix: runsStatement ? "EXPLAIN ANALYZE" : "EXPLAIN", format: .plainText
+        )
+        await sut.coordinator.runExplain(onTab: sut.id, variant: variant)?.value
+        try await waitUntil { asked.count == (runsStatement ? 1 : 0) }
+
+        #expect(asked == (runsStatement ? [.justChanged] : []))
+        #expect(sut.tab?.content.query == "delete from a")
+        #expect(await gate.requests.count == (runsStatement ? 0 : 1))
     }
 
     @Test("Start Over asks the server once, then joins")

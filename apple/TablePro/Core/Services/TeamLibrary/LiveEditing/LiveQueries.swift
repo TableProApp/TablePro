@@ -38,6 +38,8 @@ internal final class LiveQueries: ObservableObject {
     // After `sessions` changed, for the editor.
     let sessionsChanged = PassthroughSubject<Void, Never>()
     weak var tabs: (any LiveTabOwner)?
+    // Whether the person runs it all the same.
+    var confirmsRun: @MainActor (LiveRunWarning) async -> Bool = { _ in false }
 
     private let engine: @MainActor () async throws -> any LiveEditingEngine
     private let peopleChanged: @MainActor (LiveQuerySession, [LivePersonInfo]) -> Void

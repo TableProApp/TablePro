@@ -32,10 +32,12 @@ extension MainContentCoordinator: LiveTabOwner {
             keepsTitle: true,
             databaseName: tab.tableContext.databaseName
         )
+        let added = tabManager.selectedTabId
         tabManager.selectedTabId = selected
-        // The core drops its copy of the text next.
-        persistence.saveAggregatedSync()
-        return true
+        // The core drops its copy of the text next. It keeps it where this one isn't on the disk, and offers it again.
+        if persistence.saveAggregatedSync() { return true }
+        if let added, added != selected { closeTabsForRemovedObjects(ids: [added]) }
+        return false
     }
 }
 
@@ -111,6 +113,15 @@ extension MainContentCoordinator {
             left: { announcer.forget($0) }
         )
         queries.tabs = self
+        queries.confirmsRun = { [weak self] warning in
+            let question = LiveQueryText.runQuestion(warning)
+            return await AlertHelper.confirm(
+                title: question.title,
+                message: question.message,
+                confirmButton: String(localized: "Run"),
+                window: self?.contentWindow
+            )
+        }
         teamLibrary.$liveVaultIDs.removeDuplicates().assign(to: &queries.$vaultIDs)
         return queries
     }
@@ -139,14 +150,8 @@ extension MainContentCoordinator {
             run()
             return
         }
-        let question = LiveQueryText.runQuestion(warning)
         Task {
-            guard await AlertHelper.confirm(
-                title: question.title,
-                message: question.message,
-                confirmButton: String(localized: "Run"),
-                window: contentWindow
-            ), tabManager.selectedTabId == tabId, !tabExecution.isExecuting(tabId) else { return }
+            guard await liveQueries.confirmsRun(warning), tabManager.selectedTabId == tabId, !tabExecution.isExecuting(tabId) else { return }
             run()
         }
     }

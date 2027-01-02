@@ -139,6 +139,8 @@ internal enum LiveQueryText {
             String(localized: "The vault's key changed while you were typing.")
         case "sync.live.open_here":
             String(localized: "The query is being edited together in another tab.")
+        case "sync.live.not_kept":
+            String(localized: "The others have another text, and TablePro couldn't keep yours in a tab of its own.")
         case "sync.live.starting":
             String(localized: "Somebody else is starting it. Try again in a moment.")
         case "sync.live.gone", "sync.not_found":
