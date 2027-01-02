@@ -115,10 +115,14 @@ async fn pages_by_key_reach_every_row_once_past_what_json_keeps() {
             let ids: Vec<Value> = page.result.rows.iter().map(|row| row[0].clone()).collect();
             let full = ids.len() == 7;
             seen.extend(ids);
-            match page.next {
-                Some(next) if full => position = next,
-                _ => break,
+            if !full {
+                break;
             }
+            // A sorted table is paged by offset, which the page doesn't hand back.
+            position = match sort.is_empty() {
+                true => page.next.expect("a full page names the next one"),
+                false => PagePosition::Offset(seen.len() as u64),
+            };
             assert!(seen.len() <= 25, "a page came twice: {seen:?}");
         }
         if !sort.is_empty() {

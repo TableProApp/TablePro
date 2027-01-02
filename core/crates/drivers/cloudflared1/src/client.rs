@@ -39,6 +39,7 @@ enum HttpClient {
 pub(crate) struct D1Client {
     http: HttpClient,
     query: Uri,
+    databases: Uri,
     authorization: HeaderValue,
     agent: HeaderValue,
 }
@@ -65,10 +66,13 @@ impl D1Client {
         let account = username.trim();
         let database = target.database.as_deref().unwrap_or_default().trim();
         let service = route.service_url();
-        let path = format!("/client/v4/accounts/{account}/d1/database/{database}/raw");
-        let query = format!("{service}{path}")
-            .parse::<Uri>()
-            .map_err(|error| DriverError::Protocol(format!("{service}{path} is not a URL: {error}")))?;
+        let url = |path: String| {
+            format!("{service}{path}")
+                .parse::<Uri>()
+                .map_err(|error| DriverError::Protocol(format!("{service}{path} is not a URL: {error}")))
+        };
+        let query = url(format!("/client/v4/accounts/{account}/d1/database/{database}/raw"))?;
+        let databases = url(format!("/client/v4/accounts/{account}/d1/database?per_page=1"))?;
         let token = password.expose_secret();
         let mut authorization =
             HeaderValue::from_str(&format!("Bearer {}", token.trim())).map_err(|_| DriverError::auth(None))?;
@@ -77,6 +81,7 @@ impl D1Client {
         let client = Self {
             http,
             query,
+            databases,
             authorization,
             agent: HeaderValue::from_str(&agent).unwrap_or(HeaderValue::from_static(APPLICATION_NAME)),
         };
@@ -103,8 +108,23 @@ impl D1Client {
         self.answer(stage, &BatchBody { batch }).await
     }
 
+    /// Ask the API something that no database answers. D1 runs one
+    /// statement at a time, so anything about the database itself waits
+    /// for a statement the driver has given up on.
+    pub(crate) async fn reach(&self, stage: RequestStage) -> Result<(), DriverError> {
+        let response = self.send(stage, Method::GET, &self.databases, Bytes::new()).await?;
+        let status = response.status();
+        let bytes = collected(response, stage).await?;
+        match status {
+            StatusCode::OK => Ok(()),
+            _ => Err(api_error(status, serde_json::from_slice(&bytes).unwrap_or_default())),
+        }
+    }
+
     async fn answer(&self, stage: RequestStage, body: &impl Serialize) -> Result<Vec<RawResult>, DriverError> {
-        let response = self.send(stage, body).await?;
+        let body = serde_json::to_vec(body)
+            .map_err(|error| DriverError::Protocol(format!("a request could not be written: {error}")))?;
+        let response = self.send(stage, Method::POST, &self.query, Bytes::from(body)).await?;
         let status = response.status();
         let bytes = collected(response, stage).await?;
         if status != StatusCode::OK {
@@ -118,16 +138,20 @@ impl D1Client {
         Ok(envelope.results())
     }
 
-    async fn send(&self, stage: RequestStage, body: &impl Serialize) -> Result<Response<Incoming>, DriverError> {
-        let body = serde_json::to_vec(body)
-            .map_err(|error| DriverError::Protocol(format!("a request could not be written: {error}")))?;
+    async fn send(
+        &self,
+        stage: RequestStage,
+        method: Method,
+        uri: &Uri,
+        body: Bytes,
+    ) -> Result<Response<Incoming>, DriverError> {
         let request = Request::builder()
-            .method(Method::POST)
-            .uri(self.query.clone())
+            .method(method)
+            .uri(uri.clone())
             .header(CONTENT_TYPE, "application/json")
             .header(USER_AGENT, self.agent.clone())
             .header(AUTHORIZATION, self.authorization.clone())
-            .body(Full::new(Bytes::from(body)))
+            .body(Full::new(body))
             .map_err(|error| DriverError::Protocol(format!("a request could not be written: {error}")))?;
         let answered = match &self.http {
             HttpClient::Plain(client) => client.request(request).await,

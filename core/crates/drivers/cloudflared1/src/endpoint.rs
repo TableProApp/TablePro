@@ -124,11 +124,11 @@ impl D1Endpoint {
         self.route.explain(error).await
     }
 
-    /// A fresh request, asked one trivial question within `bound`.
+    /// Whether the API still answers this token within `bound`.
     pub(crate) async fn check(&self, bound: Duration) -> Result<(), DriverError> {
-        let checking = self.ask(RequestStage::Statement, "SELECT 1");
+        let checking = self.client.reach(RequestStage::Statement);
         match tokio::time::timeout(bound, checking).await {
-            Ok(outcome) => outcome.map(|_| ()),
+            Ok(outcome) => outcome,
             Err(_) => Err(DriverError::Timeout {
                 phase: TimeoutPhase::Probe,
                 server_cancelled: false,

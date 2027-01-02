@@ -51,7 +51,7 @@ A lost link leaves what already landed. D1 keeps no record to ask about a statem
 
 ## Stops and timeouts
 
-`StatementStop::Abandon`. The REST API carries no cancel, so a stop drops the request and stops waiting; the server runs the statement to its own limit. An editor run past its deadline ends `TimedOut { server_cancelled: false }`: the driver cannot know the server stopped, because it did not. A statement that reached its timeout is followed by a `SELECT 1`; if the link does not answer, it is lost.
+`StatementStop::Abandon`. The REST API carries no cancel, so a stop drops the request and stops waiting; the server runs the statement to its own limit. An editor run past its deadline ends `TimedOut { server_cancelled: false }`: the driver cannot know the server stopped, because it did not. D1 runs one statement at a time, so anything asked of the database waits for the one the driver gave up on. The check after a timeout therefore asks the API for the account's list of databases, one a page; if the API does not answer, the link is lost.
 
 ## Editor sessions
 
