@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProMySQLCore
+import TableProPluginKit
 import TableProSQLGrammar
 import TableProSQLVocabulary
 
