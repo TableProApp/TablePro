@@ -296,12 +296,14 @@ struct CloudflareD1OnIOSTests {
             guard exchange.method == "POST", let sql = exchange.sql else {
                 return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
             }
-            if sql.contains("pragma_table_info") {
-                let kind = isTable ? 1 : 0
+            if sql.contains("pragma_table_xinfo") {
+                let definition = isTable ? #""CREATE TABLE t (id INTEGER PRIMARY KEY, t TEXT, n NUMERIC AS (id * 2))""# : "null"
+                let hidden = isTable ? 2 : 0
                 return D1Stub.Reply(body: D1Wire.rows(
-                    ["cid", "name", "type", "notnull", "dflt_value", "pk", "is_table"],
+                    ["cid", "name", "type", "notnull", "dflt_value", "pk", "hidden", "definition"],
                     """
-                    [[0,"id","INTEGER",1,null,1,\(kind)],[1,"t","TEXT",0,null,0,\(kind)],[2,"n","NUMERIC",0,null,0,\(kind)]]
+                    [[0,"id","INTEGER",1,null,1,0,\(definition)],[1,"t","TEXT",0,null,0,0,\(definition)],
+                    [2,"n","NUMERIC",0,null,0,\(hidden),\(definition)]]
                     """
                 ))
             }
@@ -337,6 +339,19 @@ struct CloudflareD1OnIOSTests {
         #expect(result.statusMessage == nil)
         #expect(script.sentSQL.last?.hasSuffix(#" FROM "paged" ORDER BY "id" LIMIT 200 OFFSET 0"#) == true)
         #expect(script.sentSQL.last?.contains(#""paged"."t""#) == false)
+    }
+
+    @Test("A table's generated columns are listed with their expression")
+    func generatedColumnIsListed() async throws {
+        let d1 = plugin(script: pagedTable("generated"))
+        try await d1.connect()
+
+        let columns = try await d1.fetchColumns(table: "generated", schema: nil)
+
+        #expect(columns.map(\.name) == ["id", "t", "n"])
+        #expect(columns.map(\.isGenerated) == [false, false, true])
+        #expect(columns.last?.generationExpression == "id * 2")
+        #expect(columns.last?.generationKind == .virtual)
     }
 
     @Test("A table that changed since its columns were read is read as written")

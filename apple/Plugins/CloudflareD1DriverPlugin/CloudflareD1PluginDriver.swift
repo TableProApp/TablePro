@@ -344,15 +344,18 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
 
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
         let safeTable = escapeStringLiteral(table)
+        // table_info leaves generated columns out.
         let query = """
-            SELECT cid, name, type, "notnull", dflt_value, pk,
-            EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '\(safeTable)' COLLATE NOCASE) AS is_table
-            FROM pragma_table_info('\(safeTable)') ORDER BY cid
+            SELECT cid, name, type, "notnull", dflt_value, pk, hidden,
+            (SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '\(safeTable)' COLLATE NOCASE) AS definition
+            FROM pragma_table_xinfo('\(safeTable)') WHERE hidden <> 1 ORDER BY cid
             """
         let result = try await execute(query: query)
+        let definition = result.rows.first?[safe: 7]?.asText
+        let expressions = SQLiteCheckConstraintParser.generationExpressions(inCreateStatement: definition ?? "")
 
         let columns: [PluginColumnInfo] = result.rows.compactMap { row in
-            guard row.count >= 6,
+            guard row.count >= 7,
                   let name = row[1].asText,
                   let dataType = row[2].asText else {
                 return nil
@@ -361,16 +364,20 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
             let isNullable = row[3].asText == "0"
             let isPrimaryKey = row[5].asText != nil && row[5].asText != "0"
             let defaultValue = cloudflareD1DefaultValueFromCatalog(row[4].asText)
+            let generation = Self.generationKind(hidden: row[6].asText)
 
             return PluginColumnInfo(
                 name: name,
                 dataType: dataType,
                 isNullable: isNullable,
                 isPrimaryKey: isPrimaryKey,
-                defaultValue: defaultValue
+                defaultValue: defaultValue,
+                isGenerated: generation != nil,
+                generationExpression: generation == nil ? nil : expressions[name],
+                generationKind: generation
             )
         }
-        remember(result.rows.first?[safe: 6]?.asText == "1" ? columns : nil, of: table)
+        remember(definition == nil ? nil : columns, of: table)
         return columns
     }
 
@@ -386,9 +393,10 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
 
     private func allColumns(keepsSpellingsApart: Bool) async throws -> [String: [PluginColumnInfo]] {
         let query = """
-            SELECT m.name AS tbl, p.cid, p.name, p.type, p."notnull", p.dflt_value, p.pk
-            FROM sqlite_master m, pragma_table_info(m.name) p
-            WHERE m.type = 'table' AND m.name NOT GLOB 'sqlite_*' AND m.name NOT GLOB '_cf_*'
+            SELECT m.name AS tbl, p.cid, p.name, p.type, p."notnull", p.dflt_value, p.pk, p.hidden,
+            CASE WHEN p.hidden <> 0 THEN m.sql END AS definition
+            FROM sqlite_master m, pragma_table_xinfo(m.name) p
+            WHERE m.type = 'table' AND m.name NOT GLOB 'sqlite_*' AND m.name NOT GLOB '_cf_*' AND p.hidden <> 1
             ORDER BY m.name, p.cid
             """
         let result = try await execute(query: query)
@@ -397,9 +405,10 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         }
 
         var allColumns: [String: [PluginColumnInfo]] = [:]
+        var expressions: [String: [String: String]] = [:]
 
         for row in result.rows {
-            guard row.count >= 7,
+            guard row.count >= 9,
                   let tableName = row[0].asText,
                   let columnName = row[2].asText,
                   let dataType = row[3].asText else {
@@ -410,12 +419,22 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
             let defaultValue = cloudflareD1DefaultValueFromCatalog(row[5].asText)
             let isPrimaryKey = row[6].asText != nil && row[6].asText != "0"
 
+            let generation = Self.generationKind(hidden: row[7].asText)
+            if generation != nil, expressions[tableName] == nil {
+                expressions[tableName] = SQLiteCheckConstraintParser.generationExpressions(
+                    inCreateStatement: row[8].asText ?? ""
+                )
+            }
+
             let column = PluginColumnInfo(
                 name: columnName,
                 dataType: dataType,
                 isNullable: isNullable,
                 isPrimaryKey: isPrimaryKey,
-                defaultValue: defaultValue
+                defaultValue: defaultValue,
+                isGenerated: generation != nil,
+                generationExpression: generation == nil ? nil : expressions[tableName]?[columnName],
+                generationKind: generation
             )
 
             allColumns[tableName, default: []].append(column)
@@ -425,6 +444,14 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
             remember(columns, of: table)
         }
         return allColumns
+    }
+
+    private static func generationKind(hidden: String?) -> GenerationKind? {
+        switch hidden {
+        case "2": .virtual
+        case "3": .stored
+        default: nil
+        }
     }
 
     var providesBulkForeignKeyFetch: Bool { true }
