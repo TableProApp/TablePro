@@ -15484,7 +15484,7 @@ New fingerprint: {2}</value>
     <value>If a statement fails, the ones before it stay.</value>
   </data>
   <data name="CompareUndoesItself" xml:space="preserve">
-    <value>If a statement fails, the script undoes the ones before it.</value>
+    <value>If a statement fails, roll back the transaction if one is still open. Nothing has changed then.</value>
   </data>
   <data name="CompareRefused_one" xml:space="preserve">
     <value>{0:N0} table can't be changed, so it's left as it is.</value>
