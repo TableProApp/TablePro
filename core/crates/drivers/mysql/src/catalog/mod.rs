@@ -104,7 +104,16 @@ pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
     let fraction = facts
         .datetime_precision
         .map(|digits| u8::try_from(digits).unwrap_or(u8::MAX));
-    match facts.data_type.to_ascii_lowercase().as_str() {
+    // StarRocks reports a display width on the data type (`largeint(40)`) where MySQL keeps it only on the column
+    // type, so match on the leading name.
+    let base = facts
+        .data_type
+        .split('(')
+        .next()
+        .unwrap_or(&facts.data_type)
+        .trim()
+        .to_ascii_lowercase();
+    match base.as_str() {
         "tinyint" if scanned.args.as_deref() == Some("1") => ColumnKind::Bool(BoolStorage::Integer),
         "tinyint" => integer(IntegerWidth::W8),
         "smallint" => integer(IntegerWidth::W16),
@@ -451,6 +460,25 @@ mod tests {
             ColumnKind::Integer(IntegerKind {
                 width: IntegerWidth::W64,
                 signed: false
+            })
+        );
+    }
+
+    #[test]
+    fn starrocks_largeint_with_a_display_width_is_a_128_bit_integer() {
+        // StarRocks reports the width on the data type, where MySQL keeps it on the column type only.
+        assert_eq!(
+            classify(&facts("largeint(40)", "largeint(40)")),
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
+            })
+        );
+        assert_eq!(
+            classify(&facts("largeint", "largeint")),
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
             })
         );
     }

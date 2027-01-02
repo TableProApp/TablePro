@@ -217,7 +217,7 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
-        let parsed = parse_type(SqlGrammar::MySql, text, MAX_TYPE_LEN)?;
+        let parsed = parse_type(self.grammar(), text, MAX_TYPE_LEN)?;
         let spelled = catalog_spelling(&parsed.text);
         let declared = spelled.as_str();
         let data_type = data_type_of(declared);
@@ -249,7 +249,7 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
-        let parsed = parse_expression(SqlGrammar::MySql, text, MAX_EXPRESSION_LEN)?;
+        let parsed = parse_expression(self.grammar(), text, MAX_EXPRESSION_LEN)?;
         Ok(SqlExpression::from_catalog_text(parsed.text))
     }
 
