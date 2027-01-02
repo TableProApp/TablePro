@@ -18,9 +18,18 @@ public sealed partial class ObjectSidebar
 
     private async Task RealizeStructureAsync(ObjectNode node)
     {
+        if (await ReadStructureAsync(node).ConfigureAwait(true))
+        {
+            MarkOpen(node.Children);
+            OpenRows(node.Children);
+        }
+    }
+
+    private async Task<bool> ReadStructureAsync(ObjectNode node)
+    {
         if (node.Entry is not { } entry || _session is not { } session)
         {
-            return;
+            return false;
         }
 
         node.HasUnrealizedChildren = false;
@@ -33,22 +42,22 @@ public sealed partial class ObjectSidebar
         catch (TableProException exception)
         {
             // Expanding the row again reads it again.
-            node.Children.Clear();
+            ClearRows(node.Children);
             node.Children.Add(new ObjectNode(ObjectNodeKind.Note, Strings.Error(exception.Error)) { Icon = Symbol.Important });
             node.HasUnrealizedChildren = true;
-            return;
+            return false;
         }
         catch (ObjectDisposedException)
         {
-            return;
+            return false;
         }
 
         if (!Holds(session))
         {
-            return;
+            return false;
         }
 
-        node.Children.Clear();
+        ClearRows(node.Children);
         node.Children.Add(StructureFolder(entry, "StructureColumns", structure.Columns.Select(column => ColumnNode(entry, column))));
         if (IsTableKind(entry.Kind) || structure.Indexes.Count > 0)
         {
@@ -60,6 +69,8 @@ public sealed partial class ObjectSidebar
             node.Children.Add(StructureFolder(
                 entry, "StructureForeignKeys", structure.ForeignKeys.Select(key => ForeignKeyNode(entry, key))));
         }
+
+        return true;
     }
 
     private static ObjectNode StructureFolder(ObjectEntry owner, string title, IEnumerable<ObjectNode> parts)

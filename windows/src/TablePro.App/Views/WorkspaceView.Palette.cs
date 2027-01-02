@@ -122,13 +122,13 @@ public sealed partial class WorkspaceView
     }
 
     // A tab in the connection's own database names none, so it follows a later change of that database.
-    internal void OpenQueryIn(string sql, string? database)
+    internal void OpenQueryIn(string sql, string? database, bool stopsAtError = false)
     {
         ArgumentNullException.ThrowIfNull(sql);
         var tabDatabase = database is null || _session is not { Layout: not DatabaseLayout.OneDatabase } session
             ? _database.Default
             : string.Equals(database, session.Database ?? _database.Listed, StringComparison.Ordinal) ? null : database;
-        AddQuery(sql, NextQueryTitle(), null, tabDatabase);
+        AddQuery(sql, NextQueryTitle(), null, tabDatabase, stopsAtError: stopsAtError);
     }
 
     private void CommitObject(PaletteItem item, PaletteCommitIntent intent)

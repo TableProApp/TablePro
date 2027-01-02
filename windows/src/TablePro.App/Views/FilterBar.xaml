@@ -51,7 +51,7 @@
             <StackPanel x:Name="RulesPanel" Spacing="4" />
         </ScrollViewer>
 
-        <!-- The same columns as a rule row, so the condition lines up with the values above it. -->
+        <!-- The columns of a rule row without its last one, since an empty column still takes its spacing. -->
         <Grid x:Name="RawSqlRow" Grid.Row="2" ColumnSpacing="8" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="RawLabelColumn" Width="180" />
@@ -59,7 +59,6 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Uid="FilterRawSqlLabel" VerticalAlignment="Center" />

@@ -588,6 +588,10 @@ impl Core {
         self.registry.clone()
     }
 
+    pub(crate) fn deleter(&self) -> Arc<dyn SecretDeleter> {
+        self.deleter.clone()
+    }
+
     pub(crate) fn writes(&self) -> LibraryWrites {
         self.writes.clone()
     }

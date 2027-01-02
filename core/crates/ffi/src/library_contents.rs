@@ -43,6 +43,10 @@ pub struct LibraryContents {
     pub unreadable: Vec<String>,
     // SSH and credential profiles this build cannot read, kept the same way.
     pub unreadable_profiles: Vec<String>,
+    // The connections another device deleted, until `forget_deleted_elsewhere` names them: what the app keeps for them goes
+    // as for one deleted here. One that only left this device, as with another account, is not among them (core ADR 0170).
+    // A host that tags the file goes by them only once it vouches for `digest`.
+    pub deleted_elsewhere: Vec<String>,
     // SHA-256 in hex of the exact bytes this came from, to check the host's tag against; a read vouches for nothing.
     pub digest: Option<String>,
 }
@@ -90,6 +94,7 @@ impl ConnectionLibrary {
                     .collect(),
                 unreadable: list.unreadable.iter().map(Uuid::to_string).collect(),
                 unreadable_profiles: list.unreadable_profiles.iter().map(Uuid::to_string).collect(),
+                deleted_elsewhere: read.deleted_elsewhere.iter().map(Uuid::to_string).collect(),
                 digest: read.digest,
             })
         })

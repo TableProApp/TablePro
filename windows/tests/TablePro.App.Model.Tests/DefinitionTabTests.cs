@@ -296,6 +296,8 @@ internal sealed class DefinitionSession : ITabSession
         CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public bool ChangesCatalog(string sql) => throw new NotSupportedException();
+
     public RunGate GateRun(string sql) => throw new NotSupportedException();
 
     public ScriptPlan PlanScript(string sql) => throw new NotSupportedException();

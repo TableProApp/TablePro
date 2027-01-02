@@ -12,6 +12,13 @@ pub struct SchemaSide<'a> {
     /// Tables that are there and could not be read. The other side's
     /// table of the same name is neither created nor dropped.
     pub unreadable: &'a [TableRef],
+    /// Views, sequences and the like, which no table can share a name
+    /// with.
+    pub other_kinds: &'a [TableRef],
+    /// Whether the side is known to hold no table the login cannot see.
+    /// Without it, a table only the other side has is neither dropped
+    /// nor created.
+    pub complete: bool,
 }
 
 impl<'a> SchemaSide<'a> {

@@ -11,7 +11,7 @@ use super::form::opens_file;
 use super::{ConnectionLibrary, ConnectionRecord, LibraryWrites, secret_error};
 use crate::drivers::AuthModeTag;
 use crate::error::CoreError;
-use crate::host::SecretDeletionTag;
+use crate::host::{SecretDeleter, SecretDeletionTag};
 use crate::runtime::on_runtime;
 
 // A kind as the vault held it before a save, None for no value or one that could not be read.
@@ -70,6 +70,17 @@ pub(crate) async fn keep_proved_secrets(
     }
 }
 
+pub(crate) fn deleting(deleter: Arc<dyn SecretDeleter>) -> impl FnMut(SecretOwner) -> bool + Send + 'static {
+    move |owner| match deleter.delete_secrets(owner) {
+        // Secrets another app keeps are that app's to delete, so the list lets them go too.
+        Ok(SecretDeletionTag::Deleted | SecretDeletionTag::NotOwned) => true,
+        Err(error) => {
+            tracing::warn!(%error, kind = ?owner.kind, "kept a removed record's secrets for the next library write");
+            false
+        }
+    }
+}
+
 impl ConnectionLibrary {
     pub(crate) async fn delete_secrets(&self, ids: Vec<Uuid>) -> Result<(), CoreError> {
         let vault = self.secrets.clone();
@@ -84,15 +95,7 @@ impl ConnectionLibrary {
 
     // A library write calls it while it holds the store's lock, on the blocking thread the write runs on.
     pub(crate) fn secret_deleter(&self) -> impl FnMut(SecretOwner) -> bool + Send + 'static {
-        let deleter = self.deleter.clone();
-        move |owner| match deleter.delete_secrets(owner) {
-            // Secrets another app keeps are that app's to delete, so the list lets them go too.
-            Ok(SecretDeletionTag::Deleted | SecretDeletionTag::NotOwned) => true,
-            Err(error) => {
-                tracing::warn!(%error, kind = ?owner.kind, "kept a removed record's secrets for the next library write");
-                false
-            }
-        }
+        deleting(self.deleter.clone())
     }
 
     // A secret the store cannot read stops the copy, which would otherwise fail to connect for no reason it shows.

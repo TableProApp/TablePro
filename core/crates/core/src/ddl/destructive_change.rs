@@ -1,9 +1,13 @@
 use super::TableRebuild;
 
-/// A part of a structure save that loses data, or drops something the
-/// save has to make again, named in the review before it runs.
+/// A part of a structure save or a schema sync that loses data, or drops
+/// something it has to make again, named in the review before it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DestructiveChange {
+    /// The table goes with its rows. Only a schema sync drops one.
+    DropTable {
+        table: String,
+    },
     /// The rows are copied into a new table and the old one dropped.
     RebuildTable(TableRebuild),
     DropColumn {

@@ -101,7 +101,7 @@ public sealed class TableFilterMemoryTests : IDisposable
         memory.Remember(deleted, null, Artist, ByName);
         memory.Remember(other, "shop", Artist, ByName);
 
-        memory.ForgetConnection(deleted);
+        Assert.True(memory.ForgetConnections([deleted]));
 
         var again = new TableFilterMemory(Path);
         Assert.Null(again.Recall(deleted, "shop", Artist));

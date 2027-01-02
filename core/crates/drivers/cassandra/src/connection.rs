@@ -264,6 +264,14 @@ impl Connection for CqlConnection {
         .await
     }
 
+    async fn lists_every_table(&self, _scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        self.read(
+            options,
+            |link, _| async move { catalog::lists_every_table(&link).await },
+        )
+        .await
+    }
+
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {
         let table = self.catalog_table(table)?;
         self.read(options, move |link, _| async move {

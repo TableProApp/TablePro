@@ -13,9 +13,9 @@ import TableProSQLQuoting
 
 nonisolated enum MSSQLTableDefinitionSQL {
     static func createTable(_ definition: PluginCreateTableDefinition, schema: String) -> String? {
-        guard let createTable = createTableStatement(definition, schema: schema) else { return nil }
+        guard let createTable = createTableStatement(definition, schema: schema),
+              let indexes = indexStatements(definition, schema: schema) else { return nil }
         var sql = createTable + ";"
-        let indexes = indexStatements(definition, schema: schema)
         if !indexes.isEmpty {
             sql += "\n\n" + indexes.joined(separator: ";\n") + ";"
         }
@@ -25,14 +25,15 @@ nonisolated enum MSSQLTableDefinitionSQL {
     /// Column descriptions ride only here: ``createTable(_:schema:)`` keeps the shape an older app
     /// already sends.
     static func createTableStatements(_ definition: PluginCreateTableDefinition, schema: String) -> [String]? {
-        guard let createTable = createTableStatement(definition, schema: schema) else { return nil }
+        guard let createTable = createTableStatement(definition, schema: schema),
+              let indexes = indexStatements(definition, schema: schema) else { return nil }
         let descriptions = definition.columns.compactMap { column -> String? in
             guard let comment = column.comment, !comment.isEmpty else { return nil }
             return columnDescriptionStatement(
                 schema: schema, table: definition.tableName, column: column.name, comment: comment
             )
         }
-        return [createTable] + indexStatements(definition, schema: schema) + descriptions
+        return [createTable] + indexes + descriptions
     }
 
     private static func createTableStatement(_ definition: PluginCreateTableDefinition, schema: String) -> String? {
@@ -61,9 +62,11 @@ nonisolated enum MSSQLTableDefinitionSQL {
         return "CREATE TABLE \(table) (\n  " + parts.joined(separator: ",\n  ") + "\n)"
     }
 
-    private static func indexStatements(_ definition: PluginCreateTableDefinition, schema: String) -> [String] {
+    private static func indexStatements(_ definition: PluginCreateTableDefinition, schema: String) -> [String]? {
         let table = qualifiedTable(definition.tableName, schema: schema)
-        return definition.indexes.map { indexDefinition($0, qualifiedTable: table) }
+        let indexes = definition.indexes.filter { $0.whereClause != MSSQLSchemaQueries.unreadIndexFilter }
+        let statements = indexes.compactMap { indexDefinition($0, qualifiedTable: table) }
+        return statements.count == indexes.count ? statements : nil
     }
 
     // MARK: - Descriptions
@@ -156,7 +159,7 @@ nonisolated enum MSSQLTableDefinitionSQL {
             definition += " \(clause)"
         }
         definition += column.isNullable ? " NULL" : " NOT NULL"
-        if let defaultValue = column.defaultValue {
+        if let defaultValue = column.defaultValue, defaultValue != MSSQLSchemaQueries.unreadDefault {
             guard let expression = MSSQLDefinitionText.expression(defaultValue) else { return nil }
             definition += " DEFAULT \(expression)"
         }
@@ -261,13 +264,15 @@ nonisolated enum MSSQLTableDefinitionSQL {
         if writesIdentity, let identity = identity(of: column), identity.clause == nil {
             return MSSQLDefinitionRefusal.identity(column.name, identity.specification).reason
         }
-        if writesDefault, let value = column.defaultValue, MSSQLDefinitionText.expression(value) == nil {
+        // A new table is created without a default that isn't readable, so that one isn't refused here.
+        if writesDefault, let value = column.defaultValue, value != MSSQLSchemaQueries.unreadDefault,
+           MSSQLDefinitionText.expression(value) == nil {
             return MSSQLDefinitionRefusal.columnDefault(column.name).reason
         }
         return nil
     }
 
-    static func indexDefinition(_ index: PluginIndexDefinition, qualifiedTable: String) -> String {
+    static func indexDefinition(_ index: PluginIndexDefinition, qualifiedTable: String) -> String? {
         let columns = index.columns.map { quoteIdentifier($0) }.joined(separator: ", ")
         let unique = index.isUnique ? "UNIQUE " : ""
         let kind: String
@@ -276,7 +281,10 @@ nonisolated enum MSSQLTableDefinitionSQL {
         case "NONCLUSTERED": kind = "NONCLUSTERED "
         default: kind = ""
         }
-        return "CREATE \(unique)\(kind)INDEX \(quoteIdentifier(index.name)) ON \(qualifiedTable) (\(columns))"
+        let statement = "CREATE \(unique)\(kind)INDEX \(quoteIdentifier(index.name)) ON \(qualifiedTable) (\(columns))"
+        guard let filter = index.whereClause, !filter.isEmpty else { return statement }
+        guard filter != MSSQLSchemaQueries.unreadIndexFilter else { return nil }
+        return MSSQLDefinitionText.expression(filter).map { "\(statement) WHERE \($0)" }
     }
 
     // The referenced table is schema-qualified: unqualified, it resolves against the login's default schema.

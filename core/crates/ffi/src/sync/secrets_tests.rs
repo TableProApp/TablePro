@@ -14,6 +14,7 @@ use tablepro_sync_testing::service::{Policies, ScopeOwner};
 use tablepro_sync_testing::{FakeDeviceStore, FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
+use super::super::deleted_secrets::DeletedSecrets;
 use super::super::keys::{KeyStateInfo, SessionPhaseTag};
 use super::super::open::OpenParts;
 use super::super::profile_handover::ProfileHandover;
@@ -290,6 +291,12 @@ impl Mac {
             team_library: None,
             secrets: Some(secrets),
             handover,
+            deleted_secrets: Some(DeletedSecrets {
+                store: core.connection_store().unwrap(),
+                writes: core.writes(),
+                deleter: core.deleter(),
+                tasks: tasks.clone(),
+            }),
         };
         let opener = tasks.clone();
         let service = tasks
@@ -1205,4 +1212,107 @@ async fn a_pulled_credential_profile_deletion_hands_its_user_and_password_to_a_l
     assert_eq!(untouched.details.credential_profile_id, Some(kept.to_string()));
     assert_eq!(pc.profile_secret(kept, "password").as_deref(), Some("reader-secret"));
     assert_eq!(pc.vault_password(&other).await.as_deref(), Some("swordfish"));
+}
+
+impl Mac {
+    async fn delete(&self, connection: &str) {
+        self.core
+            .library()
+            .unwrap()
+            .delete(connection.to_owned())
+            .await
+            .unwrap();
+    }
+
+    async fn until_password_gone(&self, connection: &str) -> Option<String> {
+        for _ in 0..200 {
+            self.vault_password(connection).await.as_ref()?;
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        self.vault_password(connection).await
+    }
+}
+
+// With passwords off sync no envelope's deletion takes the password, so the connection's own does.
+#[tokio::test]
+async fn a_connection_another_device_deleted_takes_this_device_s_own_password_along() {
+    let tasks = runtime::tasks().unwrap();
+    let server = server_now();
+    let account = AccountId(Uuid::new_v4());
+    server.set_policies(Policies {
+        password_sync: false,
+        ..Policies::default()
+    });
+    let mac = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww4").await;
+    let deleted = mac.save("prod", "db.internal", "hunter2").await;
+    let kept = mac.save("staging", "staging.internal", "swordfish").await;
+    mac.first_upload(&server).await;
+    let pc = Mac::open_as(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5", Keeper::Core).await;
+    pc.approved_by(&mac, &server).await;
+    pc.pass().await;
+    pc.save_password(&deleted, "typed-here").await;
+    pc.save_password(&kept, "typed-here-too").await;
+
+    mac.delete(&deleted).await;
+    mac.pass().await;
+    pc.pass().await;
+    let library = pc.core.library().unwrap();
+    let contents = library.library_contents().await.unwrap();
+
+    assert_eq!(
+        contents
+            .connections
+            .iter()
+            .map(|record| &record.connection.id)
+            .collect::<Vec<_>>(),
+        [&kept.to_lowercase()]
+    );
+    assert_eq!(contents.deleted_elsewhere, [deleted.to_lowercase()]);
+    assert_eq!(pc.until_password_gone(&deleted).await, None);
+    assert_eq!(pc.vault_password(&kept).await.as_deref(), Some("typed-here-too"));
+}
+
+// The Mac's file carries a tag, so its passwords go only once the app checked the file that names them.
+#[tokio::test]
+async fn a_host_that_vouches_for_the_file_keeps_the_password_until_it_did() {
+    let tasks = runtime::tasks().unwrap();
+    let server = server_now();
+    let account = AccountId(Uuid::new_v4());
+    server.set_policies(Policies {
+        password_sync: false,
+        ..Policies::default()
+    });
+    let mac = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww4").await;
+    let deleted = mac.save("prod", "db.internal", "hunter2").await;
+    mac.first_upload(&server).await;
+    let other = Mac::open_as(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5", Keeper::Core).await;
+    other
+        .core
+        .report_library_writes(SecretString::from("the host's key"))
+        .unwrap();
+    other.approved_by(&mac, &server).await;
+    other.pass().await;
+    other.save_password(&deleted, "typed-here").await;
+    let library = other.core.library().unwrap();
+    let before = library.library_contents().await.unwrap().digest;
+
+    mac.delete(&deleted).await;
+    mac.pass().await;
+    other.pass().await;
+    let named = library.library_contents().await.unwrap();
+    let unvouched = library
+        .forget_deleted_elsewhere(named.deleted_elsewhere.clone(), before)
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let kept = other.vault_password(&deleted).await;
+    library
+        .forget_deleted_elsewhere(named.deleted_elsewhere.clone(), named.digest)
+        .await
+        .unwrap();
+
+    assert_eq!(named.deleted_elsewhere, [deleted.to_lowercase()]);
+    assert!(unvouched.is_err());
+    assert_eq!(kept.as_deref(), Some("typed-here"));
+    assert_eq!(other.vault_password(&deleted).await, None);
+    assert!(library.library_contents().await.unwrap().deleted_elsewhere.is_empty());
 }

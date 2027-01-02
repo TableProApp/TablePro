@@ -46,9 +46,13 @@ internal struct TransientConnectionLedger {
             savedIds: Set(saved.map(\.id)),
             unreadableIds: library.unreadableConnectionIds
         ) else { return }
-        var recorded = ids
-        guard recorded.insert(connection.id).inserted else { return }
-        write(recorded)
+        record([connection.id])
+    }
+
+    func record(_ unsaved: Set<UUID>) {
+        let recorded = ids
+        guard !unsaved.isSubset(of: recorded) else { return }
+        write(recorded.union(unsaved))
     }
 
     /// Purges the ids no window can reach any more: recorded, not saved since, not unreadable, and

@@ -17,7 +17,7 @@ mod reads;
 mod tunnel;
 mod values;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
@@ -98,6 +98,8 @@ pub struct LibraryAdapter {
     // Set by a batch the store refused, which the engine then applies one change at a time: each of those checks
     // against the same read, until the next read.
     retrying: Mutex<bool>,
+    // The deletions the provider named since the last read.
+    deleted: Mutex<HashSet<Uuid>>,
 }
 
 impl LibraryAdapter {
@@ -119,6 +121,7 @@ impl LibraryAdapter {
                     publisher,
                     seen: Mutex::new(None),
                     retrying: Mutex::new(false),
+                    deleted: Mutex::new(HashSet::new()),
                 }) as Arc<dyn RecordAdapter>
             })
             .collect()
@@ -320,6 +323,7 @@ fn settled(
     names: DriverNames,
     projects: bool,
     list: &ConnectionList,
+    deleted: &HashSet<Uuid>,
     changes: Vec<LocalChange>,
 ) -> Option<Vec<LibraryChange>> {
     let mut settled = Vec::with_capacity(changes.len());
@@ -337,6 +341,7 @@ fn settled(
             continue;
         };
         settled.push(match fields {
+            None if kind == Kind::Connection && deleted.contains(&id) => LibraryChange::ConnectionDeleted(id),
             None => gone(kind, id),
             Some(fields) => put(kind, names, projects, list, id, &fields)?,
         });
@@ -573,7 +578,12 @@ impl RecordAdapter for LibraryAdapter {
         );
         *lock(&self.seen) = Some(seen(&records));
         *lock(&self.retrying) = false;
+        lock(&self.deleted).clear();
         Ok(records)
+    }
+
+    fn deleted_elsewhere(&self, record_ids: &[String]) {
+        *lock(&self.deleted) = record_ids.iter().filter_map(|id| parse_uuid(id)).collect();
     }
 
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
@@ -588,6 +598,7 @@ impl RecordAdapter for LibraryAdapter {
         };
         let (store, kind, names, projects, publisher) =
             (self.store.clone(), self.kind, self.names, self.projects, self.publisher);
+        let deleted = lock(&self.deleted).clone();
         let (written, changed, refused, expected) = blocking(move || {
             let (mut changed, mut refused) = (false, false);
             let written = store.apply_synced_blocking(|list| {
@@ -599,7 +610,7 @@ impl RecordAdapter for LibraryAdapter {
                         return Vec::new();
                     }
                 }
-                settled(kind, names, projects, list, changes).unwrap_or_else(|| {
+                settled(kind, names, projects, list, &deleted, changes).unwrap_or_else(|| {
                     refused = true;
                     Vec::new()
                 })

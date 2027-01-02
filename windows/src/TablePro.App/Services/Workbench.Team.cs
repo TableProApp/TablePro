@@ -15,6 +15,7 @@ internal sealed partial class Workbench
     // miss items still has its rows, and an approval names no team, so all of them wait until every team shows its own.
     private void ForgetGoneTeamRows(TeamLibraryModel library)
     {
+        TableMemories.ForgetGoneTeamRows(library);
         if (library.LoadFailure is null && library.Owner is not null && !library.Teams.Any(TeamEncryptions.MayMissItems))
         {
             (_teamRows ??= new TeamRowLogins(this)).Approvals.Retain([.. library.Connections.Select(row => row.Id)]);

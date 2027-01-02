@@ -34,6 +34,7 @@ mod saved_query_database;
 pub mod store_identity;
 mod stored_id;
 pub mod table_folders;
+mod table_scopes;
 mod tag_name_error;
 pub mod team_library;
 mod unix_time;

@@ -32,6 +32,14 @@ pub(super) async fn table_comment(client: &Client, relation: &str) -> Result<Opt
     }
 }
 
+/// An admin has every privilege on every table.
+pub(crate) async fn cockroach_login_is_admin(client: &Client) -> Result<bool, DriverError> {
+    let sql = "SELECT pg_catalog.pg_has_role(current_user, 'admin', 'MEMBER')";
+    let rows = text_rows(client, sql, &[]).await?;
+    rows.first()
+        .map_or(Ok(false), |row| row.try_get(0).map_err(decode_error("pg_roles")))
+}
+
 async fn table_name(client: &Client, relation: &str) -> Result<Option<String>, DriverError> {
     text_rows(client, TABLE_NAME_SQL, &[relation])
         .await?

@@ -272,6 +272,9 @@
                 <MenuFlyoutItem x:Uid="MenuERDiagram" x:Name="MenuERDiagram" AutomationProperties.AutomationId="MenuERDiagram" Click="OnERDiagram" IsEnabled="False">
                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE9D9;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <MenuFlyoutItem x:Uid="MenuCompareSchema" x:Name="MenuCompareSchema" AutomationProperties.AutomationId="MenuCompareSchema" Click="OnCompareSchema" IsEnabled="False">
+                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="Switch" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuServerSettings" x:Name="MenuServerSettings" AutomationProperties.AutomationId="MenuServerSettings" Click="OnServerSettings" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="List" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>

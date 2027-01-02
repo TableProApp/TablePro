@@ -36,6 +36,15 @@ public interface IQueryTabView
 
     void ShowRefused();
 
+    // The script stopped halfway and the tab rolled it back.
+    void ShowScriptUndone();
+
+    // The script stopped, and the tab's connection is not as it was before.
+    void ShowScriptNotUndone();
+
+    // The script was not sent: its own rollback would take the person's open transaction along.
+    void ShowScriptNeedsNoTransaction();
+
     // The run was not sent, since what the tab had set up went with its connection.
     void ShowSessionLost(SessionLoss loss);
 
@@ -111,6 +120,12 @@ internal sealed record LeavingEditor(ITabEditor Editor, string? Database, bool T
 // One editor connection for the tab, so a transaction holds from one run to the next.
 public sealed partial class QueryTab : IWorkspaceTab
 {
+    // How the core writes it around a SQLite table change (core/crates/core/src/ddl/rebuild_script.rs).
+    private const string ForeignKeysOff = "PRAGMA foreign_keys = OFF";
+
+    // How a compare's script for SQL Server begins (core/crates/drivers/mssql/src/ddl.rs).
+    private const string UndoesItself = "SET XACT_ABORT ON";
+
     // What File, Open file takes as SQL, as the picker lists them.
     private static readonly string[] SqlExtensions = [".sql", ".psql", ".pgsql"];
 
@@ -119,6 +134,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     private readonly IResultsView _results;
     private readonly DataModel _dataModel;
     private readonly Func<AppSettings> _settings;
+    private readonly bool _stopsAtError;
     private readonly IHistoryRecorder? _history;
     private readonly IQueryFileView? _files;
     private readonly IResultEditView? _resultView;
@@ -142,6 +158,9 @@ public sealed partial class QueryTab : IWorkspaceTab
     private bool _sorting;
     private bool _confirming;
     private bool _switching;
+
+    // The open transaction changed the catalog, which shows once it commits.
+    private bool _catalogWaits;
     private string? _listedDefault;
     private SqlFileFormat _format = SqlFileFormat.Utf8;
     private SqlFileStamp? _stamp;
@@ -174,7 +193,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         bool? wrapText = null,
         TeamQueryOrigin? teamQuery = null,
         TeamLibraryModel? teams = null,
-        ITeamQueryView? teamView = null)
+        ITeamQueryView? teamView = null,
+        bool stopsAtError = false)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(session);
@@ -192,6 +212,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         _resultView = resultEdits;
         _teams = teams;
         _teamView = teamView;
+        _stopsAtError = stopsAtError;
         _rowEditing = new RowEditing(this, _work);
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = wrapText ?? settings().GridWrapText;
@@ -231,6 +252,9 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     // A run the user started ended, cancelled or not; a sort or a commit is not one.
     public event EventHandler<RunEnd>? RunEnded;
+
+    // What a run or a commit did to the catalog can be read now, so the sidebar lists it again.
+    public event EventHandler? CatalogChanged;
 
     // Whether the tab's grid wraps long values, which the View menu and the header menu turn on and off.
     public bool WrapsText { get; private set; }
@@ -399,6 +423,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         TeamQuery = TeamQuery,
         FoldedLines = _view.FoldedLines is { Count: > 0 } folded ? [.. folded] : null,
         WrapText = WrapsText,
+        StopsAtError = _stopsAtError,
     };
 
     // The server rolls the transaction back once the app ends, so a relaunch can say so.
@@ -420,6 +445,12 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         var selected = _view.SelectedText;
+        if (RollsBackTheOpenTransaction(string.IsNullOrWhiteSpace(selected) ? _view.DocumentText : selected))
+        {
+            _view.ShowScriptNeedsNoTransaction();
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(selected))
         {
             await RunTypedAsync(selected, _view.SelectedTextStart).ConfigureAwait(true);
@@ -829,6 +860,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         // The run replaces the rows the result's edits name, which were asked about first.
         ReleaseResult();
         RunEnd? ended = null;
+        var catalogChanged = false;
         var began = Stopwatch.GetTimestamp();
         SetRunning(true);
         try
@@ -883,6 +915,8 @@ public sealed partial class QueryTab : IWorkspaceTab
                 }
 
                 await AfterRunAsync(lossTold).ConfigureAwait(true);
+                // Typed text can hold several statements, and the ones before a failure stay; a commit that fails keeps none.
+                catalogChanged = ChangedCatalog(sql, typed: record) && (record || _results.Outcome is not QueryOutcome.Failed);
                 await BindResultAsync(sql, cancellationToken).ConfigureAwait(true);
             }
         }
@@ -905,6 +939,11 @@ public sealed partial class QueryTab : IWorkspaceTab
         if (ended is not null && !_work.IsClosed)
         {
             RunEnded?.Invoke(this, ended);
+        }
+
+        if (catalogChanged && !_work.IsClosed)
+        {
+            CatalogChanged?.Invoke(this, EventArgs.Empty);
         }
 
         // After the tab is idle, and inside its work, so a close waits for the write before the session goes.
@@ -1022,6 +1061,10 @@ public sealed partial class QueryTab : IWorkspaceTab
         _scriptRun = null;
     }
 
+    private bool RollsBackTheOpenTransaction(string text) =>
+        _stopsAtError && WorkspaceNotices.Holds(Transaction)
+        && (text.Contains(ForeignKeysOff, StringComparison.Ordinal) || text.Contains(UndoesItself, StringComparison.Ordinal));
+
     // Each batch is judged on its own, as the Linux app judges the batches it sends: Read-Only keeps the writes back
     // and runs the rest, and nothing is opened for a script it keeps back whole.
     private async Task RunScriptAsync(string text, ScriptPlan plan)
@@ -1050,6 +1093,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         HistoryRun? ran = null;
         ReleaseResult();
         RunEnd? ended = null;
+        var catalogChanged = false;
         var began = Stopwatch.GetTimestamp();
         SetRunning(true);
         try
@@ -1069,7 +1113,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             var log = new ScriptLog(text, plan.Batches, plan.Warnings, settings.ResultSetsKeptPerRun);
             _scriptRun = editor.RunScript(
                 [.. plan.Batches.Select(planned => planned.Batch)],
-                settings.BatchErrorPolicyFor(plan.Policy),
+                _stopsAtError ? BatchErrorPolicy.StopScript : settings.BatchErrorPolicyFor(plan.Policy),
                 RunOptions(settings),
                 cancellationToken);
             await _results.ShowScriptAsync(_scriptRun, log, cancellationToken).ConfigureAwait(true);
@@ -1087,7 +1131,13 @@ public sealed partial class QueryTab : IWorkspaceTab
                     && log.Statement(batch) is { } statement
                     ? new RunFailure(statement, _view.WordError(failed.Error))
                     : null;
+                var held = WorkspaceNotices.Holds(_results.Transaction);
                 await AfterRunAsync(log.LossTold).ConfigureAwait(true);
+                var undone = (failure is not null || _results.Outcome is not QueryOutcome.Completed)
+                    && await UndoUnfinishedAsync(editor, plan, held, cancellationToken).ConfigureAwait(true);
+                // One that stopped can have made some of its changes.
+                catalogChanged = ChangedCatalog(text, typed: true) && !undone;
+
                 if (_resultView is not null && !_work.IsClosed && _results.ResultSetCount > 0)
                 {
                     ReleaseResult(ResultEditBlock.Script);
@@ -1113,6 +1163,11 @@ public sealed partial class QueryTab : IWorkspaceTab
             RunEnded?.Invoke(this, ended);
         }
 
+        if (catalogChanged && !_work.IsClosed)
+        {
+            CatalogChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         if (ran is not null && _history is { } history && !_work.IsClosed)
         {
             try
@@ -1124,6 +1179,70 @@ public sealed partial class QueryTab : IWorkspaceTab
                 // The run's result stands whether or not the history kept it.
             }
         }
+    }
+
+    // The sidebar reads on another connection, which sees what a transaction did only once it commits. A COMMIT typed
+    // here counts as a change, and the tab's own Commit only if the transaction made one.
+    private bool ChangedCatalog(string sql, bool typed)
+    {
+        var changes = _session.ChangesCatalog(sql);
+        if (WorkspaceNotices.Holds(Transaction))
+        {
+            _catalogWaits |= changes;
+            return false;
+        }
+
+        var shows = changes && (typed || _catalogWaits);
+        _catalogWaits = false;
+        return shows;
+    }
+
+    // A script that stopped halfway would leave its settings for what runs here next. These are the ones a connection
+    // opens with (core/crates/drivers/sqlite/src/open.rs). True where that rolled its changes back.
+    private async Task<bool> UndoUnfinishedAsync(
+        ITabEditor editor, ScriptPlan plan, bool held, CancellationToken cancellationToken)
+    {
+        if (!_stopsAtError || !ReferenceEquals(_editor, editor)
+            || !plan.Batches.Any(planned => planned.Batch.Text.Contains(ForeignKeysOff, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        using var undo = editor.RunScript(
+            [
+                new ScriptBatch("ROLLBACK"),
+                new ScriptBatch("PRAGMA foreign_keys = ON"),
+                new ScriptBatch("PRAGMA legacy_alter_table = OFF"),
+            ],
+            BatchErrorPolicy.ContinueNextBatch,
+            RunOptions(_settings()),
+            cancellationToken);
+        // The ROLLBACK fails where SQLite or the script had already rolled back, so the state says whether one is open.
+        var settingsBack = 0;
+        ScriptEvent.Finished? end = null;
+        await foreach (var step in undo.ReadEventsAsync(cancellationToken).ConfigureAwait(true))
+        {
+            settingsBack += step is ScriptEvent.Batch { BatchIndex: > 0, Verdict: BatchVerdict.Completed } ? 1 : 0;
+            end = step as ScriptEvent.Finished;
+        }
+
+        if (end is not { Lost: false } || _work.IsClosed)
+        {
+            return false;
+        }
+
+        ShowTransaction(end.Transaction);
+        // SQLite ignores the foreign key setting inside a transaction, and says nothing.
+        if (settingsBack < 2 || end.Transaction is not TransactionState.Idle)
+        {
+            _view.ShowScriptNotUndone();
+        }
+        else if (held)
+        {
+            _view.ShowScriptUndone();
+        }
+
+        return held && end.Transaction is TransactionState.Idle;
     }
 
     // As the Linux app keeps a run: a timeout is a failure, and a run with no end is not kept.

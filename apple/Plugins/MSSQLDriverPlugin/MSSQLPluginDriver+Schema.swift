@@ -122,25 +122,10 @@ extension MSSQLPluginDriver {
     }
 
     func fetchIndexes(table: String, schema: String?) async throws -> [PluginIndexInfo] {
-        /// Bracket-escaped for the identifier and literal-escaped for the string it sits in:
-        /// SQL Server allows both `]` and `'` in an identifier.
-        let objectLiteral = MSSQLStringLiteral.quoted(
-            MSSQLSchemaQueries.bracketed(schema: effectiveSchema(schema), table: table))
-        let sql = MSSQLSchemaQueries.namesTemporaryTable(table)
-            ? MSSQLSchemaQueries.temporaryIndexes(table: table)
-            : """
-            SELECT i.name, i.is_unique, i.is_primary_key, c.name AS column_name, i.type_desc
-            FROM sys.indexes i
-            JOIN sys.index_columns ic
-                ON i.object_id = ic.object_id AND i.index_id = ic.index_id
-            JOIN sys.columns c
-                ON ic.object_id = c.object_id AND ic.column_id = c.column_id
-            WHERE i.object_id = OBJECT_ID(\(objectLiteral))
-              AND i.name IS NOT NULL
-            ORDER BY i.index_id, ic.key_ordinal
-            """
-        let result = try await execute(query: sql)
-        var indexMap: [String: (unique: Bool, primary: Bool, columns: [String], type: String)] = [:]
+        let result = try await execute(
+            query: MSSQLSchemaQueries.indexesWithFilters(schema: effectiveSchema(schema), table: table)
+        )
+        var indexMap: [String: (unique: Bool, primary: Bool, columns: [String], type: String, filter: String?)] = [:]
         for row in result.rows {
             guard let idxName = row[safe: 0]?.asText,
                   let colName = row[safe: 3]?.asText else { continue }
@@ -151,7 +136,10 @@ extension MSSQLPluginDriver {
                     unique: isUnique,
                     primary: isPrimary,
                     columns: [],
-                    type: row[safe: 4]?.asText ?? "NONCLUSTERED")
+                    type: row[safe: 4]?.asText ?? "NONCLUSTERED",
+                    filter: MSSQLSchemaQueries.indexFilter(
+                        definition: row[safe: 5]?.asText, hasFilter: row[safe: 6]?.asText == "1"
+                    ))
             }
             indexMap[idxName]?.columns.append(colName)
         }
@@ -161,7 +149,8 @@ extension MSSQLPluginDriver {
                 columns: info.columns,
                 isUnique: info.unique,
                 isPrimary: info.primary,
-                type: info.type
+                type: info.type,
+                whereClause: info.filter
             )
         }.sorted { $0.name < $1.name }
     }

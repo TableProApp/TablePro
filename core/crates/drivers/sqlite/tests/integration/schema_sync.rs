@@ -36,6 +36,8 @@ fn compared(source: &[TableDefinition], target: &[TableDefinition], connection: 
         schema: None,
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     };
     let dialect = connection.dialect();
     diff_schemas(
@@ -289,6 +291,7 @@ async fn nothing_is_dropped_where_foreign_keys_stay_on() {
             );
             let plan = plan_schema_sync(&diff, &dialect);
             let script = plan.script(&dialect);
+            assert!(script.ends_with(&plan.step_scripts(&dialect).join("\n\n")), "{script}");
             let session = editor(target.as_ref()).await;
 
             run_apart(session.as_ref(), &script).await;

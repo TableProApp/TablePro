@@ -21,6 +21,19 @@ public sealed class StatementAtTests
         Assert.Equal("3", counted?.GetCellText(0, 0));
     }
 
+    [Theory]
+    [InlineData("CREATE TABLE pets (id INTEGER)", true)]
+    [InlineData("SELECT 1; DROP TABLE people", true)]
+    [InlineData("COMMIT", true)]
+    [InlineData("SELECT 'CREATE TABLE pets' -- DROP TABLE people", false)]
+    [InlineData("INSERT INTO people (name) VALUES ('Ada')", false)]
+    public async Task OnlyATextThatCanChangeTheCatalogSaysSo(string sql, bool changes)
+    {
+        await using var database = await SqliteDatabase.CreateAsync();
+
+        Assert.Equal(changes, database.Session.ChangesCatalog(sql));
+    }
+
     [Fact]
     public async Task ACaretPastTheLastTerminatorPicksTheLastStatement()
     {

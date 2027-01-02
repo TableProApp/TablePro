@@ -230,6 +230,10 @@ impl Connection for LibsqlConnection {
         .await
     }
 
+    async fn lists_every_table(&self, _scope: &ObjectScope, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(true)
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

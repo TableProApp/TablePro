@@ -44,8 +44,9 @@ protocol KeychainStoring: Sendable {
     // Removes the iCloud Keychain copy, which removes it from every device. Refused while this Mac has no item of its own.
     @discardableResult
     func removeSyncedCopy(forKey key: String) -> Bool
-    // This Mac's own items whose key ends with the suffix, such as everything one connection id owns.
-    func deviceOnlyKeys(endingWith suffix: String) -> [String]
+    // This Mac's own items whose key ends with the suffix, such as everything one connection id owns. Nil when the
+    // keychain could not be read, as while it is locked.
+    func deviceOnlyKeys(endingWith suffix: String) -> [String]?
     // Gives each iCloud Keychain item an item of this Mac's own where it has none, and leaves the iCloud item in place.
     // False when an item could not be read or written, so the caller tries again.
     func addDeviceOnlyCopies() -> Bool
@@ -79,7 +80,7 @@ extension KeychainStoring {
         true
     }
 
-    func deviceOnlyKeys(endingWith suffix: String) -> [String] {
+    func deviceOnlyKeys(endingWith suffix: String) -> [String]? {
         []
     }
 
@@ -376,10 +377,12 @@ final class KeychainHelper: KeychainStoring {
         delete(forKey: key, deviceOnly: false)
     }
 
-    func deviceOnlyKeys(endingWith suffix: String) -> [String] {
+    func deviceOnlyKeys(endingWith suffix: String) -> [String]? {
         var query = baseQuery(forKey: "")
         query.removeValue(forKey: kSecAttrAccount as String)
-        return items.accounts(query).filter { $0.hasSuffix(suffix) }
+        let listed = items.accountList(query)
+        guard listed.status == errSecSuccess || listed.status == errSecItemNotFound else { return nil }
+        return listed.accounts.filter { $0.hasSuffix(suffix) }
     }
 
     // On TablePro Sync only this Mac's own item goes: the iCloud one belongs to the devices still on iCloud.

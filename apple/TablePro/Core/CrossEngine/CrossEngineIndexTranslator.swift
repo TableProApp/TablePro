@@ -36,7 +36,7 @@ internal enum CrossEngineIndexTranslator {
     ) -> Result {
         let family = SQLTypeFamily.of(target)
         return decided(indexes, table: table, from: source, to: target) { index in
-            crossFamilyRefusal(index, family: family)
+            crossFamilyRefusal(index, from: SQLTypeFamily.of(source), to: family)
         }
     }
 
@@ -168,7 +168,11 @@ internal enum CrossEngineIndexTranslator {
         ))
     }
 
-    private static func crossFamilyRefusal(_ index: EditableIndexDefinition, family: SQLTypeFamily) -> String? {
+    private static func crossFamilyRefusal(
+        _ index: EditableIndexDefinition,
+        from source: SQLTypeFamily,
+        to family: SQLTypeFamily
+    ) -> String? {
         guard supportsSecondaryIndexes(family) else {
             return String(localized: "This engine does not take a secondary index in a CREATE TABLE.")
         }
@@ -178,6 +182,18 @@ internal enum CrossEngineIndexTranslator {
             return String(
                 format: String(localized: "Its key includes %@, an expression in the source engine's SQL."),
                 index.expressions.joined(separator: ", ")
+            )
+        }
+        guard let condition = index.whereClause?.nilIfEmpty else { return nil }
+        if supportsPartialIndexes(family) {
+            // `([state]=N'live')`: the others carry over as written.
+            return source == .mssql ? String(
+                format: String(localized: "Its WHERE clause is in the source engine's SQL: %@"), condition
+            ) : nil
+        }
+        if index.isUnique {
+            return String(
+                localized: "Its WHERE clause is not supported here, and without it the index could refuse rows the source holds."
             )
         }
         return nil
@@ -250,8 +266,7 @@ internal enum CrossEngineIndexTranslator {
                 fidelity: .approximated
             ))
         }
-        /// A partial index is PostgreSQL's, SQLite's and DuckDB's syntax. Elsewhere the clause is
-        /// dropped and the index becomes a full one, which indexes more rather than less.
+        // Only an index that isn't unique gets here: a full one indexes more rows and refuses none.
         if index.whereClause?.nilIfEmpty != nil, !supportsPartialIndexes(family) {
             translated.whereClause = nil
             notes.append(CrossEngineConversionNote(

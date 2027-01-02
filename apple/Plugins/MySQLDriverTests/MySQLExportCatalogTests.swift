@@ -365,7 +365,10 @@ struct MySQLExportCatalogTests {
                 ["lines", "fk_order", "order_id", "shop", "orders", "id"],
                 ["lines", "fk_item", "item_id", nil, "items", "id"],
             ],
-            [["lines", "fk_order", "CASCADE", "RESTRICT"]],
+            [
+                ["lines", "fk_order", "CASCADE", "RESTRICT"],
+                ["lines", "fk_item", "NO ACTION", "NO ACTION"],
+            ],
         ])
 
         let keys = try await makeCatalog(server).catalogForeignKeys(database: "shop", table: nil)
@@ -378,8 +381,45 @@ struct MySQLExportCatalogTests {
         #expect(lines.map(\.name) == ["fk_order", "fk_item"])
         #expect(lines[0].onDelete == "CASCADE")
         #expect(lines[0].onUpdate == "RESTRICT")
-        let omitted = MySQLServerVersion.omittedForeignKeyAction(banner: "8.0.36", flavor: .mysql)
-        #expect(lines[1].onDelete == omitted)
+        #expect(lines[1].onDelete == "NO ACTION")
+    }
+
+    // What MariaDB 11.4 answers a login with only SELECT: the key's columns, and no row for its rules.
+    private static let readOnlyKeyRows: [[PluginCellValue]] = [
+        ["lines", "fk_order", "order_id", "shop", "orders", "id"],
+        ["lines", "fk_item", "item_id", "shop", "items", "id"],
+    ]
+    private static let readOnlyTable = """
+        CREATE TABLE `lines` (
+          `order_id` int(11) DEFAULT NULL,
+          `item_id` int(11) DEFAULT NULL,
+          CONSTRAINT `fk_item` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`),
+          CONSTRAINT `fk_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE ON UPDATE SET NULL
+        ) ENGINE=InnoDB
+        """
+
+    @Test("Rules the catalog keeps back come from SHOW CREATE TABLE, read once per table")
+    func rulesFromShowCreateTable() async throws {
+        let server = CatalogServer(answers: [Self.readOnlyKeyRows, [], [["lines", .text(Self.readOnlyTable)]]])
+
+        let keys = try await makeCatalog(server, flavor: .mariadb, banner: "11.4.13-MariaDB")
+            .catalogForeignKeys(database: "shop", table: nil)
+
+        let lines = try #require(keys["lines"])
+        #expect(lines.map(\.onDelete) == ["CASCADE", "RESTRICT"])
+        #expect(lines.map(\.onUpdate) == ["SET NULL", "RESTRICT"])
+        #expect(await server.sent.last == "SHOW CREATE TABLE `shop`.`lines`")
+        #expect(await server.sent.count == 3)
+    }
+
+    @Test("Rules that can't be read either way fail the read")
+    func unreadRulesFail() async throws {
+        let server = CatalogServer(answers: [Self.readOnlyKeyRows, [], []])
+
+        await #expect(throws: MySQLForeignKeyCatalog.UnreadRules.self) {
+            try await makeCatalog(server, flavor: .mariadb, banner: "11.4.13-MariaDB")
+                .catalogForeignKeys(database: "shop", table: nil)
+        }
     }
 
     @Test("A database with no foreign key columns skips the actions read")

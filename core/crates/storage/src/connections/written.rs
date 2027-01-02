@@ -187,7 +187,7 @@ impl ConnectionStore {
         }
     }
 
-    fn report_key(&self) -> Option<SecretString> {
+    pub(super) fn report_key(&self) -> Option<SecretString> {
         self.report_key_slot().clone()
     }
 

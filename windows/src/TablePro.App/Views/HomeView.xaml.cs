@@ -1405,25 +1405,30 @@ public sealed partial class HomeView : UserControl
         }).ConfigureAwait(true);
         if (!cleanup.IsClean)
         {
-            ShowMessage(LeftBehind(cleanup), InfoBarSeverity.Warning);
+            ShowMessage(string.Join(' ', LeftBehind(cleanup)), InfoBarSeverity.Warning);
         }
     }
 
     // The dialog promised they leave the PC, so what stayed is said, as Linux reports a failed purge.
-    private static string LeftBehind(DeletedConnectionCleanup cleanup)
+    private static IEnumerable<string> LeftBehind(DeletedConnectionCleanup cleanup)
     {
-        if (cleanup.HistoryKept == 0)
-        {
-            return Strings.Plural("DeleteKeptSavedQueries", cleanup.SavedQueriesKept, cleanup.SavedQueriesKept);
-        }
-
-        if (cleanup.SavedQueriesKept == 0)
-        {
-            return Strings.Plural("DeleteKeptHistory", cleanup.HistoryKept, cleanup.HistoryKept);
-        }
-
         var count = Math.Max(cleanup.SavedQueriesKept, cleanup.HistoryKept);
-        return Strings.Plural("DeleteKeptBoth", count, count);
+        if (count > 0)
+        {
+            yield return Strings.Plural(
+                cleanup.HistoryKept == 0 ? "DeleteKeptSavedQueries"
+                    : cleanup.SavedQueriesKept == 0 ? "DeleteKeptHistory"
+                    : "DeleteKeptBoth",
+                count,
+                count);
+        }
+
+        if (cleanup.TablesKept > 0)
+        {
+            yield return count > 0
+                ? Strings.Get("DeleteKeptTablesToo")
+                : Strings.Plural("DeleteKeptTables", cleanup.TablesKept, cleanup.TablesKept);
+        }
     }
 
     private async Task DeleteGroupAsync(ConnectionGroup group)
