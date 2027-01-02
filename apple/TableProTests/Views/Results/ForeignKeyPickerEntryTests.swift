@@ -100,12 +100,18 @@ struct ForeignKeyPickerEntryTests {
         )
     }
 
-    @Test("The typed term is selected when it is offered")
-    func typedTermIsSelected() {
-        #expect(
-            selection([("1", "AC/DC")], term: "7", keyType: integerKey)
-                == ForeignKeyPickerEntry.literal("7").id
-        )
+    @Test("The typed term is selected only when no row is found")
+    func typedTermIsSelectedWithoutRows() {
+        #expect(selection([], term: "7", keyType: integerKey) == ForeignKeyPickerEntry.literal("7").id)
+        #expect(selection([("1", "AC/DC 7")], term: "7", keyType: integerKey) == entry(0, "1", "AC/DC 7").id)
+    }
+
+    /// MySQL and SQL Server find `VN` for `vn` but store what they are given.
+    @Test("A key in another case is selected before the typed term and the first row")
+    func keyInAnotherCaseIsSelected() {
+        let rows = [("AVN", "Old" as String?), ("VN", "Vietnam" as String?)]
+        #expect(selection(rows, term: "vn", keyType: textKey) == entry(1, "VN", "Vietnam").id)
+        #expect(selection(rows + [("vn", "Other")], term: "vn", keyType: textKey) == entry(2, "vn", "Other").id)
     }
 
     /// A search for `42` also matches every label containing 42, and those sort ahead of the key

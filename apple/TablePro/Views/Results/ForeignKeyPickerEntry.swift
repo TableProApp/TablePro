@@ -58,7 +58,8 @@ internal enum ForeignKeyPickerEntry: Identifiable, Hashable {
         return entries
     }
 
-    /// The typed term first, then the row that already carries it, then the head of a narrowed list.
+    /// The row that carries the typed term, then the head of a narrowed list, and the term itself only when no row was
+    /// found. MySQL and SQL Server match `vn` to the row `VN`, but would store `vn` as it was typed.
     ///
     /// The exact-key case is what stops a key being passed over: a search for `42` also matches
     /// every label containing 42, and those sort ahead of it whenever the key is longer.
@@ -72,17 +73,14 @@ internal enum ForeignKeyPickerEntry: Identifiable, Hashable {
         term: String,
         currentValue: String?
     ) -> ForeignKeyPickerEntry.ID? {
-        if let literal = entries.first(where: { $0.isLiteral }) {
-            return literal.id
-        }
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return currentValue.flatMap { value in entries.first { $0.matchesKey(value) }?.id }
         }
-        if let exact = entries.first(where: { $0.matchesKey(trimmed) }) {
-            return exact.id
-        }
-        return entries.first?.id
+        let named = entries.first { $0.matchesKey(trimmed) }
+            ?? entries.first { $0.matchesKeyIgnoringCase(trimmed) }
+            ?? entries.first { !$0.isLiteral }
+        return (named ?? entries.first)?.id
     }
 
     private var isLiteral: Bool {
@@ -92,6 +90,11 @@ internal enum ForeignKeyPickerEntry: Identifiable, Hashable {
 
     private func matchesKey(_ value: String) -> Bool {
         if case .row(let row) = self { return row.key == value }
+        return false
+    }
+
+    private func matchesKeyIgnoringCase(_ value: String) -> Bool {
+        if case .row(let row) = self { return row.key.compare(value, options: .caseInsensitive) == .orderedSame }
         return false
     }
 
