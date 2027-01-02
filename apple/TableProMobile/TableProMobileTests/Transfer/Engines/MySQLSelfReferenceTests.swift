@@ -76,7 +76,10 @@ struct MySQLSelfReferenceTests {
     func nothingToDo() async throws {
         #expect(try await selfReference(reads(checks: "0")) == nil)
         #expect(try await selfReference(RecordedCatalogReads()) == nil)
-        let elsewhere = RecordedCatalogReads([Self.staffKeys: [["staff", "fk_old", "old_id", "archive", "staff", "id"]]])
+        let elsewhere = RecordedCatalogReads([
+            Self.staffKeys: [["staff", "fk_old", "old_id", "archive", "staff", "id"]],
+            Self.staffActions: [["staff", "fk_old", "NO ACTION", "NO ACTION"]],
+        ])
         #expect(try await selfReference(elsewhere) == nil)
     }
 }
