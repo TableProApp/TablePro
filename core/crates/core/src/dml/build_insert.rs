@@ -33,7 +33,7 @@ pub fn build_insert(
     }
     let table_sql = dialect.qualify(table);
 
-    let mut builder = StatementBuilder::new();
+    let mut builder = StatementBuilder::for_dialect(dialect);
     let mut names = Vec::new();
     let mut markers = Vec::new();
     for (column, cell) in columns.iter().zip(cells) {
@@ -83,7 +83,7 @@ pub fn build_multi_row_insert(
     if columns.is_empty() || rows.is_empty() {
         return Err(BuildSqlError::NoInsertValues);
     }
-    let mut builder = StatementBuilder::new();
+    let mut builder = StatementBuilder::for_dialect(dialect);
     let mut tuples = Vec::with_capacity(rows.len());
     for row in rows {
         if row.len() != columns.len() {

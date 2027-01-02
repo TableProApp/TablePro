@@ -18,7 +18,7 @@ pub fn build_delete(
         return crate::document::delete(table, columns, identity, key);
     }
     let components = key_components(identity, columns)?;
-    let mut builder = StatementBuilder::new();
+    let mut builder = StatementBuilder::for_dialect(dialect);
     let predicate = key_predicate(&mut builder, dialect, &components, key)?;
     builder.push_sql(&dialect.delete_statement(&dialect.qualify(table), &predicate));
     Ok(builder.finish())

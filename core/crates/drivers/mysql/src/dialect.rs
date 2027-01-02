@@ -74,12 +74,18 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn capabilities(&self) -> DialectCapabilities {
-        // CLIENT_FOUND_ROWS is on, so an UPDATE reports the rows it
-        // matched, including ones it left unchanged.
+        // CLIENT_FOUND_ROWS is on, so a MySQL/MariaDB UPDATE reports the
+        // rows it matched, including ones it left unchanged. StarRocks
+        // under-reports a primary-key write's affected count, so its saves
+        // are confirmed by a COUNT(*) probe instead.
         DialectCapabilities {
-            exact_row_counts: true,
+            exact_row_counts: !self.flavour().is_starrocks(),
             insert_conflict: InsertConflict::Refused,
         }
+    }
+
+    fn inlines_values(&self) -> bool {
+        self.flavour().is_starrocks()
     }
 
     fn grammar(&self) -> SqlGrammar {
@@ -136,7 +142,7 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
-        literal(value)
+        literal(value, self.flavour())
     }
 
     fn escape_like_text(&self, text: &str) -> String {
@@ -403,7 +409,7 @@ fn adapt(value: Value, param_type: ParamType) -> Result<(Value, ParamType), Bind
     })
 }
 
-fn literal(value: &Value) -> Result<String, LiteralError> {
+fn literal(value: &Value, flavour: MySqlFlavour) -> Result<String, LiteralError> {
     Ok(match value {
         Value::Null => "NULL".to_owned(),
         Value::Bool(flag) => match flag {
@@ -453,7 +459,7 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
             });
         }
         other => match value_to_text(other) {
-            Some(text) => string_literal(&text),
+            Some(text) => string_literal(&text, flavour),
             None => {
                 return Err(LiteralError::Unrepresentable {
                     found: other.variant_name(),
@@ -476,13 +482,18 @@ fn double_literal(float: f64) -> String {
 /// A string literal that reads the same under any sql_mode. A backslash
 /// is an escape unless NO_BACKSLASH_ESCAPES is set, and a control
 /// character may not survive a copy, so text holding either goes as the
-/// hex of its UTF-8 bytes.
-fn string_literal(text: &str) -> String {
+/// hex of its UTF-8 bytes. StarRocks rejects the `_utf8mb4` introducer and
+/// reads a plain `X'..'` into a text column byte for byte, so it gets that.
+fn string_literal(text: &str, flavour: MySqlFlavour) -> String {
     if text
         .chars()
         .any(|character| character == '\\' || character.is_control())
     {
-        return format!("_utf8mb4 X'{}'", tablepro_core::hex::encode_lower(text.as_bytes()));
+        let hex = tablepro_core::hex::encode_lower(text.as_bytes());
+        return match flavour.is_starrocks() {
+            true => format!("X'{hex}'"),
+            false => format!("_utf8mb4 X'{hex}'"),
+        };
     }
     format!("'{}'", text.replace('\'', "''"))
 }
@@ -495,8 +506,38 @@ mod tests {
 
     use super::*;
 
+    // These cover the MySQL flavour; StarRocks has its own round-trip test against a live server.
+    fn literal(value: &Value) -> Result<String, LiteralError> {
+        super::literal(value, MySqlFlavour::MySql)
+    }
+
     fn dialect(flavour: MySqlFlavour) -> MySqlDialect {
         MySqlDialect::new(flavour, &ServerInfo::new(flavour.product(), "8.4.3", 8, 4, 3))
+    }
+
+    #[test]
+    fn only_starrocks_inlines_and_distrusts_counts() {
+        for flavour in [MySqlFlavour::MySql, MySqlFlavour::MariaDb] {
+            assert!(!dialect(flavour).inlines_values(), "{flavour:?} inlines");
+            assert!(
+                SqlDialect::capabilities(&dialect(flavour)).exact_row_counts,
+                "{flavour:?} distrusts counts"
+            );
+        }
+        assert!(dialect(MySqlFlavour::StarRocks).inlines_values());
+        assert!(!SqlDialect::capabilities(&dialect(MySqlFlavour::StarRocks)).exact_row_counts);
+    }
+
+    #[test]
+    fn starrocks_hexes_a_backslash_without_the_introducer() {
+        assert_eq!(
+            super::literal(&Value::Text("abc\\".to_owned()), MySqlFlavour::StarRocks),
+            Ok("X'6162635c'".to_owned())
+        );
+        assert_eq!(
+            super::literal(&Value::Text("it's".to_owned()), MySqlFlavour::StarRocks),
+            Ok("'it''s'".to_owned())
+        );
     }
 
     /// MySQL and MariaDB read a backslash in a string as an escape

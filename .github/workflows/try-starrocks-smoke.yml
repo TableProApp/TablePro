@@ -48,4 +48,4 @@ jobs:
           done
           echo "backend never came up"; docker logs starrocks | tail -50; exit 1
       - name: Run the smoke
-        run: cargo test --locked -p tablepro-driver-mysql --test integration starrocks_smoke -- --ignored --nocapture
+        run: cargo test --locked -p tablepro-driver-mysql --test integration starrocks_smoke -- --ignored --nocapture --test-threads=1

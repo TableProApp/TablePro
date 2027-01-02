@@ -25,11 +25,20 @@ impl StatementBuilder {
     }
 
     // Writes each value as the dialect's literal and binds none, for SQL a person reads or a share link carries.
-    // Never for a statement the app runs with values from outside.
+    // The app runs such SQL with values from outside only for a dialect whose inlines_values() is true:
+    // StarRocks, which takes no bound parameters, and whose literal() is mode-independent and injection-proof.
     pub fn inlining() -> Self {
         Self {
             inline: true,
             ..Self::default()
+        }
+    }
+
+    // Inline when the dialect takes no bound parameters (StarRocks), bind otherwise.
+    pub fn for_dialect(dialect: &dyn SqlDialect) -> Self {
+        match dialect.inlines_values() {
+            true => Self::inlining(),
+            false => Self::new(),
         }
     }
 

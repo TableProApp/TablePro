@@ -31,7 +31,7 @@ pub fn build_update(
     }
     let (components, key) = update_scope(columns, assignments, key_components(identity, columns)?, key);
 
-    let mut builder = StatementBuilder::new();
+    let mut builder = StatementBuilder::for_dialect(dialect);
     let mut set = Vec::with_capacity(assignments.len());
     for (index, input) in assignments {
         let column = columns.get(*index).ok_or(BuildSqlError::UnknownKeyColumn {
