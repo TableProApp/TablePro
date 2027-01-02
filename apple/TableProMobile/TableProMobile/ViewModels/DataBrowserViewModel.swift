@@ -682,7 +682,7 @@ final class DataBrowserViewModel {
         guard let session, let table else { return (false, false) }
         let schema = schema
         let database = database
-        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, type: databaseType) {
+        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, columns: columnDetails, type: databaseType) {
             operationError = unreadable
             return (false, false)
         }
@@ -772,7 +772,7 @@ final class DataBrowserViewModel {
            let locators = rowLocators(at: indices) {
             let keys = locators.compactMap(\.keyValues).filter { !$0.isEmpty }
             if !keys.isEmpty, keys.count == locators.count,
-               keys.allSatisfy({ SharedRowKey.unreadableKeyError(key: $0, type: databaseType) == nil }) {
+               keys.allSatisfy({ SharedRowKey.unreadableKeyError(key: $0, columns: columnDetails, type: databaseType) == nil }) {
                 return .query(Self.rowsSelect(
                     table: table.name, schema: schema, database: database, type: databaseType,
                     keys: keys, columns: columnDetails
@@ -872,7 +872,7 @@ final class DataBrowserViewModel {
         ofOneRow: Bool
     ) async throws -> String? {
         let key = ref.primaryKey.map { (column: $0.column, value: $0.value) }
-        if let unreadable = SharedRowKey.unreadableKeyError(key: key, type: databaseType) {
+        if let unreadable = SharedRowKey.unreadableKeyError(key: key, columns: columnDetails, type: databaseType) {
             throw unreadable
         }
         if let builder = driver as? any DriverQueryBuilding {

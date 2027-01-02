@@ -463561,6 +463561,9 @@
         }
       }
     },
+    "The number in %@ was rounded on its way from the database, so the change was not saved." : {
+
+    },
     "The object types taking part in the comparison are set in Comparison Options." : {
       "localizations" : {
         "fr" : {

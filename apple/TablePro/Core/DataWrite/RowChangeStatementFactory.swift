@@ -145,6 +145,7 @@ struct RowChangeStatementFactory {
         let steps = RowChange.saveSteps(
             changes, keyColumns: Set(primaryKeyColumns.compactMap { columns.firstIndex(of: $0) })
         )
+        try refuseRoundedNumbers(in: steps, insertedRowData: insertedRowData)
         try refuseServerOwnedEdits(in: steps)
         try refuseDefaultOnUpdate(in: steps)
         try refuseUnwritableExpressions(in: steps, insertedRowData: insertedRowData)
@@ -167,6 +168,45 @@ struct RowChangeStatementFactory {
                 insertedRowIDs: insertedRowIDs
             )
         )
+    }
+
+    // As a key it can name another row, and written back it replaces the number with text.
+    private func refuseRoundedNumbers(
+        in changes: [RowChange],
+        insertedRowData: [RowID: [PluginCellValue]]
+    ) throws {
+        guard databaseType == .cloudflareD1 else { return }
+        func refuse(_ value: PluginCellValue?, in column: String, kind: RowWriteKind) throws {
+            guard case .text(let text)? = value,
+                  RoundedNumberText.isRounded(text, columnType: columnTypeNames[column]) else { return }
+            throw DataWriteError.changeRefused(
+                table: tableName, kind: kind, reason: RoundedNumberText.refusal(column: column)
+            )
+        }
+        let matched = primaryKeyColumns.isEmpty
+            ? columns.filter { !rowMatchPolicy.excludedColumns.contains($0) }
+            : primaryKeyColumns
+        for change in changes {
+            let kind: RowWriteKind = switch change.type {
+            case .insert: .insert
+            case .update: .update
+            case .delete: .delete
+            }
+            if change.type == .insert {
+                for (column, value) in zip(columns, insertedRowData[change.rowID] ?? []) {
+                    try refuse(value, in: column, kind: kind)
+                }
+                continue
+            }
+            for column in matched {
+                let edited = change.cellChanges.first { $0.columnName == column }?.oldValue
+                let loaded = columns.firstIndex(of: column).flatMap { change.originalRow?[safe: $0] }
+                try refuse(loaded ?? edited, in: column, kind: kind)
+            }
+            for cell in change.cellChanges {
+                try refuse(cell.newValue, in: cell.columnName, kind: kind)
+            }
+        }
     }
 
     // A value staged for a column the server owns can never be written, however it got staged: the grid offers no

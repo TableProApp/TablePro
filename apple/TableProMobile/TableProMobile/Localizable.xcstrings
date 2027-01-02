@@ -67658,6 +67658,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The number in %@ was rounded on its way from the database, so the change was not saved." : {
+
+    },
     "The open transaction is rolled back and its uncommitted changes are discarded." : {
       "localizations" : {
         "ko" : {
