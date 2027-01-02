@@ -10,6 +10,9 @@ public sealed partial class QueryTab
 
     public bool IsEditingTogether => Live is { Session: not null } or { IsJoining: true };
 
+    // Whether the notice of an end has a button. That can change while the notice stays the same.
+    public bool OffersLiveAgain => Live?.Notice is LiveNotice.Ended && CanEditTogether;
+
     public bool ShowsLiveBar => CanEditTogether || IsEditingTogether;
 
     // For F6, as they show from the top.

@@ -16,7 +16,7 @@ namespace TablePro.App.Views;
 // has to say above the text, and the others' carets.
 public sealed partial class QueryTabView
 {
-    private LiveNotice? _shownLiveNotice;
+    private (LiveNotice? Notice, bool OffersAgain) _shownLiveNotice;
     private LivePeopleAnnouncer? _livePeople;
 
     // Set by the workspace: opens a text in a tab that doesn't come to the front, and says whether it could.
@@ -214,12 +214,13 @@ public sealed partial class QueryTabView
 
     private void ShowLiveNotice(LiveNotice? notice)
     {
-        if (notice == _shownLiveNotice)
+        var shown = (notice, _model.OffersLiveAgain);
+        if (shown == _shownLiveNotice)
         {
             return;
         }
 
-        _shownLiveNotice = notice;
+        _shownLiveNotice = shown;
         var hadFocus = HoldsFocus(LiveNoticeBar);
         if (hadFocus)
         {
@@ -273,8 +274,8 @@ public sealed partial class QueryTabView
 
     private (string Text, Action Act)? LiveAction(LiveNotice notice) => notice switch
     {
+        LiveNotice.Ended when !_model.OffersLiveAgain => null,
         LiveNotice.Ended { Code: "sync.live.snapshot" } => ManagesVault ? ("LiveStartOver", StartOverTogether) : null,
-        LiveNotice.Ended when !_model.CanEditTogether => null,
         LiveNotice.Ended { HadJoined: true } => ("LiveJoinAgain", ToggleEditTogether),
         LiveNotice.Ended => ("AccountTryAgain", ToggleEditTogether),
         LiveNotice.Stopped stopped => (stopped.HadJoined ? "LiveJoinAgain" : "AccountTryAgain", () => Live?.JoinAgain()),
@@ -286,7 +287,7 @@ public sealed partial class QueryTabView
 
     private void OnLiveNoticeClosed(InfoBar sender, InfoBarClosedEventArgs args)
     {
-        if (args.Reason == InfoBarCloseReason.CloseButton && _shownLiveNotice is { } notice)
+        if (args.Reason == InfoBarCloseReason.CloseButton && _shownLiveNotice.Notice is { } notice)
         {
             _model.Live?.Acknowledge(notice);
         }

@@ -495,6 +495,23 @@ public sealed class QueryTabLiveTests
         Assert.Equal("SELECT 33", _view.WholeText);
     }
 
+    // Somebody who was taken out presses Edit together before the library was read again.
+    [Fact]
+    public async Task ANoticeStopsOfferingAnotherTryOnceTheVaultIsGone()
+    {
+        var tab = await JoinedAsync();
+        Becomes(new LiveState(new LivePhase.Stopped("sync.not_found", CanJoinAgain: false)));
+        var notice = tab.Live!.Notice;
+        Assert.True(tab.OffersLiveAgain);
+
+        _teams.Calls.LiveVaults.Clear();
+        await _teams.Library.RefreshAsync();
+        tab.FollowTeamQuery();
+
+        Assert.Equal(notice, tab.Live.Notice);
+        Assert.False(tab.OffersLiveAgain);
+    }
+
     [Fact]
     public async Task AStoppedSessionEndsWithItsReasonWhereTheVaultOnlyTakesNoWrites()
     {
