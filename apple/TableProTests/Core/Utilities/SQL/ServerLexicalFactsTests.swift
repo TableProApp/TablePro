@@ -92,7 +92,7 @@ struct ServerLexicalFactsTests {
         #expect(isMultiStatement())
     }
 
-    @Test("Ordinary MySQL text with comments asks for nothing once the server answered", arguments: [
+    @Test("Ordinary MySQL text with comments reads as what it is once the server answered", arguments: [
         "# delete old rows\nSELECT * FROM events",
         "SELECT a--1 FROM t",
         "SELECT * FROM t # drop this later",

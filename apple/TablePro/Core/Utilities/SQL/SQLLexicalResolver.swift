@@ -20,7 +20,7 @@ enum SQLLexicalResolver {
         )
     }
 
-    // What every gate reads text with: the facts the server behind this connection settled, every reading until it did.
+    // What text is read with: the facts the server behind this connection settled, every reading until it did.
     static func readings(
         for databaseType: DatabaseType,
         connectionId: UUID,
@@ -148,8 +148,8 @@ extension DatabaseType {
     }
 }
 
-// The session driver of each open connection, for a gate that runs off the main actor. It is asked each time, since a
-// driver that reconnects on its own may reach another server.
+// The session driver of each open connection, for reading text off the main actor. It is asked each time, since a driver
+// that reconnects on its own may reach another server.
 final class ServerLexicalFacts: Sendable {
     private struct Entry: Sendable {
         let databaseType: DatabaseType
