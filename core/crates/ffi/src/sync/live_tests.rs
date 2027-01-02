@@ -99,21 +99,19 @@ impl AccountFlows for Keys {
 impl TeamFlows for Keys {
     async fn vault_sealing_key(&self, vault: TeamId) -> Result<HeldVaultKey, SyncError> {
         let version = Version::new(1).unwrap();
-        Ok(HeldVaultKey {
-            record: VersionRecord {
-                key: KeyRef {
-                    owner: vault.0,
-                    purpose: KeyPurpose::Team,
-                    version,
-                },
-                start: Start::Next,
-                kid: self.0.kid().unwrap(),
-                signer: AccountId(Uuid::from_u128(1)),
-                signer_av: version,
-                sig: Signature([0; 64]),
+        let record = VersionRecord {
+            key: KeyRef {
+                owner: vault.0,
+                purpose: KeyPurpose::Team,
+                version,
             },
-            key: self.0.clone(),
-        })
+            start: Start::Next,
+            kid: self.0.kid().unwrap(),
+            signer: AccountId(Uuid::from_u128(1)),
+            signer_av: version,
+            sig: Signature([0; 64]),
+        };
+        Ok(HeldVaultKey::unverified(record, self.0.clone()))
     }
 }
 

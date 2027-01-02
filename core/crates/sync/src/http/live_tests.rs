@@ -1,3 +1,9 @@
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "these are the server's answers, whose key order means nothing"
+)]
+
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
@@ -41,6 +47,41 @@ fn batch_value(number: u64) -> Value {
 
 fn refusal(status: u16, members: Value) -> (u16, String, String) {
     (status, "retry-after: 7\r\n".to_owned(), members.to_string())
+}
+
+// Each call of the next test, as the server's document has it.
+fn documents() -> [(&'static str, String, Value); 6] {
+    let base = format!("/v2/sync/scopes/{TEAM}/records/library_query/a%2Fb%20%C3%BC/live");
+    let fields = sealed_value();
+    [
+        (
+            "POST",
+            base.clone(),
+            json!({"session": SESSION, "format": 1, "suite": "tp1", "replaces": Uuid::from_u128(5)}),
+        ),
+        (
+            "POST",
+            format!("{base}/batches"),
+            json!({"log": LOG, "session": SESSION, "count": 5, "after": 9, "mark": true,
+                "adopts": {"change_tag": "a tag", "before": 0}, "fields": fields}),
+        ),
+        (
+            "PUT",
+            format!("{base}/snapshot"),
+            json!({"log": LOG, "session": SESSION, "number": 10, "log_kv": 1, "fields": fields}),
+        ),
+        (
+            "POST",
+            format!("{base}/presence"),
+            json!({"log": LOG, "session": SESSION, "fields": fields}),
+        ),
+        (
+            "POST",
+            format!("{base}/presence"),
+            json!({"session": SESSION, "fields": fields}),
+        ),
+        ("DELETE", format!("{base}?log={LOG}"), Value::Null),
+    ]
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -112,37 +153,7 @@ async fn each_call_says_what_the_server_s_document_asks_for_and_carries_a_proof(
         }
     );
     assert_eq!(numbered, (epoch_id, 10));
-    let base = format!("/v2/sync/scopes/{TEAM}/records/library_query/a%2Fb%20%C3%BC/live");
-    let fields = sealed_value();
-    let asked = [
-        (
-            "POST",
-            base.clone(),
-            json!({"session": SESSION, "format": 1, "suite": "tp1", "replaces": Uuid::from_u128(5)}),
-        ),
-        (
-            "POST",
-            format!("{base}/batches"),
-            json!({"log": LOG, "session": SESSION, "count": 5, "after": 9, "mark": true,
-                "adopts": {"change_tag": "a tag", "before": 0}, "fields": fields}),
-        ),
-        (
-            "PUT",
-            format!("{base}/snapshot"),
-            json!({"log": LOG, "session": SESSION, "number": 10, "log_kv": 1, "fields": fields}),
-        ),
-        (
-            "POST",
-            format!("{base}/presence"),
-            json!({"log": LOG, "session": SESSION, "fields": fields}),
-        ),
-        (
-            "POST",
-            format!("{base}/presence"),
-            json!({"session": SESSION, "fields": fields}),
-        ),
-        ("DELETE", format!("{base}?log={LOG}"), Value::Null),
-    ];
+    let asked = documents();
     let sent = log.lock().unwrap().clone();
     assert_eq!(sent.len(), asked.len());
     for (sent, (method, target, body)) in sent.iter().zip(asked) {
@@ -250,7 +261,7 @@ async fn a_page_that_makes_no_sense_is_the_server_s_fault() {
         *page.pointer_mut(path).unwrap() = value;
         page
     };
-    let pages = vec![
+    let pages = [
         changed("/log", json!(SESSION)),
         changed("/batches/0/fields/suite", json!("tp2")),
         changed("/batches/0/fields/ct", json!("AAAA")),

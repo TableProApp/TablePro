@@ -376,7 +376,7 @@ impl LiveTransport for Wire {
     ) -> Result<(), NotTaken> {
         self.call("snapshot")?;
         self.with(log, Some(head.from.session), |log| {
-            log.snapshot = Some((head.clone(), sealed.clone()));
+            log.snapshot = Some((*head, sealed.clone()));
             let number = Some(log.batches.len() as u64);
             self.server.tell(log, &LiveNews::Moved { number });
             Ok(())
@@ -1065,7 +1065,11 @@ async fn a_query_has_one_session_here_and_the_next_waits_for_one_that_leaves() {
         next
     });
     assert_eq!(next.attach(), "SELECT 1, 2");
-    until(|| world.server.batches() == 1 && !next.state().unsent).await;
+    until(|| {
+        next.take(None);
+        world.server.batches() == 1 && !next.state().unsent
+    })
+    .await;
 
     drop(next);
     assert_eq!(code(again().await), None);
@@ -1089,6 +1093,7 @@ async fn no_query_opens_past_sign_out() {
 
     // It failed, and the person is still signed in.
     ana.editing.open_again().await;
+    *world.server.log.lock().unwrap() = None;
     let opened = ana.editing.open(place(), texts(SAVED), Arc::new(Silent)).await;
     assert_eq!(code(opened), None);
 }

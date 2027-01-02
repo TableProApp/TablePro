@@ -5,6 +5,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A vault key nobody verified, for the FFI's tests.
+fakes = []
+
 [dependencies]
 live-text.workspace = true
 tablepro-account.workspace = true

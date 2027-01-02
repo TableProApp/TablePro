@@ -1297,6 +1297,12 @@ pub struct HeldVaultKey {
 }
 
 impl HeldVaultKey {
+    // A record nobody verified, for a test outside this crate.
+    #[cfg(feature = "fakes")]
+    pub fn unverified(record: VersionRecord, key: ScopeKey) -> Self {
+        Self { record, key }
+    }
+
     pub fn version(&self) -> Version {
         self.record.key.version
     }
