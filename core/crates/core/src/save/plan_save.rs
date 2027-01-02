@@ -1,10 +1,13 @@
 use crate::column::ColumnInfo;
 use crate::dialect::{InsertConflict, SqlDialect};
-use crate::dml::{BuildSqlError, build_delete, build_insert, build_key_probe, build_update, sets_partition_only};
+use crate::dml::{
+    BuildSqlError, build_delete, build_delete_with, build_insert, build_insert_with, build_key_probe, build_update,
+    build_update_with, sets_partition_only,
+};
 use crate::edit::CellInput;
 use crate::foreign_key_mode::ForeignKeyMode;
 use crate::meta::{RowIdentity, TableRef};
-use crate::statement::{GuardedStatement, RowGuard, Statement};
+use crate::statement::{GuardedStatement, RowGuard, Statement, StatementBuilder};
 use crate::value::Value;
 use crate::write_batch::{WriteBatch, WriteKind};
 
@@ -41,7 +44,9 @@ pub fn plan_save(
         let step = match change {
             RowChange::Insert { cells } => {
                 refuse_computed_replaced_key(dialect, columns, cells)?;
-                let statement = build_insert(dialect, table, columns, cells)?;
+                let statement = recorded(dialect, build_insert(dialect, table, columns, cells)?, || {
+                    build_insert_with(StatementBuilder::new(), dialect, table, columns, cells)
+                })?;
                 insert_step(
                     dialect,
                     table,
@@ -50,14 +55,28 @@ pub fn plan_save(
                 )?
             }
             RowChange::Update(update) => {
-                let statement = build_update(
+                let statement = recorded(
                     dialect,
-                    table,
-                    columns,
-                    identity,
-                    &update.key,
-                    &update.assignments,
-                    &update.read,
+                    build_update(
+                        dialect,
+                        table,
+                        columns,
+                        identity,
+                        &update.key,
+                        &update.assignments,
+                        &update.read,
+                    )?,
+                    || {
+                        build_update_with(
+                            StatementBuilder::new(),
+                            dialect,
+                            table,
+                            columns,
+                            identity,
+                            &update.key,
+                            &update.assignments,
+                        )
+                    },
                 )?;
                 match sets_partition_only(columns, &update.assignments) {
                     // Its count says how many partitions it reached, not
@@ -73,7 +92,9 @@ pub fn plan_save(
                 }
             }
             RowChange::Delete { key } => {
-                let statement = build_delete(dialect, table, columns, identity, key)?;
+                let statement = recorded(dialect, build_delete(dialect, table, columns, identity, key)?, || {
+                    build_delete_with(StatementBuilder::new(), dialect, table, columns, identity, key)
+                })?;
                 guarded(dialect, table, columns, identity, key, statement)?
             }
         };
@@ -85,6 +106,19 @@ pub fn plan_save(
         batch: WriteBatch::new(WriteKind::RowChanges, table.clone(), steps, ForeignKeyMode::Enforced),
         origins,
     })
+}
+
+// A dialect that inlines its values (StarRocks) sends the value in the text but records the bound form, so a saved
+// cell's value never reaches the history. Every other dialect already binds, so the sent text is the recorded text.
+fn recorded(
+    dialect: &dyn SqlDialect,
+    sent: Statement,
+    bound: impl FnOnce() -> Result<Statement, BuildSqlError>,
+) -> Result<Statement, BuildSqlError> {
+    match dialect.inlines_values() {
+        true => Ok(sent.with_record(bound()?.into_parts().0)),
+        false => Ok(sent),
+    }
 }
 
 /// An insert that replaces a row with its key is proved by a probe for
@@ -303,6 +337,33 @@ mod tests {
                 "{identity:?} exact_row_counts = {exact}"
             );
         }
+    }
+
+    #[test]
+    fn an_inlining_save_sends_the_value_but_records_the_bound_form() {
+        let dialect = TestDialect::exact().inlining();
+        let changes = ChangeSet {
+            changes: vec![update(Value::Int(7), "newname")],
+        };
+        let step = &plan(&dialect, &by_id(), &changes).batch.steps[0];
+
+        // Sent: the value is in the text, bound to nothing, for the text-protocol engine.
+        assert!(step.statement.sql().contains("newname"), "{}", step.statement.sql());
+        assert!(step.statement.params().is_empty());
+        // Recorded: the bound form, so the value never reaches the history.
+        let recorded = step.statement.record_sql();
+        assert!(!recorded.contains("newname"), "{recorded}");
+        assert!(recorded.contains("$1"), "{recorded}");
+    }
+
+    #[test]
+    fn a_bound_save_records_the_text_it_sends() {
+        let changes = ChangeSet {
+            changes: vec![update(Value::Int(7), "newname")],
+        };
+        let step = &plan(&TestDialect::exact(), &by_id(), &changes).batch.steps[0];
+        assert_eq!(step.statement.record_sql(), step.statement.sql());
+        assert!(!step.statement.sql().contains("newname"), "{}", step.statement.sql());
     }
 
     #[test]

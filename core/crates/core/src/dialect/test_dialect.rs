@@ -40,6 +40,7 @@ pub struct TestDialect {
     exact_times: bool,
     array_text: bool,
     first_year: Option<i32>,
+    inline: bool,
     binds: Mutex<Vec<RecordedBind>>,
 }
 
@@ -85,6 +86,7 @@ impl Default for TestDialect {
             exact_times: false,
             array_text: false,
             first_year: None,
+            inline: false,
             binds: Mutex::new(Vec::new()),
         }
     }
@@ -146,6 +148,11 @@ impl TestDialect {
 
     pub fn parsing_as(self, grammar: SqlGrammar) -> Self {
         Self { grammar, ..self }
+    }
+
+    /// Inlines values as literals and binds none, as StarRocks does.
+    pub fn inlining(self) -> Self {
+        Self { inline: true, ..self }
     }
 
     pub fn with_insert_limits(self, insert_limits: InsertBatchLimits) -> Self {
@@ -257,6 +264,10 @@ impl SqlDialect for TestDialect {
 
     fn grammar(&self) -> SqlGrammar {
         self.grammar
+    }
+
+    fn inlines_values(&self) -> bool {
+        self.inline
     }
 
     fn cell_expressions(&self) -> &'static [CellExpression] {

@@ -562,9 +562,9 @@ mod tests {
         assert!(!SqlDialect::capabilities(&starrocks).exact_row_counts);
     }
 
-    // StarRocks inlines every value, so the statement recorded in history is the one the server runs, not a ? form.
+    // StarRocks sends each value inlined as a literal and binds none, since the text protocol carries no parameters.
     #[test]
-    fn a_starrocks_insert_inlines_its_values() {
+    fn a_starrocks_insert_inlines_the_value_it_sends() {
         let columns = [column(ColumnKind::Text {
             length: TextLength::Unbounded,
         })];

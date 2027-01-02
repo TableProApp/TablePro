@@ -784,7 +784,7 @@ impl WorkspaceHandle {
             let resolution = resolve_commit(&session, &written).await;
             let statements: Vec<String> = plan
                 .iter()
-                .flat_map(|plan| plan.batch.steps.iter().map(|step| step.statement.sql().to_owned()))
+                .flat_map(|plan| plan.batch.steps.iter().map(|step| step.statement.record_sql().to_owned()))
                 .collect();
             record(history, statements, &written, resolution.as_ref()).await;
             SaveWork {

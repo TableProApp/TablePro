@@ -26,12 +26,33 @@ pub fn build_update(
     if crate::document::speaks_shell(dialect) {
         return crate::document::update(table, columns, identity, key, assignments, read);
     }
+    build_update_with(
+        StatementBuilder::for_dialect(dialect),
+        dialect,
+        table,
+        columns,
+        identity,
+        key,
+        assignments,
+    )
+}
+
+// The same build with a chosen builder, so a save can build the text it sends (inlined) and the text it records
+// (bound) from one path. `read` reaches only the shell path, so it stays on the public entry.
+pub(crate) fn build_update_with(
+    mut builder: StatementBuilder,
+    dialect: &dyn SqlDialect,
+    table: &TableRef,
+    columns: &[ColumnInfo],
+    identity: &RowIdentity,
+    key: &[Value],
+    assignments: &[(usize, CellInput)],
+) -> Result<Statement, BuildSqlError> {
     if assignments.is_empty() {
         return Err(BuildSqlError::NothingToUpdate);
     }
     let (components, key) = update_scope(columns, assignments, key_components(identity, columns)?, key);
 
-    let mut builder = StatementBuilder::for_dialect(dialect);
     let mut set = Vec::with_capacity(assignments.len());
     for (index, input) in assignments {
         let column = columns.get(*index).ok_or(BuildSqlError::UnknownKeyColumn {
