@@ -6,9 +6,8 @@ use secrecy::ExposeSecret;
 use sqlx::mysql::{MySqlConnectOptions, MySqlConnection, MySqlDatabaseError, MySqlSslMode};
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Executor as _, Row as _};
 use tablepro_core::{
-    ConfigError, Credentials, DriverError, LivenessPolicy, LocalSocketProblem, NetworkEndpoint,
-    NetworkTarget, TimeoutPhase, TlsConfig, TlsMode, Transport, TransportClass, TransportError, TransportKind,
-    TransportRoute,
+    ConfigError, Credentials, DriverError, LivenessPolicy, LocalSocketProblem, NetworkEndpoint, NetworkTarget,
+    TimeoutPhase, TlsConfig, TlsMode, Transport, TransportClass, TransportError, TransportKind, TransportRoute,
 };
 use tablepro_net::PrivateAddress;
 use tokio_util::sync::CancellationToken;

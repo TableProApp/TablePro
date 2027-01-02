@@ -290,7 +290,11 @@ mod tests {
     fn starrocks_splits_with_the_driver_not_the_closed_batcher() {
         // Plain terminators split, as on MySQL.
         assert_eq!(
-            texts(&plan_script("SELECT 1;\nUPDATE t SET a = 1;\nSELECT 2", SqlGrammar::StarRocks, 0)),
+            texts(&plan_script(
+                "SELECT 1;\nUPDATE t SET a = 1;\nSELECT 2",
+                SqlGrammar::StarRocks,
+                0
+            )),
             ["SELECT 1", "UPDATE t SET a = 1", "SELECT 2"]
         );
         // An open string sends the whole text, as the driver does; the closed batcher would cut it at the `;`.

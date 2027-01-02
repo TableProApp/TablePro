@@ -481,7 +481,10 @@ mod tests {
             })
         );
         // The same pair off StarRocks is no 128-bit type: "bigint unsigned" in DATA_TYPE does not scan, so Other.
-        assert_eq!(classify(&facts("bigint unsigned", "bigint(20) unsigned")), ColumnKind::Other);
+        assert_eq!(
+            classify(&facts("bigint unsigned", "bigint(20) unsigned")),
+            ColumnKind::Other
+        );
         // A user declaring LARGEINT in the editor reaches classify through the data type name.
         assert_eq!(
             classify(&facts("largeint", "largeint")),

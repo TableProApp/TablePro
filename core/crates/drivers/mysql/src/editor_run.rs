@@ -673,11 +673,17 @@ mod tests {
             assert_eq!(text_kind(cut, SqlGrammar::MySql), TextKind::CutSelect, "{cut}");
         }
         assert_eq!(
-            text_kind(r"INSERT INTO log VALUES ('C:\\tmp'); SELECT id FROM big", SqlGrammar::MySql),
+            text_kind(
+                r"INSERT INTO log VALUES ('C:\\tmp'); SELECT id FROM big",
+                SqlGrammar::MySql
+            ),
             TextKind::PlainRead
         );
         assert_eq!(
-            text_kind(r"INSERT INTO log VALUES ('C:\\tmp'); DELETE FROM log", SqlGrammar::MySql),
+            text_kind(
+                r"INSERT INTO log VALUES ('C:\\tmp'); DELETE FROM log",
+                SqlGrammar::MySql
+            ),
             TextKind::Other
         );
     }

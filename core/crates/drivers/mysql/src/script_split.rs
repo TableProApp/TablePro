@@ -30,7 +30,10 @@ mod tests {
     #[test]
     fn the_run_splits_a_dash_dash_comment_by_grammar() {
         assert_eq!(super::texts("SELECT 1 --; SELECT 2", SqlGrammar::MySql).len(), 2);
-        assert_eq!(super::texts("SELECT 1 --; SELECT 2", SqlGrammar::StarRocks), ["SELECT 1 --; SELECT 2"]);
+        assert_eq!(
+            super::texts("SELECT 1 --; SELECT 2", SqlGrammar::StarRocks),
+            ["SELECT 1 --; SELECT 2"]
+        );
         for grammar in [SqlGrammar::MySql, SqlGrammar::StarRocks] {
             for sql in ["SELECT 1 --; SELECT 2", "SELECT 1; SELECT 2", "SELECT 1"] {
                 let one_part = super::texts(sql, grammar).len() == 1;

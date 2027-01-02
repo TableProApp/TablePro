@@ -286,7 +286,12 @@ async fn run_import(run: ImportRun) -> Result<usize, ImportEnd> {
     }
     // The preview shows what runs; history and the log keep the recorded form, which is the bound text where the
     // dialect inlines values (StarRocks), so a cell value never lands in either.
-    let preview_sql: Vec<String> = plan.batch.steps.iter().map(|step| step.statement.sql().to_owned()).collect();
+    let preview_sql: Vec<String> = plan
+        .batch
+        .steps
+        .iter()
+        .map(|step| step.statement.sql().to_owned())
+        .collect();
     let recorded_sql: Vec<String> = plan
         .batch
         .steps

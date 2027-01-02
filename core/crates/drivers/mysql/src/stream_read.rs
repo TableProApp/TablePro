@@ -256,7 +256,10 @@ mod tests {
     fn a_user_read_runs_as_a_single_statement() {
         for grammar in [SqlGrammar::MySql, SqlGrammar::StarRocks] {
             assert!(
-                matches!(refuse_several("SELECT 1; SELECT 2", grammar), Err(DriverError::Server(_))),
+                matches!(
+                    refuse_several("SELECT 1; SELECT 2", grammar),
+                    Err(DriverError::Server(_))
+                ),
                 "{grammar:?}"
             );
             assert!(refuse_several("SELECT 1", grammar).is_ok(), "{grammar:?}");
