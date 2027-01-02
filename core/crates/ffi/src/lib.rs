@@ -63,6 +63,7 @@ mod processes;
 mod profile_secrets;
 mod prompter;
 mod quick_open;
+mod reference_lookup;
 mod references;
 mod results;
 mod row_edits;
@@ -261,7 +262,10 @@ pub use processes::{
     ServerProcessList,
 };
 pub use prompter::{HostPrompter, PromptAnswer, PromptFieldInfo, PromptPurposeTag, PromptReasonTag, PromptRequest};
-pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys};
+pub use reference_lookup::{ForeignKeyLookupColumnInfo, ForeignKeyLookupResult, ForeignKeyLookupRow};
+pub use references::{
+    FollowedReference, ForeignKeyTarget, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys,
+};
 #[doc(hidden)]
 pub use results::bench;
 pub use results::{
@@ -271,7 +275,7 @@ pub use results::{
 pub use row_edits::{
     CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PasteRead, PasteSource,
     PastedRows, PendingCell, PendingKind, PendingSummary, PlannedStatement, RowSaveOutcome, SaveGate, SavePreview,
-    TableEditor, paste_byte_limit,
+    StorageClass, TableEditor, paste_byte_limit,
 };
 pub use run::{CompiledUnit, QueryRun, RunEvent, RunListener, RunOutcome, TransactionStateTag, TruncationTag};
 pub use safe_mode_gate::RunGate;

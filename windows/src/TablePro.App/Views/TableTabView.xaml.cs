@@ -45,7 +45,8 @@ public sealed partial class TableTabView
         ITableFilters? filters = null,
         ITableColumns? columns = null,
         ITableHighlights? highlights = null,
-        ITableFilterPresets? filterPresets = null)
+        ITableFilterPresets? filterPresets = null,
+        IReferenceLabels? referenceLabels = null)
     {
         _share = share;
         _connectionContext = connectionContext;
@@ -63,7 +64,8 @@ public sealed partial class TableTabView
             () => workbench.Settings,
             restore,
             filters,
-            filterPresets);
+            filterPresets,
+            referenceLabels);
         Results.WrapsText = _model.WrapsText;
         Results.PendingEdits = () => _model.Edits;
         Results.LoadBytes = (row, column) => _model.CanSetBytes(row, column)
@@ -837,6 +839,15 @@ public sealed partial class TableTabView
         }
 
         var column = e.InPlace ? null : _model.Edits?.Columns.ElementAtOrDefault(source);
+        if (column is not null
+            && _model.OpenForeignKeyPicker(e.Row, source, text) is { } picker
+            && _model.CellAt(e.Row, source) is { } cell)
+        {
+            e.Cancel = true;
+            OpenForeignKeyPicker(picker, cell, column, text);
+            return;
+        }
+
         var editor = column is null ? CellEditor.Text : CellEditors.For(column);
         if (column is null || editor == CellEditor.Text)
         {
@@ -847,6 +858,22 @@ public sealed partial class TableTabView
         e.Cancel = true;
         OpenCellEditor(editor, e.Row, source, column, text);
     }
+
+    private void OpenForeignKeyPicker(ForeignKeyPicker picker, PickedCell cell, EditColumn info, string text)
+    {
+        var grid = Results.GridView;
+        var shown = Results.ShownSet;
+        var focused = (grid.FocusedRow, grid.FocusedColumn);
+
+        bool IsCurrent() =>
+            !_model.IsClosed && ReferenceEquals(shown, Results.ShownSet) && focused == (grid.FocusedRow, grid.FocusedColumn);
+
+        CellEditorFlyouts.ShowForeignKey(
+            new CellEditRequest(grid, info, text, IsCurrent, edit => CommitPick(cell, edit)), picker, TableLabel(picker.Target.RefTable));
+    }
+
+    private async void CommitPick(PickedCell cell, CellEdit edit) =>
+        ShowCellRefusal(await _model.CommitPickAsync(cell, edit));
 
     private void OpenCellEditor(CellEditor editor, int row, int column, EditColumn info, string text)
     {
@@ -902,6 +929,7 @@ public sealed partial class TableTabView
         EditRefusal.CellLocked => Strings.Get("EditCellReadOnly"),
         EditRefusal.SaveBlocked => Strings.Get("SaveUnknownBlocked"),
         EditRefusal.NotCopyable => Strings.Get("EditRowsNotCopyable"),
+        EditRefusal.RowGone => Strings.Get("EditRowGone"),
         EditRefusal.Invalid invalid => Strings.Error(invalid.Failure),
         _ => null,
     };
@@ -1130,15 +1158,16 @@ public sealed partial class TableTabView
         }
     }
 
+    // Its schema is named only where it is another than this table's.
+    private string TableLabel(TableName table) =>
+        table.Schema is { } schema && !string.Equals(schema, _model.Table.Schema, StringComparison.Ordinal)
+            ? $"{schema}.{table.Name}"
+            : table.Name;
+
     private List<(string Label, RowReferenceChoice Choice)> Labels(IReadOnlyList<RowReferenceChoice> choices)
     {
         var shorts = choices.Select(choice =>
-        {
-            var table = choice.Table.Schema is { } schema && !string.Equals(schema, _model.Table.Schema, StringComparison.Ordinal)
-                ? $"{schema}.{choice.Table.Name}"
-                : choice.Table.Name;
-            return Strings.Format("ReferenceKey", table, Strings.List(choice.Columns));
-        }).ToList();
+            Strings.Format("ReferenceKey", TableLabel(choice.Table), Strings.List(choice.Columns))).ToList();
         var counts = shorts.CountBy(label => label).ToDictionary(StringComparer.Ordinal);
         return [.. choices.Select((choice, index) =>
             (counts[shorts[index]] > 1 ? Strings.Format("ReferenceKeyThrough", shorts[index], choice.KeyName) : shorts[index], choice))];

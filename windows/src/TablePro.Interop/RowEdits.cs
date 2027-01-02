@@ -45,6 +45,10 @@ public abstract record CellEdit
     [SuppressMessage("Naming", "CA1720", Justification = "The name is the SQL value kind, not a .NET type.")]
     public sealed record Float(string Value) : CellEdit;
 
+    // A value as the row it came from stores it: a key picked from another table, or a pending cell put back. As Text a
+    // column of any type would keep the number 5 as '5', which no longer equals the key.
+    public sealed record Stored(string Value, StorageClass Storage) : CellEdit;
+
     // What a toggle picked: a boolean even over a cell that holds text, which as Text it would stay.
     public sealed record Toggle(bool Value) : CellEdit;
 
@@ -97,6 +101,16 @@ public enum SaveGate
     Refuse,
 }
 
+// How a value is kept, which only a column that takes any type has to be told; Declared leaves it to the column's type.
+[SuppressMessage("Naming", "CA1720", Justification = "The name is the SQL value kind, not a .NET type.")]
+public enum StorageClass
+{
+    Declared,
+    Integer,
+    Real,
+    Text,
+}
+
 // What tints a pending cell, with its text for a value.
 public enum PendingKind
 {
@@ -106,10 +120,17 @@ public enum PendingKind
 }
 
 // Float: a double in a column of no declared type, which only CellEdit.Float puts back as one. Toggle: a boolean in a
-// boolean column, which only CellEdit.Toggle puts back over text. ByteLength: a binary value's whole length, whose Text is
-// only its first bytes in hex; TableEditor.GetPendingBytes reads it.
+// boolean column, which only CellEdit.Toggle puts back over text. Storage: what a column of any type keeps the value as,
+// which only CellEdit.Stored puts back. ByteLength: a binary value's whole length, whose Text is only its first bytes in
+// hex; TableEditor.GetPendingBytes reads it.
 [SuppressMessage("Naming", "CA1720", Justification = "The name is the SQL value kind, not a .NET type.")]
-public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false, bool Toggle = false, long? ByteLength = null);
+public sealed record PendingCell(
+    PendingKind Kind,
+    string Text,
+    bool Float = false,
+    bool Toggle = false,
+    StorageClass Storage = StorageClass.Declared,
+    long? ByteLength = null);
 
 // One pending cell of a data row, by its place in the result set shown.
 public sealed record OverlayCell(long Row, int Column, PendingCell Cell);

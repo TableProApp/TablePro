@@ -96,10 +96,10 @@ async fn a_decimal_filter_keeps_the_digits_it_was_given() {
 }
 
 /// A binary key followed from another table arrives as its hex text.
-/// text, ntext and image have no `=` of their own.
+/// text, ntext and image have no `=` of their own, and LOWER takes none of them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
-async fn equals_on_binary_and_legacy_large_types() {
+async fn filters_on_binary_and_legacy_large_types() {
     let fixture = start().await;
     let connection = connect(&fixture, false).await;
     setup(
@@ -120,6 +120,9 @@ async fn equals_on_binary_and_legacy_large_types() {
         ("t", FilterOp::Eq, "red"),
         ("n", FilterOp::Eq, "red"),
         ("n", FilterOp::NotEq, "blue"),
+        ("t", FilterOp::Contains, "re"),
+        ("t", FilterOp::Ilike, "R%"),
+        ("n", FilterOp::Ilike, "R%"),
     ] {
         let mut builder = StatementBuilder::new();
         builder.push_sql(&format!("SELECT id FROM {} WHERE ", dialect.qualify(&table)));

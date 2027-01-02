@@ -30,8 +30,9 @@ internal sealed partial class Workbench : IDisposable
         FilterPresets = new FilterPresetMemory(FilterPresetFile.Open(Path.Combine(folder, "filter-presets.json")));
         ColumnLayouts = new ColumnLayoutMemory(Path.Combine(folder, "table-columns.json"));
         HighlightRules = new HighlightRuleMemory(HighlightRuleFile.Open(Path.Combine(folder, "highlight-rules.json")));
+        ReferenceLabels = new ReferenceLabelMemory(Path.Combine(folder, "reference-labels.json"));
         TableMemories = new TableMemories(
-            [TableFilters, FilterPresets, ColumnLayouts, HighlightRules],
+            [TableFilters, FilterPresets, ColumnLayouts, HighlightRules, ReferenceLabels],
             Path.Combine(folder, "team-tables.json"));
         var loaded = _settings.Load();
         Settings = loaded.WithDefaultModel(Core.Assistant.DefaultModel);
@@ -92,7 +93,10 @@ internal sealed partial class Workbench : IDisposable
     // Each table's highlight rules, read when the table opens again.
     public HighlightRuleMemory HighlightRules { get; }
 
-    // The four above as one, for a connection that goes or is saved under another key.
+    // The columns shown beside each key when a foreign key's value is picked from this table.
+    public ReferenceLabelMemory ReferenceLabels { get; }
+
+    // The five above as one, for a connection that goes or is saved under another key.
     public TableMemories TableMemories { get; }
 
     public AppSettings Settings { get; private set; }

@@ -112,6 +112,14 @@ pub(crate) fn dump_warnings(report: &DumpReport) -> Option<String> {
                 "{name} loads as an ordinary table with all its rows: the file has no partitions.",
                 &[("name", &skipped.name)],
             )),
+            DumpSkipReason::DefaultNotCarried => Some(gettext_f(
+                "The default of {name} was left out, because this login may not read it. The column and its values are in the file.",
+                &[("name", &skipped.name)],
+            )),
+            DumpSkipReason::FormulaNotCarried => Some(gettext_f(
+                "The formula of {name} was left out, because this login may not read it. The column and its values are in the file.",
+                &[("name", &skipped.name)],
+            )),
             DumpSkipReason::NotReadable if skipped.kind == DumpObjectKind::SequenceValue => Some(gettext_f(
                 "The position of sequence {name} could not be read, so it starts over when the file loads.",
                 &[("name", &skipped.name)],
@@ -475,6 +483,39 @@ pub(crate) mod tests {
         assert_eq!(
             multiple,
             "This statement returned more than one result, so it can’t be exported as one file."
+        );
+    }
+
+    #[test]
+    fn an_export_names_the_part_of_a_column_it_left_out() {
+        use tablepro_core::dump::DumpSkip;
+
+        let part = |kind, name: &str, reason| DumpSkip {
+            kind,
+            schema: Some("dbo".to_owned()),
+            name: name.to_owned(),
+            reason,
+        };
+        let report = DumpReport {
+            skipped: vec![
+                part(DumpObjectKind::Table, "Invoice.Tax", DumpSkipReason::DefaultNotCarried),
+                part(
+                    DumpObjectKind::Table,
+                    "Invoice.Total",
+                    DumpSkipReason::FormulaNotCarried,
+                ),
+                part(DumpObjectKind::Index, "ix_open", DumpSkipReason::NotReadable),
+            ],
+            ..DumpReport::default()
+        };
+
+        assert_eq!(
+            dump_warnings(&report).expect("warnings"),
+            "The default of Invoice.Tax was left out, because this login may not read it. \
+             The column and its values are in the file.\n\
+             The formula of Invoice.Total was left out, because this login may not read it. \
+             The column and its values are in the file.\n\
+             ix_open was left out: this login may not read it."
         );
     }
 
