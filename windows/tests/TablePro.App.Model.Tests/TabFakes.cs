@@ -368,6 +368,10 @@ internal sealed class FakeSession : ITabSession
         return Verdict;
     }
 
+    public Func<string, bool> Changes { get; set; } = _ => false;
+
+    public bool ChangesCatalog(string sql) => Changes(sql);
+
     public Range? StatementAt(string sql, int caret) => Statement(sql, caret);
 
     // The default plans the whole text as one batch, as a single statement plans.

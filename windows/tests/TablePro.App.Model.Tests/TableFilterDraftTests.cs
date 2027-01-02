@@ -89,6 +89,19 @@ public sealed class TableFilterDraftTests
     }
 
     [Fact]
+    public void ARowNobodyTouchedDoesNotHoldTheSqlBack()
+    {
+        var draft = new TableFilterDraft(_choices) { RawSql = "length(Name) > 3" };
+        var rule = draft.AddRule();
+
+        Assert.True(draft.TryBuild(out var filter, out _));
+        Assert.Equal("And:  | length(Name) > 3", FilterText.Of(filter));
+
+        rule.Operator = FilterOperator.In;
+        Assert.Equal(new FilterProblem(0, FilterProblemKind.NoValue), Problem(draft));
+    }
+
+    [Fact]
     public void ARowWithNoColumnIsRefused()
     {
         var draft = new TableFilterDraft(new FilterChoices([], [FilterCombinator.And], AcceptsRawSql: false));

@@ -1241,6 +1241,19 @@ public sealed partial class TableTabView
         await ReloadShownAsync().ConfigureAwait(true);
     }
 
+    // The Refresh command does what the Refresh button on screen does: the rows', or the structure's.
+    internal async Task RefreshShownAsync()
+    {
+        if (_showsStructure && _structure is { } structure)
+        {
+            await structure.RefreshAsync().ConfigureAwait(true);
+        }
+        else if (RefreshButton.IsEnabled)
+        {
+            await RefreshRowsAsync().ConfigureAwait(true);
+        }
+    }
+
     internal async Task RefreshRowsAsync()
     {
         await _model.RefreshAsync().ConfigureAwait(true);
@@ -1273,6 +1286,7 @@ public sealed partial class TableTabView
     // The keys come from the shortcut preset, so the tooltips name them from it.
     private void ShowKeys()
     {
+        ToolTipService.SetToolTip(RefreshButton, DisplaySettings.Tip(RefreshButton.Label, "refresh"));
         ToolTipService.SetToolTip(StopButton, DisplaySettings.Tip(StopButton.Label, "cancelQuery"));
         ToolTipService.SetToolTip(FilterButton, DisplaySettings.Tip(FilterButton.Label, "toggleFilters"));
         ToolTipService.SetToolTip(AddRowButton, DisplaySettings.Tip(AddRowButton.Label, "addRow"));

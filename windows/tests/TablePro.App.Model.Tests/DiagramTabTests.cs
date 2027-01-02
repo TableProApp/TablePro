@@ -216,6 +216,8 @@ internal sealed class DiagramSession : ITabSession
     public Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public bool ChangesCatalog(string sql) => throw new NotSupportedException();
+
     public RunGate GateRun(string sql) => throw new NotSupportedException();
 
     public ScriptPlan PlanScript(string sql) => throw new NotSupportedException();

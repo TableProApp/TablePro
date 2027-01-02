@@ -63,6 +63,9 @@ public interface ITabSession
 
     RunGate GateRun(string sql);
 
+    // Whether running the text can change what the sidebar lists. A COMMIT counts.
+    bool ChangesCatalog(string sql);
+
     // The batches Run All sends, each read by Safe Mode on its own; offsets count in sql.
     ScriptPlan PlanScript(string sql);
 
@@ -317,6 +320,8 @@ public sealed class CoreTabSession : ITabSession
         _share.Session.ReadDiagramAsync(schema, progress, cancellationToken);
 
     public RunGate GateRun(string sql) => _share.Session.GateRun(sql);
+
+    public bool ChangesCatalog(string sql) => _share.Session.ChangesCatalog(sql);
 
     public ScriptPlan PlanScript(string sql) => _share.Session.PlanScript(sql);
 

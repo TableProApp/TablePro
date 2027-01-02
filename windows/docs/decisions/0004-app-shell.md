@@ -75,7 +75,7 @@ On 2026-11-14 the roadmap's Phase 2 added a production cue (W-08), a database sw
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+F4 | The next tab, the previous one, close the tab. The window's own, since a cell or an editor with the focus is outside the TabView in the title bar |
 | Ctrl+1 to Ctrl+8, Ctrl+9 | That tab, the last tab ([Tab view](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/tab-view)) |
 | Ctrl+Enter, Ctrl+Shift+Enter, Shift+F5 | Run the selection or the whole text, run the statement at the cursor, stop |
-| F5 | Refresh the object tree |
+| F5 | Refresh the object tree, and in a table tab what its Refresh button reads |
 | Ctrl+B, Ctrl+P | Show or hide the object tree, filter objects |
 | F6, Shift+F6 | The next pane, the previous one: the rail, the object pane, the tab (a query's results and a table's details are panes of their own) and the side pane. One with nothing to focus is passed over, and a terminal keeps the key ([0048](0048-terminal-tabs.md)) |
 | Ctrl+K | The database menu of the object pane (Database, Switch database) |
