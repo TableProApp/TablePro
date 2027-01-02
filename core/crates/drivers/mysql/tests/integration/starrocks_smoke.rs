@@ -755,9 +755,15 @@ async fn starrocks_pk_editing() {
         CellInput::Value(Value::Text("this is not json".to_owned())),
     ];
     let insert = build_insert(dialect, &pkj, &colsj, &not_json).expect("build insert");
-    save(connection.as_ref(), &pkj, insert).await.expect("lenient cast stores the value");
+    save(connection.as_ref(), &pkj, insert)
+        .await
+        .expect("lenient cast stores the value");
     assert_eq!(
-        count(connection.as_ref(), &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 291 AND j IS NOT NULL")).await,
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 291 AND j IS NOT NULL")
+        )
+        .await,
         1,
         "the coerced value is stored, not NULL"
     );
@@ -813,22 +819,65 @@ async fn starrocks_pk_editing() {
     );
 
     // A read-only connection refuses a write before it reaches the server.
-    let read_only = connect(TlsConfig::disabled(), true).await.expect("read-only connection");
+    let read_only = connect(TlsConfig::disabled(), true)
+        .await
+        .expect("read-only connection");
     let refused = build_insert(
         dialect,
         &pk1,
         &cols1,
-        &[CellInput::Value(Value::Int(199)), CellInput::Value(Value::Text("no".to_owned()))],
+        &[
+            CellInput::Value(Value::Int(199)),
+            CellInput::Value(Value::Text("no".to_owned())),
+        ],
     )
     .expect("build insert");
-    assert!(save(read_only.as_ref(), &pk1, refused).await.is_err(), "read-only refuses a write");
+    assert!(
+        save(read_only.as_ref(), &pk1, refused).await.is_err(),
+        "read-only refuses a write"
+    );
     assert_eq!(
-        count(connection.as_ref(), &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 199")).await,
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 199")
+        )
+        .await,
         0,
         "the refused write left nothing behind"
     );
     read_only.close().await.expect("close read-only");
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {EDB}")).await;
+    connection.close().await.expect("close");
+}
+
+// Temporary probe: confirm how StarRocks reads comment markers and a multi-statement call, to drive the core
+// lexer reading. Prints, asserts nothing. Removed once the four answers are recorded.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_comment_probes() {
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+    for (label, sql) in [
+        ("dash", "SELECT 1 --1"),
+        ("hash", "SELECT 1 # + 1\n + 1"),
+        ("bang", "SELECT 1 /*! + 1 */"),
+        ("multi", "SELECT 1; SELECT 2"),
+    ] {
+        let (summary, events) = run(editor.as_ref(), sql).await;
+        let rows: Vec<String> = events
+            .rows()
+            .into_iter()
+            .map(|row| row.iter().map(text).collect::<Vec<_>>().join(","))
+            .collect();
+        println!(
+            "[probe {label}] end={:?} sets={} rows={:?}",
+            summary.end,
+            events.finished().len(),
+            rows
+        );
+    }
     connection.close().await.expect("close");
 }

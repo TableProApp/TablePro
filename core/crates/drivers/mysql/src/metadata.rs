@@ -567,10 +567,10 @@ pub(crate) async fn row_identity(
 ) -> Result<RowIdentity, DriverError> {
     let indexes = fetch_indexes(connection, dialect, table).await?;
     let columns = fetch_columns(connection, dialect.flavour(), table).await?;
-    Ok(identity_of(&indexes, &columns))
+    Ok(identity_of(&indexes, &columns, dialect.flavour()))
 }
 
-pub(crate) fn identity_of(indexes: &[IndexInfo], columns: &[ColumnInfo]) -> RowIdentity {
+pub(crate) fn identity_of(indexes: &[IndexInfo], columns: &[ColumnInfo], flavour: MySqlFlavour) -> RowIdentity {
     if let Some(primary) = indexes.iter().find(|index| index.primary && index.can_identify_rows()) {
         return RowIdentity::UniqueKey {
             columns: primary.key_columns(),
@@ -585,7 +585,12 @@ pub(crate) fn identity_of(indexes: &[IndexInfo], columns: &[ColumnInfo]) -> RowI
             columns: index.key_columns(),
         };
     }
-    // StarRocks keeps no index row for a primary-key table; take the key from the columns' COLUMN_KEY flag.
+    // StarRocks keeps no index row for a primary-key table, so take the key from the columns' COLUMN_KEY flag.
+    // StarRocks only: on MySQL a column grant can hide part of a composite key, leaving one key column listed as
+    // PRI, and keying rows on that column alone would address every row. There the missing index row is the guard.
+    if !flavour.is_starrocks() {
+        return RowIdentity::Unordered;
+    }
     let primary_key: Vec<String> = columns
         .iter()
         .filter(|column| column.primary_key)
@@ -1071,7 +1076,7 @@ mod tests {
 
         let with_primary = [index("email_unique", true, &["email"]), index("PRIMARY", true, &["id"])];
         assert_eq!(
-            identity_of(&with_primary, &columns),
+            identity_of(&with_primary, &columns, MySqlFlavour::MySql),
             RowIdentity::UniqueKey {
                 columns: vec!["id".to_owned()]
             }
@@ -1082,28 +1087,37 @@ mod tests {
             index("email_unique", true, &["email"]),
         ];
         assert_eq!(
-            identity_of(&unique_only, &columns),
+            identity_of(&unique_only, &columns, MySqlFlavour::MySql),
             RowIdentity::UniqueKey {
                 columns: vec!["email".to_owned()]
             }
         );
 
         let nullable_only = [index("nick_unique", true, &["nick"]), index("plain", false, &["id"])];
-        assert_eq!(identity_of(&nullable_only, &columns), RowIdentity::Unordered);
+        assert_eq!(
+            identity_of(&nullable_only, &columns, MySqlFlavour::MySql),
+            RowIdentity::Unordered
+        );
     }
 
     #[test]
-    fn a_primary_key_column_identifies_rows_when_no_index_names_it() {
+    fn only_starrocks_keys_rows_by_the_column_flag_when_no_index_names_them() {
+        // A column grant can hide a key column's index row while still marking the column PRI. Keying on the
+        // visible part alone would address every matching row, so off StarRocks the missing index is the guard.
+        let mut region = column("region", false);
+        region.primary_key = true;
         let mut id = column("id", false);
         id.primary_key = true;
-        let region = {
-            let mut region = column("region", false);
-            region.primary_key = true;
-            region
-        };
         let columns = [region, id, column("v", true)];
+        for flavour in [MySqlFlavour::MySql, MySqlFlavour::MariaDb] {
+            assert_eq!(
+                identity_of(&[], &columns, flavour),
+                RowIdentity::Unordered,
+                "{flavour:?}"
+            );
+        }
         assert_eq!(
-            identity_of(&[], &columns),
+            identity_of(&[], &columns, MySqlFlavour::StarRocks),
             RowIdentity::UniqueKey {
                 columns: vec!["region".to_owned(), "id".to_owned()],
             }
