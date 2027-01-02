@@ -1,4 +1,4 @@
-# 0170: The signing keys leave AWS KMS for encrypted files
+# 0171: The signing keys leave AWS KMS for encrypted files
 
 - **Status**: Accepted; supersedes 0044's Key custody and 0115's License files; amends 0047 and 0050
 - **Date**: @created@

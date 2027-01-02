@@ -4,7 +4,7 @@ use jsonwebtoken::DecodingKey;
 
 use crate::entitlement_keys::{KeyError, keyed};
 
-// (kid, RFC 8037 `x`) of the license keys, the one that signs then its reserve, both offline (core ADR 0170).
+// (kid, RFC 8037 `x`) of the license keys, the one that signs then its reserve, both offline (core ADR 0171).
 const RELEASE_KEYS: &[(&str, &str)] = &[
     (
         "@license_a_kid@",

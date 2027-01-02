@@ -13,7 +13,7 @@ const RELEASE_KEYS: &[(&str, &str)] = &[
         "wLT5qcqj3sxp-0NB_21spMxboiyTAW1BwmsXhhgA-XA",
         "0ozC4TYUqinr-4JfyglENxCUuxFf-90uni0M0sCMR9g",
     ),
-    // The reserve, offline. It signs nothing unless the first key leaks or is lost (core ADR 0170).
+    // The reserve, offline. It signs nothing unless the first key leaks or is lost (core ADR 0171).
     (
         "@tablepro_reserve_kid@",
         "@tablepro_reserve_x@",
