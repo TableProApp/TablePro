@@ -402,6 +402,7 @@ impl Connection for MongoConnection {
                     source: None,
                     options: None,
                     partitioning: None,
+                    unseen: Vec::new(),
                 })
             })
         })

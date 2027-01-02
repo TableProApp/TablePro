@@ -116,6 +116,7 @@ fn users() -> TableDefinition {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 
@@ -477,6 +478,21 @@ fn a_referenced_primary_key_cannot_move_from_any_column() {
     }
     let free = ColumnCapabilities::standard(&every_change(), &users(), &users().columns[0]);
     assert_eq!(free.alter_primary_key, Permission::Allowed);
+}
+
+#[test]
+fn a_column_whose_default_is_hidden_refuses_what_would_drop_it() {
+    let mut table = users();
+    table.columns[1].info.default = ColumnDefault::Unseen;
+
+    let hidden = ColumnCapabilities::standard(&every_change(), &table, &table.columns[1]);
+    let other = ColumnCapabilities::standard(&every_change(), &table, &table.columns[3]);
+
+    for permission in [&hidden.alter_type, &hidden.alter_nullability, &hidden.alter_default] {
+        assert_eq!(permission, &Permission::Refused(RefusalReason::UnseenDefault));
+    }
+    assert!(hidden.rename.is_allowed() && hidden.drop.is_allowed());
+    assert_ne!(other.alter_type, Permission::Refused(RefusalReason::UnseenDefault));
 }
 
 #[test]

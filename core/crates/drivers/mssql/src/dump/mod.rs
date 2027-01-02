@@ -9,7 +9,7 @@ mod mssql_dump;
 use std::collections::{HashMap, HashSet};
 
 use tablepro_core::ddl::ddl_sql::index_keys_sql;
-use tablepro_core::ddl::{CollationName, ForeignKeyDetails, IdentitySeed};
+use tablepro_core::ddl::{CollationName, ForeignKeyDetails, IdentitySeed, TableDefinition, UnseenPart};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dump::{
     DumpCatalog, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason, DumpStatement, DumpTable,
@@ -110,17 +110,28 @@ const FOREIGN_KEYS_SQL: &str = "SELECT SCHEMA_NAME(t.schema_id), t.name, fk.name
 
 /// Views, functions and procedures, with what tells why one has no text
 /// and the SET options it was made under. A CLR module has no
-/// `sys.sql_modules` row.
+/// `sys.sql_modules` row. `{tables}` lists what one names.
 const MODULES_SQL: &str = "SELECT SCHEMA_NAME(o.schema_id), o.name, RTRIM(o.type), OBJECT_DEFINITION(o.object_id), \
         CAST(OBJECTPROPERTY(o.object_id, 'IsEncrypted') AS int), \
         CAST(m.uses_ansi_nulls AS int), CAST(m.uses_quoted_identifier AS int), \
-        CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.sql_expression_dependencies d \
-             JOIN sys.objects r ON r.object_id = d.referenced_id \
-             WHERE d.referencing_id = o.object_id AND r.type IN ('U', 'V')) THEN 1 ELSE 0 END AS int), \
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM {tables} AND r.type IN ('U', 'V')) THEN 1 ELSE 0 END AS int), \
         CAST(ISNULL(m.is_schema_bound, 0) AS int) \
     FROM sys.objects o LEFT JOIN sys.sql_modules m ON m.object_id = o.object_id \
     WHERE o.type IN ('V', 'FN', 'IF', 'TF', 'FS', 'FT', 'P', 'PC') AND o.is_ms_shipped = 0 AND {scope} \
     ORDER BY 1, 2";
+
+/// By default only `db_owner` has both rights.
+const READS_DEPENDENCIES_SQL: &str = "SELECT CASE \
+    WHEN HAS_PERMS_BY_NAME(N'sys.sql_expression_dependencies', 'OBJECT', 'SELECT') = 1 \
+     AND HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION') = 1 THEN '1' ELSE '0' END";
+
+const DEPENDENCIES: &str = "sys.sql_expression_dependencies d \
+    JOIN sys.objects r ON r.object_id = d.referenced_id WHERE d.referencing_id = o.object_id";
+
+/// Deprecated, and it misses names resolved late, but any login may read
+/// it. What it misses is placed by its text, as `creation_order` does.
+const OLD_DEPENDENCIES: &str = "sys.sql_dependencies d \
+    JOIN sys.objects r ON r.object_id = d.referenced_major_id WHERE d.object_id = o.object_id";
 
 /// The indexes of indexed views, which the dump does not make.
 const VIEW_INDEXES_SQL: &str = "SELECT SCHEMA_NAME(v.schema_id), i.name \
@@ -305,6 +316,7 @@ impl CatalogRead<'_> {
             metadata::fetch_table_definition(self.client, self.watch, table, &relation, dialect.major_version())
                 .await?;
         definition.foreign_keys.clear();
+        self.catalog.skipped.extend(unread_parts(&definition));
         if let Some(collations) = parts.collations {
             for column in &mut definition.columns {
                 if column.attributes.collation.is_none()
@@ -333,7 +345,11 @@ impl CatalogRead<'_> {
 
         self.catalog.objects.push(DumpObject::table(
             table.clone(),
-            vec![DumpStatement::new(script.create)],
+            vec![DumpStatement::new(format!(
+                "{}{}",
+                definition.unseen_notes(),
+                script.create
+            ))],
         ));
         // The structure model has no period or SYSTEM_VERSIONING, so the
         // table loads as an ordinary one, with the times its rows hold.
@@ -356,7 +372,12 @@ impl CatalogRead<'_> {
             });
         }
         self.catalog.tables.push(DumpTable {
-            plain_columns: parts.periods.to_vec(),
+            plain_columns: parts
+                .periods
+                .iter()
+                .cloned()
+                .chain(unread_formulas(&definition))
+                .collect(),
             rows: !parts.filtered,
             ..DumpTable::new(table.clone())
         });
@@ -432,7 +453,16 @@ impl CatalogRead<'_> {
     }
 
     async fn modules(&mut self) -> Result<(), Interrupt> {
-        for row in self.rows(MODULES_SQL, "o.schema_id").await? {
+        let allowed = catalogue_rows(self.client, self.watch, READS_DEPENDENCIES_SQL, &[]).await?;
+        let allowed = allowed.first().and_then(|row| Cells::new(row, "sys.objects").text(0));
+        let tables = match allowed.as_deref() {
+            Some("1") => DEPENDENCIES,
+            _ => OLD_DEPENDENCIES,
+        };
+        for row in self
+            .rows(&MODULES_SQL.replace("{tables}", tables), "o.schema_id")
+            .await?
+        {
             let cells = Cells::new(&row, "sys.sql_modules");
             let module = Module {
                 schema: cells.required_text(0)?,
@@ -471,6 +501,34 @@ impl CatalogRead<'_> {
         }
         Ok(())
     }
+}
+
+fn unread_parts(definition: &TableDefinition) -> impl Iterator<Item = DumpSkip> {
+    let table = &definition.table;
+    definition.unseen.iter().cloned().map(|part| {
+        let (kind, name) = match part {
+            UnseenPart::IndexFilter(name) => (DumpObjectKind::Index, name),
+            UnseenPart::ForeignKey(name) => (DumpObjectKind::ForeignKey, name),
+            UnseenPart::ColumnDefault(column) | UnseenPart::ComputedColumn(column) => {
+                (DumpObjectKind::Constraint, format!("{}.{column}", table.name))
+            }
+        };
+        DumpSkip {
+            kind,
+            schema: table.schema.clone(),
+            name,
+            reason: DumpSkipReason::NotReadable,
+        }
+    })
+}
+
+/// The CREATE makes such a column an ordinary one, so the file keeps its
+/// values.
+fn unread_formulas(definition: &TableDefinition) -> impl Iterator<Item = String> {
+    definition.unseen.iter().filter_map(|part| match part {
+        UnseenPart::ComputedColumn(name) => Some(name.clone()),
+        _ => None,
+    })
 }
 
 /// The primary key as its constraint and index are, where both are read.

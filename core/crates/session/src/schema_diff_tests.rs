@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::column::ColumnDefault;
-use tablepro_core::ddl::{ColumnAttributes, ColumnDefinition};
+use tablepro_core::ddl::{ColumnAttributes, ColumnDefinition, UnseenPart};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectInfo, ObjectKind};
 use tablepro_core::schema_diff::{SyncAction, SyncRefusal, TableDiffStatus, UnreadableSide};
@@ -53,6 +53,7 @@ fn table(schema: &str, name: &str, columns: &[&str]) -> TableDefinition {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 
@@ -313,6 +314,26 @@ async fn a_table_a_login_sees_in_part_is_left_as_it_is_on_either_side() {
             assert!(compared.plan.steps.is_empty());
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_that_names_a_hidden_part_is_left_as_it_is() {
+    let mut partly = listing("staging", &["orders"]);
+    let mut orders = table("staging", "orders", &["id"]);
+    orders.unseen = vec![UnseenPart::ColumnDefault("id".to_owned())];
+    partly
+        .fetch_table_definition
+        .when_sql_contains("orders", FakeReply::ok(orders));
+    let (source, _) = start(partly);
+    let (target, _) = start(holding("live", &[("orders", &["id", "total"])]));
+
+    let compared = compare(&source, &target).await.unwrap();
+
+    assert_eq!(
+        statuses(&compared),
+        [("orders", TableDiffStatus::Unreadable(UnreadableSide::Source))]
+    );
+    assert!(compared.plan.steps.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -351,6 +351,7 @@ impl Connection for InfluxConnection {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         })
     }
 

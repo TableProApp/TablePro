@@ -1,4 +1,5 @@
 use super::{ColumnDefinition, DdlCapabilities, IdentityStyle, Permission, RefusalReason, TableDefinition};
+use crate::column::ColumnDefault;
 
 /// Which changes one existing column takes, each with the reason when
 /// it does not.
@@ -25,8 +26,14 @@ impl ColumnCapabilities {
     /// A comment is set apart from the definition on most engines, so
     /// only an engine that restates the column for it refuses it here.
     pub fn standard(capabilities: &DdlCapabilities, table: &TableDefinition, column: &ColumnDefinition) -> Self {
+        let seen = || {
+            Permission::unless(
+                column.info.default != ColumnDefault::Unseen,
+                RefusalReason::UnseenDefault,
+            )
+        };
         let engine = |allowed: bool| Permission::unless(allowed, RefusalReason::EngineUnsupported);
-        let restatement = || Self::restatement(column);
+        let restatement = || seen().and(|| Self::restatement(column));
         let not_numbered = || {
             Permission::unless(
                 column.attributes.identity == IdentityStyle::None && !column.info.is_auto_increment,
@@ -50,6 +57,7 @@ impl ColumnCapabilities {
             alter_type: engine(capabilities.alter_column_type).and(restatement),
             alter_nullability: engine(capabilities.alter_column_nullability).and(restatement),
             alter_default: engine(capabilities.alter_column_default)
+                .and(seen)
                 .and(|| not_generated(column))
                 .and(not_numbered)
                 .and(|| Self::modeled(column)),

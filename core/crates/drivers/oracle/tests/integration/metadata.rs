@@ -1,5 +1,5 @@
 use tablepro_core::column::{ColumnDefault, ColumnInfo};
-use tablepro_core::ddl::{ColumnVisibility, IdentityStyle, ReferentialAction, TableDefinition};
+use tablepro_core::ddl::{ColumnVisibility, IdentityStyle, ReferentialAction, TableDefinition, UnseenPart};
 use tablepro_core::dialect::KeysetDirection;
 use tablepro_core::meta::{IndexKey, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate, TableRef};
 use tablepro_core::statement::{BoundParam, ParamType, StatementBuilder};
@@ -319,8 +319,9 @@ async fn a_login_that_misses_tables_says_so() {
     assert!(!complete(partly.as_ref()).await);
     for (name, hides) in [("SEEN", false), ("POINTING", true)] {
         let table = TableRef::new(Some("TABLEPRO".to_owned()), name);
-        let answer = partly.hides_parts_of(&table, within(CALL)).await;
-        assert_eq!(answer.expect("an answer"), hides, "{name}");
+        let definition = partly.fetch_table_definition(&table, within(CALL)).await;
+        let unseen = definition.expect("the definition").unseen;
+        assert_eq!(matches!(unseen[..], [UnseenPart::ForeignKey(_)]), hides, "{name}");
     }
     let narrow = TableRef::new(Some("TABLEPRO".to_owned()), "NARROW");
     let columns = partly.fetch_columns(&narrow, within(CALL)).await.expect("the columns");

@@ -98,6 +98,7 @@ mod tests {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         }));
 
         let failure = read(script).expect_err("a failed read");

@@ -1524,5 +1524,6 @@ fn users_table() -> tablepro_core::ddl::TableDefinition {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }

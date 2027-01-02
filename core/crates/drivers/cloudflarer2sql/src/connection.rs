@@ -279,6 +279,7 @@ impl Connection for R2SqlConnection {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         })
     }
 

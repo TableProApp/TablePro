@@ -165,7 +165,7 @@ pub struct DumpTable {
     pub one_row_per_insert: bool,
     /// Columns the server fills on its own that the file's CREATE makes
     /// ordinary, so their values are written: SQL Server's period
-    /// columns.
+    /// columns, and a computed one whose formula the login may not read.
     pub plain_columns: Vec<String>,
 }
 

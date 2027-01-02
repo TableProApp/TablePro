@@ -74,29 +74,37 @@
             </Button>
         </Grid>
 
-        <InfoBar
-            x:Name="ErrorBar"
-            Grid.Row="1"
-            Margin="8,8,8,0"
-            AutomationProperties.AutomationId="StructureErrorBar"
-            IsClosable="True"
-            IsOpen="False"
-            Severity="Error">
-            <InfoBar.Content>
-                <StackPanel Margin="0,0,0,12" Orientation="Horizontal" Spacing="8">
-                    <Button
-                        x:Uid="StructureRetryButton"
-                        AutomationProperties.AutomationId="StructureRetryButton"
-                        Click="OnRetry" />
-                    <Button
-                        x:Uid="StructureFileAccessButton"
-                        x:Name="FileAccessButton"
-                        AutomationProperties.AutomationId="StructureFileAccessButton"
-                        Click="OnAllowFileAccess"
-                        Visibility="Collapsed" />
-                </StackPanel>
-            </InfoBar.Content>
-        </InfoBar>
+        <StackPanel Grid.Row="1">
+            <InfoBar
+                x:Name="UnseenBar"
+                Margin="8,8,8,0"
+                AutomationProperties.AutomationId="StructureUnseenBar"
+                IsClosable="False"
+                IsOpen="False"
+                Severity="Informational" />
+            <InfoBar
+                x:Name="ErrorBar"
+                Margin="8,8,8,0"
+                AutomationProperties.AutomationId="StructureErrorBar"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Error">
+                <InfoBar.Content>
+                    <StackPanel Margin="0,0,0,12" Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Uid="StructureRetryButton"
+                            AutomationProperties.AutomationId="StructureRetryButton"
+                            Click="OnRetry" />
+                        <Button
+                            x:Uid="StructureFileAccessButton"
+                            x:Name="FileAccessButton"
+                            AutomationProperties.AutomationId="StructureFileAccessButton"
+                            Click="OnAllowFileAccess"
+                            Visibility="Collapsed" />
+                    </StackPanel>
+                </InfoBar.Content>
+            </InfoBar>
+        </StackPanel>
 
         <Grid Grid.Row="2" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
             <ProgressRing

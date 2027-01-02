@@ -246,6 +246,7 @@ impl Connection for WeaviateConnection {
                 source: None,
                 options: None,
                 partitioning: None,
+                unseen: Vec::new(),
             })
         })
         .await
