@@ -178,6 +178,26 @@ internal struct CompareMetadataService {
         return try await (source, target)
     }
 
+    internal func catalogVisibility(
+        for endpoint: DatabaseEndpoint,
+        connection: DatabaseConnection,
+        tables: [String]
+    ) async throws -> CatalogVisibility {
+        try await manager.ensureConnected(connection)
+        return try await manager.withMetadataDriver(scope: endpoint.scope) { driver in
+            try await CatalogVisibilityReader(
+                databaseType: endpoint.databaseType,
+                database: endpoint.scope.database,
+                schema: endpoint.schema,
+                literal: { "'" + driver.escapeStringLiteral($0) + "'" },
+                quote: { driver.quoteIdentifier($0) },
+                run: { sql in
+                    try await driver.executeCatalogRead(query: sql).rows.map { row in row.map(\.asText) }
+                }
+            ).read(tables: tables)
+        }
+    }
+
     internal func routineReads(
         for endpoint: DatabaseEndpoint,
         connection: DatabaseConnection,

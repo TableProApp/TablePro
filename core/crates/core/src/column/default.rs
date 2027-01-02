@@ -12,6 +12,8 @@ pub enum ColumnDefault {
     None,
     Literal(Value),
     Expression(SqlExpression),
+    /// There is one, and the login may not read it.
+    Unseen,
 }
 
 impl ColumnDefault {
@@ -19,10 +21,10 @@ impl ColumnDefault {
         matches!(self, Self::None)
     }
 
-    /// Whether the server has to evaluate the default, which means an
-    /// insert must omit the column rather than bind a value.
+    /// Whether only the server knows the value, which means an insert
+    /// must omit the column rather than bind a value.
     pub fn needs_server_evaluation(&self) -> bool {
-        matches!(self, Self::Expression(_))
+        matches!(self, Self::Expression(_) | Self::Unseen)
     }
 
     pub fn literal(&self) -> Option<&Value> {

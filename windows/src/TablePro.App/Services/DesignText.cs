@@ -6,6 +6,10 @@ namespace TablePro.App.Services;
 // The table designer's words for what the core refuses, blocks and loses, as the Linux structure tab words them.
 internal static class DesignText
 {
+    public static string Unseen(IEnumerable<UnseenPart> parts) => Strings.Format(
+        "StructureUnseen",
+        Strings.ListAnd([.. parts.Select(part => Strings.Format($"StructureUnseen_{part.Kind}", part.Name))]));
+
     public static string Refusal(ChangeRefusal refusal) => refusal switch
     {
         ChangeRefusal.KeyColumn => Strings.Get("DesignRefusalKeyColumn"),
@@ -18,6 +22,7 @@ internal static class DesignText
         ChangeRefusal.ReferencedByForeignKeys keys =>
             Strings.Format("DesignRefusalReferenced", Strings.ListAnd(keys.Keys)),
         ChangeRefusal.UnreadableDefinition => Strings.Get("DesignRefusalUnreadableDefinition"),
+        ChangeRefusal.UnseenDefault => Strings.Get("DesignRefusalUnseenDefault"),
         ChangeRefusal.AttributeConflicts attribute =>
             Strings.Format("DesignRefusalConflictingAttribute", attribute.Attribute),
         ChangeRefusal.NamesRenamedColumn renamed => Strings.Format("DesignRefusalNamesRenamedColumn", renamed.Column),

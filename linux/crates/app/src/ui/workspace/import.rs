@@ -593,6 +593,7 @@ mod tests {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         }));
         let (session, connection) = session(script);
 

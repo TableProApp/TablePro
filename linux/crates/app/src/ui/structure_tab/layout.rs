@@ -67,6 +67,7 @@ pub(super) fn build(
         error_status: imp.error_status.get(),
         retry_button: imp.retry_button.get(),
         stale_banner,
+        unseen_banner: imp.unseen_banner.get(),
         name_entry: imp.name_entry.get(),
         name_row: imp.name_row.get(),
         name_changed,

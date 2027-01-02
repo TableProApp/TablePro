@@ -110,6 +110,8 @@ impl DumpEngine for MssqlEngine {
             "CREATE VIEW app.parent_names AS SELECT name FROM app.priced_parents",
             "CREATE FUNCTION app.price_with_tax (@price decimal(10, 2)) RETURNS decimal(12, 2) \
              AS BEGIN RETURN @price * 1.1; END",
+            "CREATE FUNCTION app.priced_count () RETURNS int WITH SCHEMABINDING \
+             AS BEGIN RETURN (SELECT COUNT(*) FROM app.parent WHERE price > 0); END",
             "SET QUOTED_IDENTIFIER OFF",
             "CREATE PROCEDURE app.add_child @parent int, @label nvarchar(50) AS BEGIN SET NOCOUNT ON; \
              INSERT INTO app.child (parent_id, label) VALUES (@parent, @label); END",

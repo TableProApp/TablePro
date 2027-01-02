@@ -8,7 +8,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use uuid::Uuid;
 
-use tablepro_core::ddl::{BuildDdlError, DdlOperation, InboundForeignKey, TableDefinition};
+use tablepro_core::ddl::{BuildDdlError, DdlOperation, InboundForeignKey, TableDefinition, table_script_text};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectScope, TableRef};
 use tablepro_session::runtime::TaskFailure;
@@ -436,14 +436,10 @@ pub(super) fn key_list(dropped: &TableRef, keys: &[InboundForeignKey]) -> String
 /// the editor shows each on its own. `None` for a table with no
 /// columns, which has nothing to create.
 fn create_table_sql(definition: &TableDefinition, dialect: &dyn SqlDialect) -> Result<Option<String>, BuildDdlError> {
-    if definition.columns.is_empty() {
-        return Ok(None);
-    }
     let ddl = dialect
         .ddl()
         .ok_or(BuildDdlError::Unsupported(DdlOperation::CreateTable))?;
-    let script = ddl.create_table_script(definition)?;
-    Ok((!script.is_empty()).then(|| script.preview()))
+    table_script_text(ddl, definition)
 }
 
 /// A task that never answered is reported like the operation it ran: a
@@ -510,6 +506,7 @@ mod tests {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         }
     }
 

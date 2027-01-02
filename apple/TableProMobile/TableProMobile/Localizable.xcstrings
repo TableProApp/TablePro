@@ -12374,6 +12374,66 @@
         }
       }
     },
+    "Can't be read" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽을 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không đọc được"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取"
+          }
+        }
+      }
+    },
+    "Can't be read with this login" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 로그인으로 읽을 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không đọc được với tài khoản này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此登录账户无法读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此登入帳號無法讀取"
+          }
+        }
+      }
+    },
     "Can't Import" : {
       "localizations" : {
         "ko" : {
@@ -67454,6 +67514,34 @@
         }
       }
     },
+    "The login can't read all of %@, so the dump creates it without some parts. A comment under its CREATE TABLE names them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인이 %@을(를) 모두 읽을 수 없어 덤프가 일부 항목 없이 만듭니다. CREATE TABLE 아래의 주석에 빠진 항목이 적혀 있습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập không đọc được hết %@, nên bản dump tạo bảng này mà thiếu một số phần. Chú thích dưới lệnh CREATE TABLE nêu rõ các phần đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录账户无法读取 %@ 的全部内容，因此转储创建的表会缺少某些部分。其 CREATE TABLE 下方的注释列出了这些部分。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入帳號無法讀取 %@ 的全部內容，因此傾印建立的資料表會缺少某些部分。其 CREATE TABLE 下方的註解列出了這些部分。"
+          }
+        }
+      }
+    },
     "The Microsoft Entra ID access token was rejected by the driver." : {
       "localizations" : {
         "ko" : {
@@ -67660,6 +67748,34 @@
     },
     "The number in %@ was rounded on its way from the database, so the change was not saved." : {
 
+    },
+    "The ON DELETE and ON UPDATE rules of foreign key %1$@ on %2$@ could not be read." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 외래 키 %1$@에 대한 ON DELETE 및 ON UPDATE 규칙을 읽을 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc quy tắc ON DELETE và ON UPDATE của khóa ngoại %1$@ trên %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %2$@ 上外键 %1$@ 的 ON DELETE 和 ON UPDATE 规则。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取 %2$@ 上外部鍵 %1$@ 的 ON DELETE 和 ON UPDATE 規則。"
+          }
+        }
+      }
     },
     "The open transaction is rolled back and its uncommitted changes are discarded." : {
       "localizations" : {

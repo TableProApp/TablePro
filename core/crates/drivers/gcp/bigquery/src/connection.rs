@@ -291,6 +291,7 @@ impl Connection for BigQueryConnection {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         })
     }
 

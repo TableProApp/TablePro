@@ -13,6 +13,7 @@ use super::{
     StructureRequestKind, StructureTabOutput,
 };
 use crate::runtime::{RequestTicket, Stamped};
+use crate::ui::error_text::unseen_text;
 use crate::ui::tab_load::{ContentPage, LoadFailure, LoadPresentation};
 
 impl StructureModel {
@@ -124,6 +125,9 @@ impl StructureModel {
 
     fn on_loaded(&mut self, loaded: LoadedStructure, fx: &mut StructureEffects) {
         let draft = TableDraft::from_definition(&loaded.definition);
+        let unseen = &loaded.definition.unseen;
+        self.widgets.unseen_banner.set_title(&unseen_text(unseen));
+        self.widgets.unseen_banner.set_visible(!unseen.is_empty());
         {
             let mut context = self.context.borrow_mut();
             context.dialect = Some(loaded.dialect);

@@ -85,6 +85,7 @@ fn orders() -> TableDefinition {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 
@@ -155,6 +156,7 @@ fn an_edit_counts_its_changes_and_follows_a_rename() {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     };
     let mut renamed = TableDraft::from_definition(&original);
     renamed.table.name = "purchases".to_owned();
@@ -320,6 +322,7 @@ fn table(engine: &Engine) -> TableDefinition {
             engine: None,
         }),
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 

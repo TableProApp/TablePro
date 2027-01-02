@@ -228,7 +228,16 @@ internal static partial class Mapping
             key.RefColumns,
             key.OnDelete,
             key.OnUpdate))],
-        structure.Ddl);
+        structure.Ddl,
+        [.. structure.Unseen.Select(part => new UnseenPart(
+            part.Kind switch
+            {
+                Native.UnseenPartTag.ColumnDefault => UnseenPartKind.ColumnDefault,
+                Native.UnseenPartTag.ComputedColumn => UnseenPartKind.ComputedColumn,
+                Native.UnseenPartTag.IndexFilter => UnseenPartKind.IndexFilter,
+                _ => UnseenPartKind.ForeignKey,
+            },
+            part.Name))]);
 
     // Null where the engine keeps no statistics for the table, as SQLite before ANALYZE.
     public static RowEstimate? Estimate(Native.RowEstimate estimate) => estimate switch

@@ -16,6 +16,7 @@ pub use dump_catalog::{
     DumpTable, TableScript,
 };
 pub use dump_dialect::{DumpDialect, DumpInsert, DumpValue, DumpVariable};
+pub(crate) use dump_writer::comment_safe;
 pub use dump_writer::{
     DumpError, DumpOutput, DumpOutputClosed, DumpProgress, DumpReport, DumpRequest, OmittedValues, write_dump,
 };

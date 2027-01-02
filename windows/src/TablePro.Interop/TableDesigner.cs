@@ -130,6 +130,8 @@ public abstract record ChangeRefusal
 
     public sealed record UnreadableDefinition : ChangeRefusal;
 
+    public sealed record UnseenDefault : ChangeRefusal;
+
     public sealed record AttributeConflicts(string Attribute) : ChangeRefusal;
 
     public sealed record NamesRenamedColumn(string Column) : ChangeRefusal;
@@ -452,6 +454,7 @@ internal static class Designer
         Native.RefusalTag.ColumnInUse inUse => new ChangeRefusal.ColumnInUse([.. inUse.Users]),
         Native.RefusalTag.ReferencedByForeignKeys keys => new ChangeRefusal.ReferencedByForeignKeys([.. keys.Keys]),
         Native.RefusalTag.UnreadableDefinition => new ChangeRefusal.UnreadableDefinition(),
+        Native.RefusalTag.UnseenDefault => new ChangeRefusal.UnseenDefault(),
         Native.RefusalTag.ConflictingAttribute attribute => new ChangeRefusal.AttributeConflicts(attribute.Attribute),
         Native.RefusalTag.NamesRenamedColumn renamed => new ChangeRefusal.NamesRenamedColumn(renamed.Column),
         Native.RefusalTag.InsertedByPosition triggers => new ChangeRefusal.InsertedByPosition([.. triggers.Triggers]),

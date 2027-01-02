@@ -19,6 +19,8 @@ pub struct StructureTab {
     #[template_child]
     pub stale_banner: TemplateChild<adw::Banner>,
     #[template_child]
+    pub unseen_banner: TemplateChild<adw::Banner>,
+    #[template_child]
     pub inner_stack: TemplateChild<gtk::Stack>,
     #[template_child]
     pub name_row: TemplateChild<adw::PreferencesGroup>,

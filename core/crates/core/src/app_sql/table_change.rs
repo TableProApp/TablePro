@@ -371,6 +371,7 @@ fn known_table(table: &TableRef) -> TableDefinition {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 

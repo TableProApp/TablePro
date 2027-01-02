@@ -244,8 +244,12 @@ nonisolated struct MSSQLExportCatalog: Sendable {
             .compactMap(MSSQLSchemaQueries.parseCheckConstraintRow)
         let foreignKeys = try await foreignKeyRows(table: table, schema: schema)
         let collation = await databaseCollation(forTable: table)
+        let notShown = MSSQLSchemaQueries.namesTemporaryTable(table)
+            ? []
+            : try await textRows(MSSQLSchemaQueries.partsNotShown(schema: resolvedSchema, table: table))
+        let comment = MSSQLSchemaQueries.partsNotShownComment(notShown, schema: resolvedSchema, table: table)
         do {
-            return try MSSQLSchemaQueries.createTableStatement(
+            let statement = try MSSQLSchemaQueries.createTableStatement(
                 schema: resolvedSchema,
                 table: table,
                 columns: columns,
@@ -254,6 +258,7 @@ nonisolated struct MSSQLExportCatalog: Sendable {
                 foreignKeys: foreignKeys,
                 databaseCollation: collation
             )
+            return [statement, comment].compactMap { $0 }.joined(separator: "\n")
         } catch let refusal as MSSQLDefinitionRefusal {
             throw MSSQLExportCatalogError(refusal)
         }
@@ -653,7 +658,7 @@ nonisolated extension MSSQLColumnRow {
             dataType: displayType,
             isNullable: isNullable,
             isPrimaryKey: isPrimaryKey,
-            defaultValue: defaultValue,
+            defaultValue: hasUnreadDefault ? MSSQLSchemaQueries.unreadDefault : defaultValue,
             extra: isIdentity ? "IDENTITY" : nil,
             collation: collation,
             comment: comment,

@@ -202,7 +202,16 @@ pub(crate) async fn lists_every_table(
             CatalogCells::new("GRANTS", cells).required_text(0)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(shows_every_table(&grants, schema.as_deref()))
+    // Such a server takes `Shop` and `shop` for one database, and a grant may spell it either way.
+    let settings = catalog_rows(connection, flavour, "SELECT @@lower_case_table_names", "SESSION", &[]).await?;
+    let folds_case = settings.first().map(|row| row.number(0)).transpose()?.flatten() != Some(0);
+    Ok(match (schema, folds_case) {
+        (Some(schema), true) => {
+            let grants: Vec<String> = grants.iter().map(|grant| lower_case_object(grant)).collect();
+            shows_every_table(&grants, Some(&schema.to_lowercase()))
+        }
+        (schema, _) => shows_every_table(&grants, schema.as_deref()),
+    })
 }
 
 /// `information_schema` lists only the columns a login holds a grant on,
@@ -215,6 +224,16 @@ pub(crate) async fn hides_parts_of(
     let printed = printed_columns(&show_create(connection, dialect, table).await?);
     let listed = fetch_columns(connection, dialect.flavour(), table).await?.len();
     Ok(listed < printed)
+}
+
+fn lower_case_object(grant: &str) -> String {
+    match grant
+        .split_once(" ON ")
+        .map(|(rights, rest)| (rights, rest.split_once(" TO ")))
+    {
+        Some((rights, Some((object, rest)))) => format!("{rights} ON {} TO {rest}", object.to_lowercase()),
+        _ => grant.to_owned(),
+    }
 }
 
 fn shows_every_table(grants: &[String], schema: Option<&str>) -> bool {
@@ -777,6 +796,7 @@ pub(crate) async fn fetch_table_definition(
         }),
         options,
         partitioning,
+        unseen: Vec::new(),
     })
 }
 
@@ -1045,6 +1065,20 @@ mod tests {
         ] {
             assert!(!shows(grants), "{grants:?}");
         }
+    }
+
+    #[test]
+    fn only_the_granted_object_is_folded() {
+        let folded = |grant: &str| lower_case_object(grant);
+
+        assert_eq!(
+            folded("GRANT SELECT ON `Shop`.* TO `Ann`@`%`"),
+            "GRANT SELECT ON `shop`.* TO `Ann`@`%`"
+        );
+        assert_eq!(
+            folded("GRANT `Reader`@`%` TO `Ann`@`%`"),
+            "GRANT `Reader`@`%` TO `Ann`@`%`"
+        );
     }
 
     #[test]

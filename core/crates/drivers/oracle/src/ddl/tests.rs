@@ -75,6 +75,7 @@ pub(super) fn orders() -> TableDefinition {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 

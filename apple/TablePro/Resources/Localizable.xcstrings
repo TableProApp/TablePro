@@ -94421,8 +94421,92 @@
         }
       }
     },
+    "Can't be read" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Illisible"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽을 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamıyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không đọc được"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取"
+          }
+        }
+      }
+    },
     "Can't be read on this Mac." : {
 
+    },
+    "Can't be read with this login" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Illisible avec ce compte"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 로그인으로 읽을 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu oturumla okunamıyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không đọc được với tài khoản này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此登录账户无法读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此登入帳號無法讀取"
+          }
+        }
+      }
     },
     "Can't Debug %@" : {
       "localizations" : {
@@ -243878,6 +243962,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已排除其檢視表，因為另一個所選物件對應到同一個目標物件。"
+          }
+        }
+      }
+    },
+    "Its WHERE clause is in the source engine's SQL: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sa clause WHERE est écrite dans le SQL du moteur source : %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WHERE 절이 원본 엔진의 SQL로 작성되어 있습니다: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WHERE ifadesi kaynak motorun SQL'inde yazılmış: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mệnh đề WHERE của nó viết bằng SQL của hệ quản trị nguồn: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其 WHERE 子句使用来源引擎的 SQL：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其 WHERE 子句使用來源引擎的 SQL：%@"
+          }
+        }
+      }
+    },
+    "Its WHERE clause is not supported here, and without it the index could refuse rows the source holds." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sa clause WHERE n’est pas prise en charge ici et, sans elle, l’index pourrait refuser des lignes présentes dans la source."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WHERE 절이 여기서 지원되지 않으며, 없으면 인덱스가 원본에 있는 행을 거부할 수 있습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WHERE ifadesi burada desteklenmiyor ve o olmadan indeks, kaynakta bulunan satırları reddedebilir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mệnh đề WHERE của nó không được hỗ trợ ở đây, và nếu thiếu nó, chỉ mục có thể từ chối những dòng mà nguồn đang có."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处不支持其 WHERE 子句，缺少它时索引可能会拒绝来源中已有的行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此處不支援其 WHERE 子句，缺少它時索引可能會拒絕來源中已有的資料列。"
           }
         }
       }
@@ -462200,6 +462364,48 @@
         }
       }
     },
+    "The login can't read all of %@, so the dump creates it without some parts. A comment under its CREATE TABLE names them." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte ne peut pas lire toute la table %@, l’export la crée donc sans certaines parties. Un commentaire sous son CREATE TABLE les indique."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인이 %@을(를) 모두 읽을 수 없어 덤프가 일부 항목 없이 만듭니다. CREATE TABLE 아래의 주석에 빠진 항목이 적혀 있습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturum %@ tablosunun tamamını okuyamıyor, bu yüzden döküm onu bazı parçaları olmadan oluşturur. CREATE TABLE altındaki bir yorum bunları listeler."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập không đọc được hết %@, nên bản dump tạo bảng này mà thiếu một số phần. Chú thích dưới lệnh CREATE TABLE nêu rõ các phần đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录账户无法读取 %@ 的全部内容，因此转储创建的表会缺少某些部分。其 CREATE TABLE 下方的注释列出了这些部分。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入帳號無法讀取 %@ 的全部內容，因此傾印建立的資料表會缺少某些部分。其 CREATE TABLE 下方的註解列出了這些部分。"
+          }
+        }
+      }
+    },
     "The map cannot draw %@." : {
       "localizations" : {
         "fr" : {
@@ -463682,6 +463888,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 broker 上還無法使用該位移"
+          }
+        }
+      }
+    },
+    "The ON DELETE and ON UPDATE rules of foreign key %1$@ on %2$@ could not be read." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les règles ON DELETE et ON UPDATE de la clé étrangère %1$@ sur %2$@ n’ont pas pu être lues."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 외래 키 %1$@에 대한 ON DELETE 및 ON UPDATE 규칙을 읽을 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ üzerindeki %1$@ yabancı anahtarının ON DELETE ve ON UPDATE kuralları okunamadı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc quy tắc ON DELETE và ON UPDATE của khóa ngoại %1$@ trên %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %2$@ 上外键 %1$@ 的 ON DELETE 和 ON UPDATE 规则。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取 %2$@ 上外部鍵 %1$@ 的 ON DELETE 和 ON UPDATE 規則。"
           }
         }
       }
@@ -478575,6 +478823,166 @@
         }
       }
     },
+    "The source's login may not see all of this table, so it's left as it is." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de la source ne voit peut-être pas toute cette table, elle est donc laissée telle quelle."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원본의 로그인이 이 테이블을 모두 볼 수 없을 수 있어 그대로 둡니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaynak oturumu bu tablonun tamamını göremiyor olabilir, bu yüzden tablo olduğu gibi bırakılır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập của nguồn có thể không thấy hết bảng này, nên bảng được giữ nguyên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来源的登录账户可能看不到此表的全部内容，因此保持原样。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來源的登入帳號可能看不到此資料表的全部內容，因此保持原樣。"
+          }
+        }
+      }
+    },
+    "The source's login may not see all of this table, so the copy can lack columns, defaults, checks, keys or indexes." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de la source ne voit peut-être pas toute cette table. Il peut donc manquer à la copie des colonnes, des valeurs par défaut, des contraintes CHECK, des clés ou des index."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원본의 로그인이 이 테이블을 모두 볼 수 없을 수 있어 복사본에 열, 기본값, CHECK 제약 조건, 키 또는 인덱스가 빠질 수 있습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaynak oturumu bu tablonun tamamını göremiyor olabilir, bu yüzden kopyada sütunlar, varsayılan değerler, CHECK kısıtlamaları, anahtarlar veya indeksler eksik olabilir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập của nguồn có thể không thấy hết bảng này, nên bản sao có thể thiếu cột, giá trị mặc định, ràng buộc CHECK, khóa hoặc chỉ mục."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来源的登录账户可能看不到此表的全部内容，因此副本可能缺少列、默认值、CHECK 约束、键或索引。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來源的登入帳號可能看不到此資料表的全部內容，因此副本可能缺少欄位、預設值、CHECK 條件約束、鍵或索引。"
+          }
+        }
+      }
+    },
+    "The source's login may not see every object of this kind. This one may be there too, so the script doesn't drop it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de la source ne voit peut-être pas tous les objets de ce type. Celui-ci s’y trouve peut-être aussi, le script ne le supprime donc pas."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원본의 로그인이 이 종류의 모든 객체를 볼 수 없을 수 있습니다. 이 객체가 원본에도 있을 수 있어 스크립트가 삭제하지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaynak oturumu bu türdeki her nesneyi göremiyor olabilir. Bu nesne orada da olabilir, bu yüzden betik onu silmez."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập của nguồn có thể không thấy hết các đối tượng loại này. Đối tượng này có thể cũng có ở đó, nên script không xóa nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来源的登录账户可能看不到所有此类对象。此对象在来源中可能也存在，因此脚本不会删除它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來源的登入帳號可能看不到所有此類物件。此物件在來源中可能也存在，因此指令碼不會刪除它。"
+          }
+        }
+      }
+    },
+    "The source's login may not see every table. This one may be there too, so the script doesn't drop it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de la source ne voit peut-être pas toutes les tables. Celle-ci s’y trouve peut-être aussi, le script ne la supprime donc pas."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원본의 로그인이 모든 테이블을 볼 수 없을 수 있습니다. 이 테이블이 원본에도 있을 수 있어 스크립트가 삭제하지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaynak oturumu her tabloyu göremiyor olabilir. Bu tablo orada da olabilir, bu yüzden betik onu silmez."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập của nguồn có thể không thấy hết các bảng. Bảng này có thể cũng có ở đó, nên script không xóa nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来源的登录账户可能看不到所有表。此表在来源中可能也存在，因此脚本不会删除它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來源的登入帳號可能看不到所有資料表。此資料表在來源中可能也存在，因此指令碼不會刪除它。"
+          }
+        }
+      }
+    },
     "The SQL after DEFAULT. A text value needs its own quotes." : {
       "localizations" : {
         "fr" : {
@@ -483148,6 +483556,126 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取目標的這類物件清單，因此無法確定目標中是否已有它。"
+          }
+        }
+      }
+    },
+    "The target's login may not see all of this table, so it's left as it is." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de la cible ne voit peut-être pas toute cette table, elle est donc laissée telle quelle."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상의 로그인이 이 테이블을 모두 볼 수 없을 수 있어 그대로 둡니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef oturumu bu tablonun tamamını göremiyor olabilir, bu yüzden tablo olduğu gibi bırakılır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập của đích có thể không thấy hết bảng này, nên bảng được giữ nguyên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标的登录账户可能看不到此表的全部内容，因此保持原样。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標的登入帳號可能看不到此資料表的全部內容，因此保持原樣。"
+          }
+        }
+      }
+    },
+    "The target's login may not see every object of this kind. This one may be there already, so the script doesn't create it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de la cible ne voit peut-être pas tous les objets de ce type. Celui-ci y est peut-être déjà, le script ne le crée donc pas."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상의 로그인이 이 종류의 모든 객체를 볼 수 없을 수 있습니다. 이 객체가 이미 있을 수 있어 스크립트가 만들지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef oturumu bu türdeki her nesneyi göremiyor olabilir. Bu nesne orada zaten olabilir, bu yüzden betik onu oluşturmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập của đích có thể không thấy hết các đối tượng loại này. Đối tượng này có thể đã có ở đó, nên script không tạo nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标的登录账户可能看不到所有此类对象。此对象在目标中可能已存在，因此脚本不会创建它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標的登入帳號可能看不到所有此類物件。此物件在目標中可能已存在，因此指令碼不會建立它。"
+          }
+        }
+      }
+    },
+    "The target's login may not see every table. This one may be there already, so the script doesn't create it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de la cible ne voit peut-être pas toutes les tables. Celle-ci y est peut-être déjà, le script ne la crée donc pas."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상의 로그인이 모든 테이블을 볼 수 없을 수 있습니다. 이 테이블이 이미 있을 수 있어 스크립트가 만들지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef oturumu her tabloyu göremiyor olabilir. Bu tablo orada zaten olabilir, bu yüzden betik onu oluşturmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài khoản đăng nhập của đích có thể không thấy hết các bảng. Bảng này có thể đã có ở đó, nên script không tạo nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标的登录账户可能看不到所有表。此表在目标中可能已存在，因此脚本不会创建它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標的登入帳號可能看不到所有資料表。此資料表在目標中可能已存在，因此指令碼不會建立它。"
           }
         }
       }

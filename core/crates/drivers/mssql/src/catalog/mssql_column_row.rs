@@ -13,8 +13,10 @@ use super::sql_server_type::{CatalogFacts, SqlServerType};
 /// database's, which is the default a column takes, and the column after
 /// it says whether its code page differs too. The last is the function
 /// of the column's data mask, if it has one, the one after whether the
-/// server writes it as a system-versioned table's period column, and the
-/// last two an identity's seed and increment.
+/// server writes it as a system-versioned table's period column, the two
+/// after an identity's seed and increment, and the last whether it has a
+/// default the login may not read. One bound with `sp_bindefault` belongs
+/// to no table and is no constraint.
 pub(crate) const COLUMNS_SQL: &str = "SELECT \
         c.name, \
         t.name, \
@@ -46,7 +48,11 @@ pub(crate) const COLUMNS_SQL: &str = "SELECT \
         mc.masking_function, \
         CAST(CASE WHEN c.generated_always_type <> 0 THEN 1 ELSE 0 END AS int), \
         CAST(ic.seed_value AS nvarchar(64)), \
-        CAST(ic.increment_value AS nvarchar(64)) \
+        CAST(ic.increment_value AS nvarchar(64)), \
+        CAST(CASE WHEN c.default_object_id <> 0 AND dc.definition IS NULL \
+                   AND NOT EXISTS (SELECT 1 FROM sys.objects b \
+                                   WHERE b.object_id = c.default_object_id AND b.parent_object_id = 0) \
+             THEN 1 ELSE 0 END AS int) \
     FROM sys.columns c \
     JOIN sys.types t ON t.user_type_id = c.user_type_id \
     LEFT JOIN sys.default_constraints dc ON dc.object_id = c.default_object_id \
@@ -86,6 +92,7 @@ pub(crate) struct MssqlColumnRow {
     /// `GENERATED ALWAYS AS ROW START` or `END`, or a ledger column.
     pub(crate) server_generated: bool,
     pub(crate) identity_seed: Option<IdentitySeed>,
+    pub(crate) default_unseen: bool,
 }
 
 impl MssqlColumnRow {
@@ -126,6 +133,7 @@ impl MssqlColumnRow {
                 .text(24)
                 .zip(cells.text(25))
                 .and_then(|(seed, increment)| IdentitySeed::new(&seed, &increment)),
+            default_unseen: cells.flag(26),
         })
     }
 }

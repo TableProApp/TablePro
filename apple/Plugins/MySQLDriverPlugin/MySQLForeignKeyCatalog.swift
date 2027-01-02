@@ -9,7 +9,6 @@ import Foundation
 import TableProPluginKit
 
 nonisolated internal enum MySQLForeignKeyCatalog {
-    /// One `KEY_COLUMN_USAGE` row: a single column of a single foreign key.
     struct ColumnRow {
         let table: String
         let constraint: String
@@ -19,7 +18,6 @@ nonisolated internal enum MySQLForeignKeyCatalog {
         let referencedColumn: String
     }
 
-    /// One `REFERENTIAL_CONSTRAINTS` row: the two actions a whole foreign key carries.
     struct ActionRow {
         let table: String
         let constraint: String
@@ -27,21 +25,36 @@ nonisolated internal enum MySQLForeignKeyCatalog {
         let onUpdate: String
     }
 
-    /// Merged in Swift rather than by the server, because ShardingSphere-Proxy 5.5.3 answers any
-    /// join of two `information_schema` tables with an OK packet carrying no columns, while it
-    /// answers each of the two reads correctly on its own.
-    ///
-    /// A column row with no action row keeps its key and takes `defaultAction`, which the old inner
-    /// join dropped. Every server measured answers both catalogs or neither, so this only differs on
-    /// a proxy that answers one of them.
-    ///
-    /// Row order is the caller's: the read orders by `ORDINAL_POSITION`, which is what puts a
-    /// composite key's columns in declaration order.
+    struct UnreadRules: LocalizedError {
+        let table: String
+        let constraint: String
+        var reason: String?
+
+        var errorDescription: String? {
+            let message = String(
+                format: String(localized: "The ON DELETE and ON UPDATE rules of foreign key %1$@ on %2$@ could not be read."),
+                constraint, table
+            )
+            return [message, reason].compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
+    // MariaDB lists a key to a login with only SELECT but keeps its REFERENTIAL_CONSTRAINTS row back (11.4).
+    static func withoutActions(columnRows: [ColumnRow], actionRows: [ActionRow]) -> [ColumnRow] {
+        let known = Set(actionRows.map { Identity(table: $0.table, constraint: $0.constraint) })
+        var seen: Set<Identity> = []
+        return columnRows.filter { row in
+            let identity = Identity(table: row.table, constraint: row.constraint)
+            return !known.contains(identity) && seen.insert(identity).inserted
+        }
+    }
+
+    // Merged here and not by the server: ShardingSphere-Proxy 5.5.3 answers any join of two `information_schema`
+    // tables with no columns. The rows keep their order, which is the key's own column order.
     static func group(
         columnRows: [ColumnRow],
-        actionRows: [ActionRow],
-        defaultAction: String
-    ) -> [String: [PluginForeignKeyInfo]] {
+        actionRows: [ActionRow]
+    ) throws -> [String: [PluginForeignKeyInfo]] {
         var actions: [Identity: ActionRow] = [:]
         for row in actionRows {
             actions[Identity(table: row.table, constraint: row.constraint)] = row
@@ -49,7 +62,9 @@ nonisolated internal enum MySQLForeignKeyCatalog {
 
         var grouped: [String: [PluginForeignKeyInfo]] = [:]
         for row in columnRows {
-            let action = actions[Identity(table: row.table, constraint: row.constraint)]
+            guard let action = actions[Identity(table: row.table, constraint: row.constraint)] else {
+                throw UnreadRules(table: row.table, constraint: row.constraint)
+            }
             grouped[row.table, default: []].append(
                 PluginForeignKeyInfo(
                     name: row.constraint,
@@ -57,30 +72,22 @@ nonisolated internal enum MySQLForeignKeyCatalog {
                     referencedTable: row.referencedTable,
                     referencedColumn: row.referencedColumn,
                     referencedSchema: row.referencedSchema,
-                    onDelete: action?.onDelete ?? defaultAction,
-                    onUpdate: action?.onUpdate ?? defaultAction
+                    onDelete: action.onDelete,
+                    onUpdate: action.onUpdate
                 )
             )
         }
         return grouped
     }
 
-    /// One table's keys out of an answer grouped by the server's own spelling of the table name.
-    ///
-    /// `KEY_COLUMN_USAGE.TABLE_NAME` collates case-insensitively, so `TABLE_NAME = 'OrderLines'`
-    /// matches a table stored as `orderlines` and the rows come back under that name. Measured on
-    /// MySQL 8.4.11 and MariaDB 11.4.13 with `lower_case_table_names = 1`, where `SHOW FULL COLUMNS`
-    /// and `SHOW INDEX` both answer the caller's spelling, so a lookup keyed on it alone loses the
-    /// foreign keys and nothing else. A grouped answer read for one table holds that table alone, so
-    /// a single group is unambiguously it.
+    // Under `lower_case_table_names = 1` the rows name the table in the server's spelling, not the caller's. A read of
+    // one table holds that table alone, so a single group is it.
     static func keys(for table: String, in grouped: [String: [PluginForeignKeyInfo]]) -> [PluginForeignKeyInfo] {
         if let exact = grouped[table] { return exact }
         guard grouped.count == 1 else { return [] }
         return grouped.values.first ?? []
     }
 
-    /// A constraint name is unique per database rather than per table, but the two catalogs are
-    /// read per database, so the pair is what names one key on both sides.
     private struct Identity: Hashable {
         let table: String
         let constraint: String

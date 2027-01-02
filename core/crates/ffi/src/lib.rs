@@ -300,7 +300,9 @@ pub use sql_import::{
     SqlImportProgress, SqlImportReportRecord, SqlTransferInfo, TransactionOutcomeTag,
 };
 pub use statement_at::StatementSpan;
-pub use structure::{StructureColumn, StructureForeignKey, StructureIndex, TableStructure};
+pub use structure::{
+    StructureColumn, StructureForeignKey, StructureIndex, StructureUnseenPart, TableStructure, UnseenPartTag,
+};
 pub use sync::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, CloudKitAccount, CloudKitChanges, CloudKitDeletion,
     CloudKitFailure, CloudKitFetched, CloudKitField, CloudKitOutcome, CloudKitRecord, CloudKitTransport, CloudKitValue,

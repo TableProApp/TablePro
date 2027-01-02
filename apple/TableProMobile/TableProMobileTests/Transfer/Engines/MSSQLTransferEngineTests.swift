@@ -84,6 +84,29 @@ struct MSSQLTransferEngineTests {
         #expect(catalog.tableDDLIncludesForeignKeys)
     }
 
+    @Test("A default the login isn't shown is not read as no default")
+    func unreadDefaultIsShown() async throws {
+        var row = [PluginCellValue](repeating: .null, count: MSSQLSchemaQueries.allColumnsTableNameIndex)
+        row[0] = .text("state")
+        row[1] = .text("int")
+        row[17] = .text("1")
+        let reads = RecordedCatalogReads([MSSQLSchemaQueries.columns(schema: "sales", table: "orders"): [row]])
+        let columns = try await Self.catalog(reads).fetchColumns(table: "orders", databaseName: "sales")
+
+        #expect(columns.map(\.defaultValue) == [MSSQLSchemaQueries.unreadDefault])
+    }
+
+    @Test("A table whose default the login isn't shown says so under its CREATE TABLE")
+    func tableDDLNamesWhatIsLeftOut() async throws {
+        let reads = RecordedCatalogReads([
+            MSSQLSchemaQueries.columns(schema: "sales", table: "orders"): [["id", "int", nil, "10", "0", "NO"]],
+            MSSQLSchemaQueries.partsNotShown(schema: "sales", table: "orders"): [["default of column", "id"]],
+        ])
+        let ddl = try await Self.catalog(reads).fetchTableDDL(table: "orders", databaseName: "sales")
+
+        #expect(ddl.hasSuffix("\n-- Warning: the login can't read all of sales.orders, so this is left out: default of column id."))
+    }
+
     // Restored by another user, a bare name created the procedure in that user's own schema.
     @Test("A dump's routine names its schema where the stored text left it out")
     func routineDDLNamesTheSchema() async throws {

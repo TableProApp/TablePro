@@ -13,6 +13,8 @@ pub(super) struct StructureTabWidgets {
     pub(super) error_status: adw::StatusPage,
     pub(super) retry_button: gtk::Button,
     pub(super) stale_banner: StaleBanner,
+    /// What the login may not read of the table.
+    pub(super) unseen_banner: adw::Banner,
     pub(super) name_entry: adw::EntryRow,
     /// The group around `name_entry`, visible only in New mode.
     pub(super) name_row: adw::PreferencesGroup,

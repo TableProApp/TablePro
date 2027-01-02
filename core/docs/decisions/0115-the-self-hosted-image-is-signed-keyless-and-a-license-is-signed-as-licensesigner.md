@@ -1,6 +1,6 @@
 # 0115: The self-hosted image is signed keyless in GitHub Actions, and a license is signed as LicenseSigner
 
-- **Status**: Accepted; supersedes the cosign key in 0044's Packaging and Key custody; amends 0044's Key custody
+- **Status**: Accepted; supersedes the cosign key in 0044's Packaging and Key custody; amends 0044's Key custody; License files superseded by 0171
 - **Date**: 2026-12-02
 
 ## Context

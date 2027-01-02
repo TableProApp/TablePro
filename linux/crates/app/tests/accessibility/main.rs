@@ -539,6 +539,7 @@ fn one_table() -> ConnectionScript {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }));
     script
 }
