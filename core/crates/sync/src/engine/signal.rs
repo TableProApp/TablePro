@@ -1,10 +1,12 @@
 // The change signal (0159): the server's event stream asks for a pass where the poll would have come later. The stream
 // is a hint. Nothing it says is trusted beyond "poll now", and how often it can say that is bounded.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tablepro_keys::encoding::TeamId;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -18,6 +20,7 @@ use crate::api::error::SyncError;
 use crate::api::events::{CloseReason, EventStream, NoStream, ServerEvent};
 use crate::api::ids::ScopeName;
 use crate::api::transport::{ServiceTransport, TransportError};
+use crate::live::{LiveFeed, LiveNews, QueryPlace};
 
 const FIRST_COMMENT: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_secs(45);
@@ -54,6 +57,51 @@ struct Asked {
     sent: bool,
 }
 
+// Which vaults take live editing, as the scopes polls say it.
+#[derive(Debug, Clone, Default)]
+struct LiveVaults {
+    polls: u64,
+    // With the poll that first had it since one that didn't.
+    since: BTreeMap<TeamId, u64>,
+}
+
+impl LiveVaults {
+    fn polled(&mut self, now: &[TeamId]) {
+        self.polls += 1;
+        self.since.retain(|vault, _| now.contains(vault));
+        for vault in now {
+            self.since.entry(*vault).or_insert(self.polls);
+        }
+    }
+}
+
+// The queries the server left out of the open stream, each with the last poll before that. It never takes one back. A
+// new stream reads every log again, so one is opened for them when a later poll has live editing in the vault, and not a
+// second time until a poll was without it.
+#[derive(Default)]
+struct LeftOut {
+    queries: Vec<(QueryPlace, u64)>,
+    tried: BTreeMap<TeamId, u64>,
+}
+
+impl LeftOut {
+    fn may_return(&self, query: &QueryPlace, vaults: &LiveVaults) -> bool {
+        let since = vaults.since.get(&query.vault);
+        let left_out = self.queries.iter().find(|(left_out, _)| left_out == query);
+        since.is_some()
+            && since != self.tried.get(&query.vault)
+            && left_out.is_some_and(|(_, poll)| vaults.polls > *poll)
+    }
+
+    fn tries(&mut self, vaults: &LiveVaults) {
+        for (query, _) in self.queries.drain(..) {
+            if let Some(since) = vaults.since.get(&query.vault) {
+                self.tried.insert(query.vault, *since);
+            }
+        }
+    }
+}
+
 // What the passes, the scheduler's pace and the stream's task share.
 #[derive(Debug, Clone)]
 pub struct ChangeSignal(Arc<Inner>);
@@ -62,6 +110,7 @@ pub struct ChangeSignal(Arc<Inner>);
 struct Inner {
     wake: Wake,
     gate: watch::Sender<Gate>,
+    live_vaults: watch::Sender<LiveVaults>,
     open: AtomicBool,
     // When the last pass that read every scope began.
     read: Mutex<Option<Instant>>,
@@ -79,6 +128,7 @@ impl ChangeSignal {
         Self(Arc::new(Inner {
             wake,
             gate: watch::Sender::new(Gate::default()),
+            live_vaults: watch::Sender::default(),
             open: AtomicBool::new(false),
             read: Mutex::default(),
             asked: Mutex::default(),
@@ -99,6 +149,11 @@ impl ChangeSignal {
             gate.offered = offered;
             gate.history = history;
         });
+    }
+
+    // After each scopes poll, also one that changed nothing.
+    pub(crate) fn live_in(&self, vaults: &[TeamId]) {
+        self.0.live_vaults.send_modify(|held| held.polled(vaults));
     }
 
     fn change(&self, change: impl FnOnce(&mut Gate)) {
@@ -167,6 +222,22 @@ impl Drop for Open<'_> {
     }
 }
 
+// The queries' sessions read their logs themselves once it is gone, whatever ended it.
+struct Follows<'a>(&'a LiveFeed);
+
+impl<'a> Follows<'a> {
+    fn opened(live: &'a LiveFeed, queries: &[QueryPlace]) -> Self {
+        live.opened(queries);
+        Self(live)
+    }
+}
+
+impl Drop for Follows<'_> {
+    fn drop(&mut self) {
+        self.0.lost();
+    }
+}
+
 // How soon the stream may ask again. Each pass it asks for doubles the wait for the next, up to a poll's, and each poll
 // interval gone by takes one back. So a change after a quiet spell is read at once, and over any longer stretch the
 // stream asks for no more passes than polling makes, but for the first few.
@@ -204,11 +275,12 @@ impl Allowance {
     }
 }
 
-// Runs until its handle ends. It holds one stream at most, and none while the provider is stopped, the app is not in
-// front or the server offers none.
+// Runs until its handle ends. It holds one stream at most, and none while the provider is stopped or the server offers
+// none. An app that is not in front has one only while it follows a query someone edits together (0164).
 pub fn listen(
     transport: Arc<dyn ServiceTransport>,
     signal: ChangeSignal,
+    live: Option<LiveFeed>,
     stop: StopSignal,
     clock: Arc<dyn Clock>,
 ) -> EngineTask {
@@ -216,6 +288,10 @@ pub fn listen(
         let listener = Listener {
             transport,
             signal: signal.clone(),
+            followed: live
+                .as_ref()
+                .map_or_else(|| watch::Sender::new(Vec::new()).subscribe(), LiveFeed::followed),
+            live,
             stop: stop.clone(),
             clock,
         };
@@ -254,6 +330,10 @@ async fn pass_on(signal: &ChangeSignal, stop: &StopSignal) {
 }
 
 enum Ended {
+    // Another query is to be followed, which takes a new stream.
+    Follows,
+    // One of these may be the reason, and the rest of the app needs a stream all the same.
+    QueriesRefused(Vec<QueryPlace>),
     Closed(CloseReason),
     Lost,
     NotOpened(NoStream),
@@ -262,6 +342,8 @@ enum Ended {
 struct Listener {
     transport: Arc<dyn ServiceTransport>,
     signal: ChangeSignal,
+    live: Option<LiveFeed>,
+    followed: watch::Receiver<Vec<QueryPlace>>,
     stop: StopSignal,
     clock: Arc<dyn Clock>,
 }
@@ -270,6 +352,8 @@ impl Listener {
     async fn run(self) {
         let mut failures = RETRY;
         let mut replaced = false;
+        let mut refused: Option<Vec<QueryPlace>> = None;
+        let mut left_out = LeftOut::default();
         let mut open_at = Instant::now();
         loop {
             self.allowed().await;
@@ -291,13 +375,24 @@ impl Listener {
                     open_at = Instant::now() + draw(ALONE);
                     continue;
                 }
-                ended = self.hear() => ended,
+                ended = self.hear(refused.as_deref(), &mut left_out) => ended,
             };
+            refused = None;
             if lasted {
                 failures.succeeded();
             }
             let now = Instant::now();
             let (poll_in, reopen_in, floor_ms) = match &ended {
+                Ended::Follows => {
+                    open_at = now;
+                    continue;
+                }
+                Ended::QueriesRefused(queries) => {
+                    tracing::debug!("no sync event stream for these queries");
+                    refused = Some(queries.clone());
+                    open_at = now;
+                    continue;
+                }
                 Ended::Closed(CloseReason::Replaced) => {
                     tracing::debug!(reason = "replaced", "sync event stream closed");
                     // Another client with this sign-in took it, and the two would go on taking it from each other.
@@ -350,11 +445,9 @@ impl Listener {
     }
 
     async fn allowed(&self) {
-        let mut gate = self.signal.0.gate.subscribe();
         loop {
             self.stop.running().await;
-            // The sender lives in `self`, so the wait never fails.
-            drop(gate.wait_for(|gate| gate.offered && gate.in_front).await);
+            self.may_open(true).await;
             if !self.stop.is_stopped() {
                 return;
             }
@@ -362,26 +455,103 @@ impl Listener {
     }
 
     async fn barred(&self) {
-        let mut gate = self.signal.0.gate.subscribe();
         tokio::select! {
             () = self.stop.stopped() => {}
-            _ = gate.wait_for(|gate| !gate.offered || !gate.in_front) => {}
+            () = self.may_open(false) => {}
         }
     }
 
-    // One stream from its request to its end, and whether it held long enough to count as one that works.
-    async fn hear(&self) -> (Ended, bool) {
-        let mut stream = match self.transport.events(FIRST_COMMENT).await {
+    // Returns once the gate and the queries followed say so.
+    async fn may_open(&self, open: bool) {
+        let (mut gate, mut followed) = (self.signal.0.gate.subscribe(), self.followed.clone());
+        loop {
+            let now = *gate.borrow_and_update();
+            let follows = !followed.borrow_and_update().is_empty();
+            if (now.offered && (now.in_front || follows)) == open {
+                return;
+            }
+            // Without live editing nobody holds the sender.
+            tokio::select! {
+                _ = gate.changed() => {}
+                Ok(()) = followed.changed() => {}
+            }
+        }
+    }
+
+    // A stream that follows more than it has to stays, since each new one is a read of every log and a pass. One that
+    // follows none of `open` is for as long as all of them are wanted.
+    async fn follows_another(&self, open: &[QueryPlace], follows: bool) {
+        let changed = |wanted: &Vec<QueryPlace>| {
+            let fewer = wanted.len() < open.len() && (wanted.is_empty() || !follows);
+            fewer || wanted.iter().any(|query| !open.contains(query))
+        };
+        if self.followed.clone().wait_for(changed).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    async fn may_return(&self, left_out: &LeftOut) {
+        let (mut vaults, mut followed) = (self.signal.0.live_vaults.subscribe(), self.followed.clone());
+        loop {
+            let returns = {
+                let vaults = vaults.borrow_and_update();
+                let followed = followed.borrow_and_update();
+                followed.iter().any(|query| left_out.may_return(query, &vaults))
+            };
+            if returns {
+                return;
+            }
+            tokio::select! {
+                _ = vaults.changed() => {}
+                Ok(()) = followed.changed() => {}
+            }
+        }
+    }
+
+    // One stream from its request to its end, and whether it held long enough to count as one that works. It follows
+    // no query while the wanted ones are those `refused`.
+    async fn hear(&self, refused: Option<&[QueryPlace]>, left_out: &mut LeftOut) -> (Ended, bool) {
+        left_out.tries(&self.signal.0.live_vaults.borrow());
+        let wanted = self.followed.borrow().clone();
+        let follow = match &self.live {
+            Some(live) if refused != Some(wanted.as_slice()) => live.asks(&wanted).await,
+            _ => None,
+        };
+        let follows = follow.is_some();
+        let mut stream = match self.transport.events(FIRST_COMMENT, follow).await {
             Ok(stream) => stream,
+            Err(NoStream::Refused(error)) if follows && self.signal.0.gate.borrow().in_front && is_final(&error) => {
+                return (Ended::QueriesRefused(wanted), false);
+            }
             Err(none) => return (Ended::NotOpened(none), false),
         };
-        tracing::debug!("sync event stream opened");
+        tracing::debug!(follows, "sync event stream opened");
         let opened = Instant::now();
         let _open = self.signal.opened();
+        let _heard = self
+            .live
+            .as_ref()
+            .filter(|_| follows)
+            .map(|live| Follows::opened(live, &wanted));
         self.signal.ask(opened, opened);
         let ended = loop {
-            match self.next(stream.as_mut()).await {
+            let event = tokio::select! {
+                biased;
+                event = self.next(stream.as_mut()) => event,
+                () = self.follows_another(&wanted, follows) => break Ended::Follows,
+                () = self.may_return(left_out) => break Ended::Follows,
+            };
+            match event {
                 Some(ServerEvent::Comment) => {}
+                Some(ServerEvent::Live(event)) => {
+                    if let Some(live) = &self.live {
+                        if matches!(event.news, LiveNews::Refused) {
+                            let polls = self.signal.0.live_vaults.borrow().polls;
+                            left_out.queries.push((event.query.clone(), polls));
+                        }
+                        live.heard(&event);
+                    }
+                }
                 Some(ServerEvent::Changed(scope)) => {
                     if scope != ScopeName::History || self.signal.0.gate.borrow().history {
                         let now = Instant::now();
@@ -408,6 +578,23 @@ impl Listener {
                 return None;
             }
         }
+    }
+}
+
+// Whether it is an answer about what was asked, and not about the sign-in, the device's row or the moment.
+fn is_final(error: &TransportError) -> bool {
+    match error {
+        TransportError::NotFound
+        | TransportError::SeatRequired
+        | TransportError::FeatureRequired
+        | TransportError::LicenseExpired
+        | TransportError::Vault(_)
+        | TransportError::DeviceNotApproved
+        | TransportError::InteractiveSignInRequired
+        | TransportError::StepUpRequired(_)
+        | TransportError::ValidationFailed => true,
+        TransportError::Server { status, .. } => (400..500).contains(status),
+        _ => false,
     }
 }
 
@@ -472,3 +659,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "signal_follow_tests.rs"]
+mod follow_tests;

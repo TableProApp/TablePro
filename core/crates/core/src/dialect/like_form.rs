@@ -29,6 +29,15 @@ impl LikeForm {
         }
     }
 
+    /// `contains` with case ignored whatever the collation does, for a
+    /// search box rather than a filter the user reads as SQL.
+    pub fn contains_ignoring_case() -> Self {
+        Self {
+            case: LikeCase::Insensitive,
+            ..Self::contains()
+        }
+    }
+
     /// A LIKE the user typed, wildcards and all.
     pub fn raw(negated: bool) -> Self {
         Self {

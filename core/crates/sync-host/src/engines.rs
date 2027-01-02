@@ -8,7 +8,7 @@ use std::time::Duration;
 use tablepro_account::Account;
 use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_records::Kind;
-use tablepro_storage::{ConnectionStore, QueryHistory, SavedQueryDatabase};
+use tablepro_storage::{ConnectionStore, QueryHistory, SavedQueryDatabase, TeamLibraryStore};
 use tablepro_sync::SyncError;
 use tablepro_sync::adapters::categories::DeviceCategories;
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
@@ -36,6 +36,7 @@ use tablepro_sync::http::{Binding, HttpTransport};
 use tablepro_sync::keys::{KeyService, KeyServiceParts};
 use tablepro_sync::service::{ServiceMode, ServiceParts, ServiceSync};
 
+use crate::live::LiveHost;
 use crate::names::SeenRows;
 use crate::open::HostAccount;
 use crate::team_library::TeamLibraryHost;
@@ -53,6 +54,15 @@ pub struct ServiceLink {
 }
 
 impl ServiceLink {
+    fn identity(&self) -> StateIdentity {
+        StateIdentity::Service {
+            origin: self.origin.clone(),
+            sign_in: self.sign_in.clone(),
+            account: self.account,
+            device_row: self.device_row.clone(),
+        }
+    }
+
     fn session(&self) -> Option<&str> {
         self.binding.as_ref().and_then(Binding::session_id)
     }
@@ -152,6 +162,22 @@ impl Hosts {
             Arc::clone(keys) as Arc<dyn KeyFlows>,
             Arc::clone(state),
         )))
+    }
+
+    fn service_adapters(
+        &self,
+        keys: &Arc<KeyService>,
+        state: &Arc<dyn StateStore>,
+        team_library: Option<&TeamLibraryStore>,
+    ) -> Adapters {
+        let mut adapters = self.adapters(Provider::TableproSync, Some(state));
+        adapters.extend(self.envelopes(keys, state));
+        if let Some(store) = team_library {
+            adapters.extend(TeamLibraryAdapter::all(store));
+            // After the connections, so a connection's write goes up before its secrets'.
+            adapters.push(Arc::new(TeamEnvelopeAdapter::new(store)));
+        }
+        Adapters::new(adapters)
     }
 
     // The stores' writes tell `listener` until the handle drops with what holds it.
@@ -259,6 +285,7 @@ pub struct ServiceEngine {
     pub journal: Journal,
     pub binding: Option<Binding>,
     pub seen_rows: SeenRows,
+    pub(crate) live: Option<LiveHost>,
     stop: StopSignal,
     // The scheduler and the event stream's task, taken when the app closes the service.
     tasks: Mutex<Vec<EngineTask>>,
@@ -334,13 +361,8 @@ impl ServiceEngine {
         mode: ServiceMode,
         last: Option<StateIdentity>,
     ) -> Result<Self, SyncError> {
+        let identity = link.identity();
         let binding = link.binding;
-        let identity = StateIdentity::Service {
-            origin: link.origin.clone(),
-            sign_in: link.sign_in,
-            account: link.account,
-            device_row: link.device_row.clone(),
-        };
         let state = tablepro_sync::keys::open_service_state(
             hosts.files.as_ref(),
             identity,
@@ -372,19 +394,11 @@ impl ServiceEngine {
             hooks: Arc::clone(&hooks) as _,
             clock: Arc::new(tablepro_sync::keys::SystemClock),
         }));
-        let mut adapters = hosts.adapters(Provider::TableproSync, Some(&state));
-        adapters.extend(hosts.envelopes(&keys, &state));
-        adapters.extend(team_library.iter().flat_map(TeamLibraryAdapter::all));
-        // After the connections, so a connection's write goes up before its secrets'.
-        adapters.extend(
-            team_library
-                .iter()
-                .map(|store| Arc::new(TeamEnvelopeAdapter::new(store)) as Arc<dyn RecordAdapter>),
-        );
+        let adapters = hosts.service_adapters(&keys, &state, team_library.as_ref());
         let sync = Arc::new(ServiceSync::new(ServiceParts {
             transport: Arc::clone(&link.transport),
             state,
-            adapters: Adapters::new(adapters),
+            adapters,
             keys: Arc::clone(&keys) as Arc<dyn KeyFlows>,
             hooks,
             clock: Arc::new(SystemClock),
@@ -401,7 +415,7 @@ impl ServiceEngine {
             let session = binding
                 .as_ref()
                 .and_then(|binding| binding.session_id().map(str::to_owned));
-            host.attach(&sync, store, session, origin).await;
+            host.attach(&sync, store, session, origin.clone()).await;
         }
         // The wait comes from the sign-in the app kept, outside the file, on every open until the person chooses, so a
         // file put back from a backup cannot lose it. The last file stays until then, for the count.
@@ -409,6 +423,14 @@ impl ServiceEngine {
             sync.hold_for_account_choice().await?;
         }
         sync.read_counts().await;
+        let live = LiveHost::new(
+            hosts.team_library.as_ref(),
+            &origin,
+            &keys,
+            &link.transport,
+            &hosts.device_store,
+            &journal,
+        );
         let scheduler = spawn(
             Arc::clone(&sync) as Arc<dyn Pass>,
             wake,
@@ -418,6 +440,7 @@ impl ServiceEngine {
         let events = listen(
             link.transport,
             sync.signal().clone(),
+            live.as_ref().map(|live| live.feed.clone()),
             stop.clone(),
             Arc::new(SystemClock),
         );
@@ -431,6 +454,7 @@ impl ServiceEngine {
             journal,
             binding,
             seen_rows: SeenRows::default(),
+            live,
             stop,
             tasks: Mutex::new(vec![scheduler, events]),
             _stores: stores,
@@ -448,6 +472,9 @@ impl ServiceEngine {
     // pass still run.
     async fn close(&self) {
         self.stop.stop();
+        if let Some(live) = &self.live {
+            live.hub.close().await;
+        }
         let tasks = std::mem::take(&mut *lock(&self.tasks));
         for task in tasks {
             task.end().await;

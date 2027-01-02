@@ -78,20 +78,27 @@ nonisolated enum PostgreSQLIndexQueries {
         let schemaLiteral = PostgreSQLObjectQueries.quoteLiteral(schema)
         let tablePredicate = table.map { " AND t.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? ""
         let keyCount = capabilities.hasCoveringIndexes ? "ix.indnkeyatts" : "ix.indnatts"
-        return """
-            SELECT
-                t.relname AS table_name,
-                i.relname AS index_name,
-                ARRAY(
+        func keyParts(where condition: String = "") -> String {
+            """
+            ARRAY(
                     SELECT CASE
                         WHEN ix.indkey[k.n - 1] = 0 THEN pg_catalog.pg_get_indexdef(ix.indexrelid, k.n, true)
                         ELSE a.attname
                     END
                     FROM pg_catalog.generate_series(1, \(keyCount)) AS k(n)
                     LEFT JOIN pg_catalog.pg_attribute a
-                        ON a.attrelid = ix.indrelid AND a.attnum = ix.indkey[k.n - 1]
+                        ON a.attrelid = ix.indrelid AND a.attnum = ix.indkey[k.n - 1]\(condition)
                     ORDER BY k.n
-                )::text AS columns,
+                )::text
+            """
+        }
+        // Bit 1 of `indoption` is DESC. NULLS FIRST or LAST is only in the text `indexDDLQuery` reads.
+        let isDescending = "\n                    WHERE ix.indoption[k.n - 1] & 1 = 1"
+        return """
+            SELECT
+                t.relname AS table_name,
+                i.relname AS index_name,
+                \(keyParts()) AS columns,
                 ix.indisunique AS is_unique,
                 ix.indisprimary AS is_primary,
                 am.amname AS index_type,
@@ -109,7 +116,8 @@ nonisolated enum PostgreSQLIndexQueries {
                         ON a.attrelid = ix.indrelid AND a.attnum = ix.indkey[k.n - 1]
                     ORDER BY k.n
                 )::text AS included_columns,
-                (\(restorableIndexPredicate)) AS is_valid
+                (\(restorableIndexPredicate)) AS is_valid,
+                \(keyParts(where: isDescending)) AS descending_columns
             FROM pg_catalog.pg_index ix
             JOIN pg_catalog.pg_class i ON i.oid = ix.indexrelid
             JOIN pg_catalog.pg_class t ON t.oid = ix.indrelid
@@ -241,7 +249,9 @@ nonisolated enum PostgreSQLIndexRow {
             includedColumns: nonEmptyValues(row[safe: 8]?.asText),
             ddlMethodAndKeys: spelling?.methodAndKeys,
             ddlWhereClause: spelling?.whereClause,
-            isValid: row[safe: 9]?.asText.map { PostgreSQLCatalogBoolean.isTrue($0) }
+            isValid: row[safe: 9]?.asText.map { PostgreSQLCatalogBoolean.isTrue($0) },
+            descendingColumns: nonEmptyValues(row[safe: 10]?.asText),
+            isConstraint: nil
         )
         return (table, index)
     }

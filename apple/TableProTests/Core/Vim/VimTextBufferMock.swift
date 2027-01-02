@@ -194,6 +194,16 @@ final class VimTextBufferMock: VimTextBuffer {
         replaceCharacters(in: range, with: string)
     }
 
+    // Someone else's insert: the caret stays with its text.
+    func insertRemotely(_ string: String, at location: Int) {
+        let selected = _selectedRange
+        editSource = .remote
+        defer { editSource = .edit }
+        replaceCharacters(in: NSRange(location: location, length: 0), with: string)
+        let shift = location < selected.location ? (string as NSString).length : 0
+        _selectedRange = NSRange(location: selected.location + shift, length: selected.length)
+    }
+
     private var editSource: VimEditSource = .edit
 
     func replaceCharacters(in range: NSRange, with string: String) {

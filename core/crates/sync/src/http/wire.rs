@@ -30,7 +30,7 @@ const ACCOUNT: &str = "acct_";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Malformed;
 
-fn epoch(text: &str) -> Result<EpochId, Malformed> {
+pub(super) fn epoch(text: &str) -> Result<EpochId, Malformed> {
     parse_typeid(EPOCH, text).map(EpochId).ok_or(Malformed)
 }
 
@@ -254,12 +254,15 @@ struct LibraryScope {
     id: String,
     #[serde(default)]
     library: Option<LibraryMember>,
+    #[serde(default)]
+    live_editing: bool,
 }
 
 // What a scope says that the generated client does not name yet, or would fail a whole body over.
 #[derive(Debug, Default, Clone)]
 pub(super) struct ScopeExtras {
     library: Option<LibraryInfo>,
+    live_editing: bool,
     team: Option<TeamId>,
     name: Option<String>,
 }
@@ -295,6 +298,7 @@ pub(super) fn extras(body: &mut serde_json::Value) -> Result<HashMap<String, Sco
                     state: LibraryState::parse(&library.state).unwrap_or(LibraryState::Sealing),
                     required_after: library.required_after,
                 }),
+                live_editing: scope.live_editing,
                 team: owning_team(&scope.id, &team),
                 name: scope_title(&name),
             };
@@ -607,6 +611,7 @@ fn scope_info(scope: types::SyncScope, extras: &HashMap<String, ScopeExtras>) ->
         stopped,
         approved: scope.approved,
         library: extras.library,
+        live_editing: extras.live_editing,
         team: extras.team,
         name: extras.name,
     }))

@@ -1,6 +1,7 @@
 // `GET /v2/sync/scopes`, the calls beyond pull and push, and the transport traits over them.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -23,6 +24,7 @@ use tablepro_sync::api::transport::{
     RowKeyDevice, ServiceTransport, StepUpChallenge, Transport, TransportError,
 };
 use tablepro_sync::api::vaults::{TeamVaults, Vault, VaultPerson, VaultRefusal};
+use tablepro_sync::live::{Follow, LiveTransport};
 
 use super::{
     Approval, FakeClient, ScopeData, ScopeOwner, State, StoredRecord, Team, begin_sealing, keep, planted, sealed,
@@ -147,6 +149,10 @@ impl FakeClient {
             rotation_due,
             members,
             stopped,
+            live_editing: match scope {
+                ScopeName::Team(team) => state.teams.get(&team).is_some_and(|data| data.live_editing),
+                _ => false,
+            },
             library: match scope {
                 ScopeName::Team(team) if state.sealed_library => {
                     state.teams.get(&team).and_then(|data| Some((data.library?, data)))
@@ -399,6 +405,10 @@ impl Transport for FakeClient {
 
 #[async_trait]
 impl ServiceTransport for FakeClient {
+    fn live(self: Arc<Self>) -> Option<Arc<dyn LiveTransport>> {
+        Some(self)
+    }
+
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
         let mut state = self.server.lock();
         self.admit(&mut state, None)?;
@@ -418,7 +428,13 @@ impl ServiceTransport for FakeClient {
         })
     }
 
-    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+    async fn events(
+        &self,
+        first_comment_within: Duration,
+        follow: Option<Follow>,
+    ) -> Result<Box<dyn EventStream>, NoStream> {
+        // This server has no live editing.
+        let _ = follow;
         self.open_events(first_comment_within).await
     }
 

@@ -105,6 +105,9 @@ public interface IQueryFileView
     Task ShowReloadFailedAsync(string path, Exception failure);
 }
 
+// Start is its place in the text, null when it joins several selections.
+public sealed record TypedStatement(string Text, int? Start);
+
 // A typed run the server refused: its SQL and the words the results pane showed, which Fix with AI sends.
 public sealed record RunFailure(string Statement, string Error);
 
@@ -194,6 +197,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         TeamQueryOrigin? teamQuery = null,
         TeamLibraryModel? teams = null,
         ITeamQueryView? teamView = null,
+        LiveQueryEditing? live = null,
         bool stopsAtError = false)
     {
         ArgumentNullException.ThrowIfNull(title);
@@ -234,6 +238,12 @@ public sealed partial class QueryTab : IWorkspaceTab
         else if (teamQuery is not null && files is not null && teams is not null && teamView is not null)
         {
             TeamQuery = teamQuery;
+            Live = live;
+            if (live is not null)
+            {
+                live.Changed += (_, _) => FollowLiveVault();
+            }
+
             AutomaticTitle = teamQuery.Name;
             IsDirty = TeamUnsaved;
         }
@@ -316,12 +326,16 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     // What Explain, Review and Optimize with AI send: the selection, else the statement the caret is in, as Run
     // statement takes it. Null when there is none.
-    public string? AssistantStatement()
+    public string? AssistantStatement() => StatementHere()?.Text;
+
+    // With its place, which Explain's question about other people's changes needs.
+    public TypedStatement? StatementHere()
     {
+        Live?.Session?.Sync();
         var selected = _view.SelectedText;
         if (!string.IsNullOrWhiteSpace(selected))
         {
-            return selected.Trim();
+            return Trimmed(selected, _view.SelectedTextStart);
         }
 
         var text = _view.DocumentText;
@@ -344,8 +358,13 @@ public sealed partial class QueryTab : IWorkspaceTab
             end = after + 1;
         }
 
-        var found = text[start..end].Trim();
-        return found.Length > 0 ? found : null;
+        return Trimmed(text[start..end], start);
+    }
+
+    private static TypedStatement? Trimmed(string text, int? start)
+    {
+        var found = text.Trim();
+        return found.Length > 0 ? new TypedStatement(found, start + text.Length - text.TrimStart().Length) : null;
     }
 
     // Read afresh, since the view reports edits a moment later than they land; a file still being written counts too.
@@ -444,6 +463,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             return;
         }
 
+        Live?.Session?.Sync();
         var selected = _view.SelectedText;
         if (RollsBackTheOpenTransaction(string.IsNullOrWhiteSpace(selected) ? _view.DocumentText : selected))
         {
@@ -477,6 +497,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             return;
         }
 
+        Live?.Session?.Sync();
         var text = _view.DocumentText;
         if (_session.StatementAt(text, _view.Caret) is not { } statement)
         {
@@ -783,6 +804,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     // The run in flight stops and ends before the run, the editor and the session it uses are let go.
     private async Task CloseOnceAsync()
     {
+        Live?.Close();
         Stop();
         await _work.CloseAsync().ConfigureAwait(true);
         DisposeRuns();
@@ -807,7 +829,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             return;
         }
 
-        if (!await SafeModeAllowsAsync(_session.GateRun(sql)).ConfigureAwait(true) || IsRunning || _work.IsClosed
+        if (!await LiveAllowsAsync(origin, sql.Length).ConfigureAwait(true) || IsRunning || _work.IsClosed
+            || !await SafeModeAllowsAsync(_session.GateRun(sql)).ConfigureAwait(true) || IsRunning || _work.IsClosed
             || !await MayReplaceResultAsync(ResultReplacement.Run).ConfigureAwait(true) || IsRunning || _work.IsClosed)
         {
             return;
@@ -819,10 +842,12 @@ public sealed partial class QueryTab : IWorkspaceTab
     }
 
     // An explain plan asks as a run does, by what the plan would run (DatabaseSession.GateExplain).
-    public Task<bool> MayExplainAsync(RunGate gate)
+    // With Safe Mode off the gate has nothing to confirm, and the plan can still run what somebody just changed.
+    public async Task<bool> MayExplainAsync(TypedStatement statement, RunGate gate, bool runsStatement)
     {
         ArgumentNullException.ThrowIfNull(gate);
-        return SafeModeAllowsAsync(gate);
+        return (!(runsStatement || gate.Confirm.Count > 0) || await LiveAllowsAsync(statement.Start, statement.Text.Length).ConfigureAwait(true))
+            && await SafeModeAllowsAsync(gate).ConfigureAwait(true);
     }
 
     // Typed SQL only: Commit and Roll back end a transaction at every level, and a sort runs again only a read.
@@ -1075,7 +1100,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             return;
         }
 
-        if (!await SafeModeAllowsAsync(new RunGate(false, plan.Confirm, plan.Destructive)).ConfigureAwait(true)
+        if (!await LiveAllowsAsync(null, 0).ConfigureAwait(true) || IsRunning || _work.IsClosed
+            || !await SafeModeAllowsAsync(new RunGate(false, plan.Confirm, plan.Destructive)).ConfigureAwait(true)
             || IsRunning || _work.IsClosed
             || !await MayReplaceResultAsync(ResultReplacement.Run).ConfigureAwait(true) || IsRunning || _work.IsClosed)
         {
@@ -1553,6 +1579,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             // The file's name takes over from a typed one, as a file tab is always named for its file.
             CustomTitle = null;
             TeamQuery = null;
+            Live?.Leave();
             Adopt(format, stamp, text);
             FileSaved?.Invoke(this, path);
             return true;

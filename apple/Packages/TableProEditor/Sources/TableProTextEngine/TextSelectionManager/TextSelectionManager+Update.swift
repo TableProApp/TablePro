@@ -36,10 +36,37 @@ public extension TextSelectionManager {
             }
         }
 
-        // Clean up duplicate selection ranges
+        removeDuplicateSelections()
+    }
+
+    /// Carries every selection through edits someone else made. Each one keeps its text, its direction and its caret
+    /// view.
+    internal func move(through shift: PositionShift) {
+        for textSelection in textSelections {
+            let isReversed = textSelection.pivot == textSelection.range.max
+            let moved = shift.moved(textSelection.range)
+            if textSelection.pivot != nil {
+                textSelection.pivot = isReversed ? moved.max : moved.location
+            }
+            textSelection.suggestedXPos = nil
+            textSelection.range = moved
+        }
+        removeDuplicateSelections()
+    }
+
+    /// Call once the lines are laid out again: until then a caret's rect is the start of its line.
+    internal func didMove() {
+        updateSelectionViews(skipTimerReset: true)
+        setNeedsDisplayForSelections()
+        // The person moved nothing, so a screen reader is not told.
+        notifySelectionChanged(announces: false)
+    }
+
+    private func removeDuplicateSelections() {
         var allRanges: Set<NSRange> = []
         for (idx, selection) in self.textSelections.enumerated().reversed() {
             if allRanges.contains(selection.range) {
+                selection.view?.removeFromSuperview()
                 self.textSelections.remove(at: idx)
             } else {
                 allRanges.insert(selection.range)

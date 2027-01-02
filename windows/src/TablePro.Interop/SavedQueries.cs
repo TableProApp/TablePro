@@ -117,6 +117,18 @@ public sealed class SavedQueries : IDisposable
         return Id(await CoreCall.RunAsync(() => _store.Save(draft, replace)).ConfigureAwait(false));
     }
 
+    // One with no connection, which shows in every connection. The store settles a name that is taken.
+    public async Task AddAsync(string name, string sql)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(sql);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var query = new Native.SavedQueryRecord(
+            Guid.NewGuid().ToString(), name, sql, null, null, string.Empty, null, 0, now, now);
+        _ = await CoreCall.RunAsync(() => _store.WriteRecords(new Native.SavedQueryRecordWrite([query], [], [], [])))
+            .ConfigureAwait(false);
+    }
+
     public Task RenameAsync(Guid id, string name)
     {
         ArgumentNullException.ThrowIfNull(name);

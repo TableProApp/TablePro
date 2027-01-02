@@ -101,11 +101,14 @@ nonisolated internal func mysqlIndexKeyClause(_ keys: [MySQLIndexKey], type: Str
 
 nonisolated internal func mysqlIndexKeys(of index: PluginIndexDefinition) -> [MySQLIndexKey] {
     let expressions = Set(index.expressions ?? [])
+    // Only a b-tree takes an order, and the type can be changed in the editor.
+    let takesOrder = !["HASH", "FULLTEXT", "SPATIAL"].contains(index.indexType?.uppercased() ?? "")
+    let descending = takesOrder ? Set(index.descendingColumns ?? []) : []
     return index.columns.map { column in
         let part: MySQLIndexKeyPart = expressions.contains(column)
             ? .expression(column)
             : .column(column, prefixLength: index.columnPrefixes?[column])
-        return MySQLIndexKey(part: part, isDescending: false)
+        return MySQLIndexKey(part: part, isDescending: descending.contains(column))
     }
 }
 
@@ -117,9 +120,25 @@ nonisolated internal func mysqlIndexDefinitionSQL(_ index: PluginIndexDefinition
     case "SPATIAL": kind = "SPATIAL INDEX"
     default: kind = index.isUnique ? "UNIQUE INDEX" : "INDEX"
     }
-    let keys = index.ddlMethodAndKeys?.nilIfEmpty
+    let read = index.ddlMethodAndKeys?.nilIfEmpty
+    // Each server refuses the other's word, and a copy may go from one to the other.
+    let keys = read.map { spelling in mysqlHiddenWord(in: spelling).map { String(spelling.dropLast($0.count + 1)) } ?? spelling }
         ?? mysqlIndexKeyClause(mysqlIndexKeys(of: index), type: upperType)
     return "\(kind) \(mysqlQuoteIdentifier(index.name)) \(keys)"
+}
+
+nonisolated private func mysqlHiddenWord(in spelling: String) -> String? {
+    ["INVISIBLE", "IGNORED"].first { spelling.hasSuffix(" \($0)") }
+}
+
+// The index added in its place would be one the optimizer uses. An edit that leaves the spelling behind is refused by
+// the structure editor, which names everything in it.
+nonisolated internal func mysqlHiddenIndexRefusal(from old: PluginIndexDefinition, to new: PluginIndexDefinition) -> String? {
+    guard new.ddlMethodAndKeys != nil, let word = old.ddlMethodAndKeys.flatMap(mysqlHiddenWord) else { return nil }
+    return String(
+        format: String(localized: "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead."),
+        old.name, word
+    )
 }
 
 // `spelling` is the session's: a key part is the catalog's backslash-escaped text.

@@ -6,7 +6,7 @@ use tablepro_ffi::{
     AuthModeTag, CellEdit, ChangeSummaryInfo, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, EditLock,
     EditStart, FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, ResultSet, RowSaveOutcome,
     RunListener, RunOutcome, RunSettings, SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag,
-    TableEditor, TableName, TlsModeTag, TlsSettings, ValueKind,
+    StorageClass, TableEditor, TableName, TlsModeTag, TlsSettings, ValueKind,
 };
 
 struct NoSecrets;
@@ -887,6 +887,63 @@ async fn an_edited_number_in_a_column_of_no_declared_type_stays_a_number() {
     session.close().await.unwrap();
 
     assert_eq!(classes, ["integer", "real", "text", "real"]);
+}
+
+#[tokio::test]
+async fn a_picked_key_keeps_its_storage_class_in_a_column_of_no_declared_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keys.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE a (id INTEGER PRIMARY KEY, name TEXT); \
+         CREATE TABLE b (id INTEGER PRIMARY KEY, a_id REFERENCES a(id)); \
+         CREATE TABLE p (price DECIMAL(10, 2) PRIMARY KEY); \
+         CREATE TABLE q (id INTEGER PRIMARY KEY, price REFERENCES p(price)); \
+         INSERT INTO a VALUES (5, 'Ada'); INSERT INTO b VALUES (1, NULL)",
+        "b",
+    )
+    .await;
+    let child = TableName {
+        schema: None,
+        name: "b".to_owned(),
+    };
+    let keys = session.table_keys(child, None).await.unwrap();
+    let found = session
+        .foreign_key_lookup(keys, "a_id".to_owned(), "5".to_owned(), None, None)
+        .await
+        .unwrap();
+    let picked = CellEdit::Stored {
+        value: found.rows[0].key.clone(),
+        storage: found.rows[0].storage,
+    };
+    let prices = TableName {
+        schema: None,
+        name: "q".to_owned(),
+    };
+    let keys = session.table_keys(prices, None).await.unwrap();
+    let price = session
+        .foreign_key_lookup(keys, "price".to_owned(), "7".to_owned(), None, None)
+        .await
+        .unwrap();
+
+    set(&editor, &shown, 0, 1, picked.clone());
+    editor.insert_row().unwrap();
+    set(&editor, &shown, 1, 1, picked);
+    editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT typeof(a_id) FROM b WHERE a_id = 5")
+        .await
+        .unwrap();
+    let classes: Vec<_> = (0..stored.row_count())
+        .map(|row| stored.cell_text(row, 0).unwrap().unwrap())
+        .collect();
+    session.close().await.unwrap();
+
+    assert_eq!(found.typed_key_storage, StorageClass::Integer);
+    assert!(price.rows.is_empty() && price.accepts_typed_key);
+    assert_eq!(price.typed_key_storage, StorageClass::Integer);
+    assert_eq!(classes, ["integer", "integer"]);
 }
 
 #[tokio::test]

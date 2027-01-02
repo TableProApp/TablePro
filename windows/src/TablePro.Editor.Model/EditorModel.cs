@@ -102,9 +102,25 @@ public sealed partial class EditorModel
         return string.Join('\n', parts);
     }
 
-    public void Undo() => Replay(Document.Undo.TakeUndo(), undo: true);
+    public void Undo()
+    {
+        if (_shared is { } shared)
+        {
+            ReplayShared(shared.Undo());
+            return;
+        }
+        Replay(Document.Undo.TakeUndo(), undo: true);
+    }
 
-    public void Redo() => Replay(Document.Undo.TakeRedo(), undo: false);
+    public void Redo()
+    {
+        if (_shared is { } shared)
+        {
+            ReplayShared(shared.Redo());
+            return;
+        }
+        Replay(Document.Undo.TakeRedo(), undo: false);
+    }
 
     private void Replay(UndoGroup? group, bool undo)
     {

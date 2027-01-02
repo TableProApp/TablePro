@@ -913,6 +913,10 @@ static class _UniFFILib {
         ulong @uniffiHandle,RustBuffer @dirty,RustBuffer @tombstones,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void UniffiCallbackInterfaceLiveQueryListenerMethod0(
+        ulong @uniffiHandle,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
+    );
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void UniffiCallbackInterfaceHostSyncedSecretsMethod0(
         ulong @uniffiHandle,RustBuffer @parent,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
@@ -1106,6 +1110,13 @@ static class _UniFFILib {
         public IntPtr @read;
         public IntPtr @write;
         public IntPtr @mark;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct UniffiVTableCallbackInterfaceLiveQueryListener
+    {
+        public IntPtr @uniffiFree;
+        public IntPtr @uniffiClone;
+        public IntPtr @liveQueryChanged;
     }
     [StructLayout(LayoutKind.Sequential)]
     public struct UniffiVTableCallbackInterfaceHostSyncedSecrets
@@ -3007,6 +3018,58 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -3026,6 +3089,7 @@ static class _UniFFILib {
         UniffiCallbackInterfaceHostSecrets.Register();
         UniffiCallbackInterfaceHostSyncedSecrets.Register();
         UniffiCallbackInterfaceHostWebAuthenticator.Register();
+        UniffiCallbackInterfaceLiveQueryListener.Register();
         UniffiCallbackInterfaceMcpAppHost.Register();
         UniffiCallbackInterfaceMcpListener.Register();
         UniffiCallbackInterfaceRunListener.Register();
@@ -7673,6 +7737,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_tablekeys_single_column_target(ulong @ptr,RustBuffer @column,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_gridfind(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9103,6 +9178,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_foreign_key_lookup(ulong @ptr,ulong @keys,RustBuffer @column,RustBuffer @searchTerm,RustBuffer @labelColumns,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_table_keys(ulong @ptr,RustBuffer @table,RustBuffer @cancel
     );
 
@@ -10060,6 +10146,215 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_clone_vaultlivequery(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_vaultlivequery(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_vaultlivequery_accepted(ulong @ptr,RustBuffer @ranges,sbyte @joined,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_attach(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_conflict(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_vaultlivequery_decided(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_vaultlivequery_edited(ulong @ptr,RustBuffer @edits,RustBuffer @step,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_vaultlivequery_join_again(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_vaultlivequery_kept(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_vaultlivequery_leave(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_redo(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_vaultlivequery_resume(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_vaultlivequery_saved_changed(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_vaultlivequery_saves(ulong @ptr,RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_vaultlivequery_selected(ulong @ptr,RustBuffer @selections,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_settle_conflict(ulong @ptr,RustBuffer @shown,sbyte @takeTheSaved,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_state(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_take(ulong @ptr,RustBuffer @word,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_undo(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_syncservice(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -10655,6 +10950,61 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_words_compared(ulong @ptr,RustBuffer @account,RustBuffer @ik,RustBuffer @shownAs
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_syncservice_can_edit_together(ulong @ptr,RustBuffer @vault,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_discard_live_text(ulong @ptr,RustBuffer @vault,RustBuffer @queryId
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_open_live_query(ulong @ptr,RustBuffer @vault,RustBuffer @queryId,RustBuffer @saved,RustBuffer @text,ulong @listener
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_start_live_query_over(ulong @ptr,RustBuffer @vault,RustBuffer @queryId
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_unsent_live_texts(ulong @ptr
     );
 
     #if NET8_0_OR_GREATER
@@ -12206,6 +12556,17 @@ static class _UniFFILib {
     public static extern
 #endif
      void uniffi_tablepro_ffi_fn_init_callback_vtable_hostlegacymirror(IntPtr /*_UniFFILib.UniffiVTableCallbackInterfaceHostLegacyMirror*/ @vtable
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_init_callback_vtable_livequerylistener(IntPtr /*_UniFFILib.UniffiVTableCallbackInterfaceLiveQueryListener*/ @vtable
     );
 
     #if NET8_0_OR_GREATER
@@ -18761,6 +19122,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_tablekeys_single_column_target(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_gridfind_count(
     );
 
@@ -19971,6 +20343,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_table_keys(
     );
 
@@ -20785,6 +21168,193 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_accepted(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_attach(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_conflict(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_decided(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_edited(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_join_again(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_kept(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_leave(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_redo(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_resume(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_saved_changed(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_saves(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_selected(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_settle_conflict(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_state(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_take(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_vaultlivequery_undo(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_clear_item_history(
     );
 
@@ -21358,6 +21928,61 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_words_compared(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_can_edit_together(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_discard_live_text(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_open_live_query(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_start_live_query_over(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_unsent_live_texts(
     );
 
     #if NET8_0_OR_GREATER
@@ -23195,6 +23820,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_hostlegacymirror_mark(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_livequerylistener_live_query_changed(
     );
 
     #if NET8_0_OR_GREATER
@@ -25991,6 +26627,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tablekeys_single_column_target();
+            if (checksum != 43710) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tablekeys_single_column_target` checksum `43710`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_count();
             if (checksum != 41105) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_count` checksum `41105`, library returned `{checksum}`");
@@ -26651,6 +27293,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup();
+            if (checksum != 1031) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup` checksum `1031`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_table_keys();
             if (checksum != 53647) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_table_keys` checksum `53647`, library returned `{checksum}`");
@@ -27095,6 +27743,108 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_accepted();
+            if (checksum != 22159) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_accepted` checksum `22159`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_attach();
+            if (checksum != 3974) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_attach` checksum `3974`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_conflict();
+            if (checksum != 5500) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_conflict` checksum `5500`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_decided();
+            if (checksum != 33451) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_decided` checksum `33451`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_edited();
+            if (checksum != 34661) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_edited` checksum `34661`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_join_again();
+            if (checksum != 59408) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_join_again` checksum `59408`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_kept();
+            if (checksum != 11688) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_kept` checksum `11688`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_leave();
+            if (checksum != 39352) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_leave` checksum `39352`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_redo();
+            if (checksum != 60469) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_redo` checksum `60469`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_resume();
+            if (checksum != 26662) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_resume` checksum `26662`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_saved_changed();
+            if (checksum != 11426) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_saved_changed` checksum `11426`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_saves();
+            if (checksum != 54454) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_saves` checksum `54454`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_selected();
+            if (checksum != 61937) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_selected` checksum `61937`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_settle_conflict();
+            if (checksum != 50060) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_settle_conflict` checksum `50060`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_state();
+            if (checksum != 30121) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_state` checksum `30121`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_take();
+            if (checksum != 48203) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_take` checksum `48203`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_undo();
+            if (checksum != 57931) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_undo` checksum `57931`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_clear_item_history();
             if (checksum != 56364) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_clear_item_history` checksum `56364`, library returned `{checksum}`");
@@ -27410,6 +28160,36 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_words_compared();
             if (checksum != 37034) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_words_compared` checksum `37034`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_can_edit_together();
+            if (checksum != 22073) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_can_edit_together` checksum `22073`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_discard_live_text();
+            if (checksum != 55178) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_discard_live_text` checksum `55178`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_open_live_query();
+            if (checksum != 32542) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_open_live_query` checksum `32542`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_start_live_query_over();
+            if (checksum != 64039) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_start_live_query_over` checksum `64039`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_unsent_live_texts();
+            if (checksum != 43544) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_unsent_live_texts` checksum `43544`, library returned `{checksum}`");
             }
         }
         {
@@ -28412,6 +29192,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostlegacymirror_mark();
             if (checksum != 43727) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostlegacymirror_mark` checksum `43727`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_livequerylistener_live_query_changed();
+            if (checksum != 43123) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_livequerylistener_live_query_changed` checksum `43123`, library returned `{checksum}`");
             }
         }
         {
@@ -32957,6 +33743,8 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<ServerProcessList> ServerProcesses(CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
+    Task<ForeignKeyLookupResult> ForeignKeyLookup(TableKeys @keys, string @column, string @searchTerm, string[]? @labelColumns, CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
     Task<TableKeys> TableKeys(TableName @table, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<SchemaComparisonResult> CompareSchemas(DatabaseSession @target, string? @sourceSchema, string? @targetSchema, SchemaDiffOptionsArg @options, CancelToken? @cancel);
@@ -33466,6 +34254,28 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterTypeServerProcessList.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<ForeignKeyLookupResult> ForeignKeyLookup(TableKeys @keys, string @column, string @searchTerm, string[]? @labelColumns, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_foreign_key_lookup(thisPtr, FfiConverterTypeTableKeys.INSTANCE.Lower(@keys), FfiConverterString.INSTANCE.Lower(@column), FfiConverterString.INSTANCE.Lower(@searchTerm), FfiConverterOptionalSequenceString.INSTANCE.Lower(@labelColumns), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeForeignKeyLookupResult.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -43230,6 +44040,16 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task WordsCompared(string @account, string @ik, ShownAsInfo @shownAs);
     /// <exception cref="CoreException"></exception>
+    bool CanEditTogether(string @vault);
+    /// <exception cref="CoreException"></exception>
+    Task DiscardLiveText(string @vault, string @queryId);
+    /// <exception cref="CoreException"></exception>
+    Task<VaultLiveQuery> OpenLiveQuery(string @vault, string @queryId, string @saved, string @text, LiveQueryListener @listener);
+    /// <exception cref="CoreException"></exception>
+    Task StartLiveQueryOver(string @vault, string @queryId);
+    /// <exception cref="CoreException"></exception>
+    Task<UnsentLiveTextInfo[]> UnsentLiveTexts();
+    /// <exception cref="CoreException"></exception>
     Task ChooseProvider(SyncProviderTag @provider);
     /// <exception cref="CoreException"></exception>
     Task DeleteIcloudZone();
@@ -44524,6 +45344,95 @@ internal class SyncService : ISyncService, IDisposable {
         },
         // Free
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public bool CanEditTogether(string @vault) {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_can_edit_together(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task DiscardLiveText(string @vault, string @queryId) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_discard_live_text(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@queryId));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<VaultLiveQuery> OpenLiveQuery(string @vault, string @queryId, string @saved, string @text, LiveQueryListener @listener) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_open_live_query(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@queryId), FfiConverterString.INSTANCE.Lower(@saved), FfiConverterString.INSTANCE.Lower(@text), FfiConverterTypeLiveQueryListener.INSTANCE.Lower(@listener));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterTypeVaultLiveQuery.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task StartLiveQueryOver(string @vault, string @queryId) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_start_live_query_over(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@queryId));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<UnsentLiveTextInfo[]> UnsentLiveTexts() {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_unsent_live_texts(thisPtr);
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterSequenceTypeUnsentLiveTextInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -46844,6 +47753,7 @@ internal interface ITableKeys {
     TableName[] ReferencingTables();
     /// <exception cref="CoreException"></exception>
     RowReferences RowReferences(ResultSet @rows, ulong @row, string? @column);
+    ForeignKeyTarget? SingleColumnTarget(string @column);
 }
 internal class TableKeys : ITableKeys, IDisposable {
     protected ulong pointer;
@@ -46956,6 +47866,14 @@ internal class TableKeys : ITableKeys, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeRowReferences.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_tablekeys_row_references(thisPtr, FfiConverterTypeResultSet.INSTANCE.Lower(@rows), FfiConverterUInt64.INSTANCE.Lower(@row), FfiConverterOptionalString.INSTANCE.Lower(@column), ref _status)
+)));
+    }
+    
+    
+    public ForeignKeyTarget? SingleColumnTarget(string @column) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeForeignKeyTarget.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_tablekeys_single_column_target(thisPtr, FfiConverterString.INSTANCE.Lower(@column), ref _status)
 )));
     }
     
@@ -47862,6 +48780,309 @@ class FfiConverterTypeTerminalSession: FfiConverter<TerminalSession, ulong> {
     }
 
     public override void Write(TerminalSession value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+internal interface IVaultLiveQuery {
+    void Accepted(LiveRangeInfo[] @ranges, bool @joined);
+    string Attach();
+    string? Conflict();
+    void Decided();
+    bool Edited(LiveEditInfo[] @edits, LiveUndoStepTag @step);
+    void JoinAgain();
+    void Kept();
+    /// <exception cref="CoreException"></exception>
+    Task Leave();
+    LiveEditInfo[]? Redo();
+    void Resume();
+    /// <exception cref="CoreException"></exception>
+    Task SavedChanged();
+    void Saves(string @text);
+    void Selected(LiveSelectionInfo[] @selections);
+    LiveEditInfo[]? SettleConflict(string @shown, bool @takeTheSaved);
+    LiveStateInfo State();
+    LiveTakenInfo Take(LiveRangeInfo? @word);
+    LiveEditInfo[]? Undo();
+}
+internal class VaultLiveQuery : IVaultLiveQuery, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public VaultLiveQuery(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~VaultLiveQuery() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_vaultlivequery(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_vaultlivequery(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public void Accepted(LiveRangeInfo[] @ranges, bool @joined) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_accepted(thisPtr, FfiConverterSequenceTypeLiveRangeInfo.INSTANCE.Lower(@ranges), FfiConverterBoolean.INSTANCE.Lower(@joined), ref _status)
+));
+    }
+    
+    
+    
+    public string Attach() {
+        return CallWithPointer(thisPtr => FfiConverterString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_attach(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public string? Conflict() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_conflict(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public void Decided() {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_decided(thisPtr,  ref _status)
+));
+    }
+    
+    
+    
+    public bool Edited(LiveEditInfo[] @edits, LiveUndoStepTag @step) {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_edited(thisPtr, FfiConverterSequenceTypeLiveEditInfo.INSTANCE.Lower(@edits), FfiConverterTypeLiveUndoStepTag.INSTANCE.Lower(@step), ref _status)
+)));
+    }
+    
+    
+    public void JoinAgain() {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_join_again(thisPtr,  ref _status)
+));
+    }
+    
+    
+    
+    public void Kept() {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_kept(thisPtr,  ref _status)
+));
+    }
+    
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task Leave() {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_leave(thisPtr);
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    public LiveEditInfo[]? Redo() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalSequenceTypeLiveEditInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_redo(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public void Resume() {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_resume(thisPtr,  ref _status)
+));
+    }
+    
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task SavedChanged() {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_saved_changed(thisPtr);
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    public void Saves(string @text) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_saves(thisPtr, FfiConverterString.INSTANCE.Lower(@text), ref _status)
+));
+    }
+    
+    
+    
+    public void Selected(LiveSelectionInfo[] @selections) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_selected(thisPtr, FfiConverterSequenceTypeLiveSelectionInfo.INSTANCE.Lower(@selections), ref _status)
+));
+    }
+    
+    
+    
+    public LiveEditInfo[]? SettleConflict(string @shown, bool @takeTheSaved) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalSequenceTypeLiveEditInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_settle_conflict(thisPtr, FfiConverterString.INSTANCE.Lower(@shown), FfiConverterBoolean.INSTANCE.Lower(@takeTheSaved), ref _status)
+)));
+    }
+    
+    
+    public LiveStateInfo State() {
+        return CallWithPointer(thisPtr => FfiConverterTypeLiveStateInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_state(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public LiveTakenInfo Take(LiveRangeInfo? @word) {
+        return CallWithPointer(thisPtr => FfiConverterTypeLiveTakenInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_take(thisPtr, FfiConverterOptionalTypeLiveRangeInfo.INSTANCE.Lower(@word), ref _status)
+)));
+    }
+    
+    
+    public LiveEditInfo[]? Undo() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalSequenceTypeLiveEditInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_undo(thisPtr,  ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeVaultLiveQuery: FfiConverter<VaultLiveQuery, ulong> {
+    public static FfiConverterTypeVaultLiveQuery INSTANCE = new FfiConverterTypeVaultLiveQuery();
+
+
+    public override ulong Lower(VaultLiveQuery value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override VaultLiveQuery Lift(ulong value) {
+        return new VaultLiveQuery(value);
+    }
+
+    public override VaultLiveQuery Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(VaultLiveQuery value) {
+        return 8;
+    }
+
+    public override void Write(VaultLiveQuery value, BigEndianStream stream) {
         stream.WriteULong(Lower(value));
     }
 }
@@ -54488,6 +55709,166 @@ class FfiConverterTypeForeignKeyInput: FfiConverterRustBuffer<ForeignKeyInput> {
 
 
 
+internal record ForeignKeyLookupColumnInfo (
+    string Name, 
+    string TypeName, 
+    bool Searchable
+) {
+}
+
+class FfiConverterTypeForeignKeyLookupColumnInfo: FfiConverterRustBuffer<ForeignKeyLookupColumnInfo> {
+    public static FfiConverterTypeForeignKeyLookupColumnInfo INSTANCE = new FfiConverterTypeForeignKeyLookupColumnInfo();
+
+    public override ForeignKeyLookupColumnInfo Read(BigEndianStream stream) {
+        return new ForeignKeyLookupColumnInfo(
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            TypeName: FfiConverterString.INSTANCE.Read(stream),
+            Searchable: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyLookupColumnInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterString.INSTANCE.AllocationSize(value.TypeName)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Searchable);
+    }
+
+    public override void Write(ForeignKeyLookupColumnInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.TypeName, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Searchable, stream);
+    }
+}
+
+
+
+internal record ForeignKeyLookupResult (
+    ForeignKeyLookupRow[] Rows, 
+    ForeignKeyLookupColumnInfo[] Columns, 
+    string[] SelectedLabels, 
+    bool AcceptsTypedKey, 
+    StorageClass TypedKeyStorage, 
+    bool TermSearched, 
+    bool HasMore, 
+    uint LeftOut
+) {
+}
+
+class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyLookupResult> {
+    public static FfiConverterTypeForeignKeyLookupResult INSTANCE = new FfiConverterTypeForeignKeyLookupResult();
+
+    public override ForeignKeyLookupResult Read(BigEndianStream stream) {
+        return new ForeignKeyLookupResult(
+            Rows: FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Read(stream),
+            Columns: FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Read(stream),
+            SelectedLabels: FfiConverterSequenceString.INSTANCE.Read(stream),
+            AcceptsTypedKey: FfiConverterBoolean.INSTANCE.Read(stream),
+            TypedKeyStorage: FfiConverterTypeStorageClass.INSTANCE.Read(stream),
+            TermSearched: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasMore: FfiConverterBoolean.INSTANCE.Read(stream),
+            LeftOut: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyLookupResult value) {
+        return 0
+            + FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.AllocationSize(value.Rows)
+            + FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize(value.Columns)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.SelectedLabels)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.AcceptsTypedKey)
+            + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(value.TypedKeyStorage)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.TermSearched)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasMore)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.LeftOut);
+    }
+
+    public override void Write(ForeignKeyLookupResult value, BigEndianStream stream) {
+            FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Write(value.Rows, stream);
+            FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Write(value.Columns, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.SelectedLabels, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.AcceptsTypedKey, stream);
+            FfiConverterTypeStorageClass.INSTANCE.Write(value.TypedKeyStorage, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.TermSearched, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasMore, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.LeftOut, stream);
+    }
+}
+
+
+
+internal record ForeignKeyLookupRow (
+    string Key, 
+    StorageClass Storage, 
+    string?[] Labels
+) {
+}
+
+class FfiConverterTypeForeignKeyLookupRow: FfiConverterRustBuffer<ForeignKeyLookupRow> {
+    public static FfiConverterTypeForeignKeyLookupRow INSTANCE = new FfiConverterTypeForeignKeyLookupRow();
+
+    public override ForeignKeyLookupRow Read(BigEndianStream stream) {
+        return new ForeignKeyLookupRow(
+            Key: FfiConverterString.INSTANCE.Read(stream),
+            Storage: FfiConverterTypeStorageClass.INSTANCE.Read(stream),
+            Labels: FfiConverterSequenceOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyLookupRow value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Key)
+            + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(value.Storage)
+            + FfiConverterSequenceOptionalString.INSTANCE.AllocationSize(value.Labels);
+    }
+
+    public override void Write(ForeignKeyLookupRow value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Key, stream);
+            FfiConverterTypeStorageClass.INSTANCE.Write(value.Storage, stream);
+            FfiConverterSequenceOptionalString.INSTANCE.Write(value.Labels, stream);
+    }
+}
+
+
+
+internal record ForeignKeyTarget (
+    string KeyName, 
+    TableName RefTable, 
+    string Column, 
+    string RefColumn
+) {
+}
+
+class FfiConverterTypeForeignKeyTarget: FfiConverterRustBuffer<ForeignKeyTarget> {
+    public static FfiConverterTypeForeignKeyTarget INSTANCE = new FfiConverterTypeForeignKeyTarget();
+
+    public override ForeignKeyTarget Read(BigEndianStream stream) {
+        return new ForeignKeyTarget(
+            KeyName: FfiConverterString.INSTANCE.Read(stream),
+            RefTable: FfiConverterTypeTableName.INSTANCE.Read(stream),
+            Column: FfiConverterString.INSTANCE.Read(stream),
+            RefColumn: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyTarget value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.KeyName)
+            + FfiConverterTypeTableName.INSTANCE.AllocationSize(value.RefTable)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Column)
+            + FfiConverterString.INSTANCE.AllocationSize(value.RefColumn);
+    }
+
+    public override void Write(ForeignKeyTarget value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.KeyName, stream);
+            FfiConverterTypeTableName.INSTANCE.Write(value.RefTable, stream);
+            FfiConverterString.INSTANCE.Write(value.Column, stream);
+            FfiConverterString.INSTANCE.Write(value.RefColumn, stream);
+    }
+}
+
+
+
 internal record ForeignQueryChoice (
     string Reference, 
     QueryAvailabilityTag Availability, 
@@ -56609,6 +57990,276 @@ class FfiConverterTypeLineSpan: FfiConverterRustBuffer<LineSpan> {
 
 
 
+internal record LiveEditInfo (
+    uint At, 
+    uint Delete, 
+    ushort[] Insert
+) {
+}
+
+class FfiConverterTypeLiveEditInfo: FfiConverterRustBuffer<LiveEditInfo> {
+    public static FfiConverterTypeLiveEditInfo INSTANCE = new FfiConverterTypeLiveEditInfo();
+
+    public override LiveEditInfo Read(BigEndianStream stream) {
+        return new LiveEditInfo(
+            At: FfiConverterUInt32.INSTANCE.Read(stream),
+            Delete: FfiConverterUInt32.INSTANCE.Read(stream),
+            Insert: FfiConverterSequenceUInt16.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LiveEditInfo value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.At)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Delete)
+            + FfiConverterSequenceUInt16.INSTANCE.AllocationSize(value.Insert);
+    }
+
+    public override void Write(LiveEditInfo value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.At, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Delete, stream);
+            FfiConverterSequenceUInt16.INSTANCE.Write(value.Insert, stream);
+    }
+}
+
+
+
+internal record LivePersonInfo (
+    string Account, 
+    string Session, 
+    byte Color, 
+    LiveSelectionInfo[] Selections, 
+    bool Uncompared
+) {
+}
+
+class FfiConverterTypeLivePersonInfo: FfiConverterRustBuffer<LivePersonInfo> {
+    public static FfiConverterTypeLivePersonInfo INSTANCE = new FfiConverterTypeLivePersonInfo();
+
+    public override LivePersonInfo Read(BigEndianStream stream) {
+        return new LivePersonInfo(
+            Account: FfiConverterString.INSTANCE.Read(stream),
+            Session: FfiConverterString.INSTANCE.Read(stream),
+            Color: FfiConverterUInt8.INSTANCE.Read(stream),
+            Selections: FfiConverterSequenceTypeLiveSelectionInfo.INSTANCE.Read(stream),
+            Uncompared: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LivePersonInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Account)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Session)
+            + FfiConverterUInt8.INSTANCE.AllocationSize(value.Color)
+            + FfiConverterSequenceTypeLiveSelectionInfo.INSTANCE.AllocationSize(value.Selections)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Uncompared);
+    }
+
+    public override void Write(LivePersonInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Account, stream);
+            FfiConverterString.INSTANCE.Write(value.Session, stream);
+            FfiConverterUInt8.INSTANCE.Write(value.Color, stream);
+            FfiConverterSequenceTypeLiveSelectionInfo.INSTANCE.Write(value.Selections, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Uncompared, stream);
+    }
+}
+
+
+
+internal record LiveRangeInfo (
+    uint Start, 
+    uint End
+) {
+}
+
+class FfiConverterTypeLiveRangeInfo: FfiConverterRustBuffer<LiveRangeInfo> {
+    public static FfiConverterTypeLiveRangeInfo INSTANCE = new FfiConverterTypeLiveRangeInfo();
+
+    public override LiveRangeInfo Read(BigEndianStream stream) {
+        return new LiveRangeInfo(
+            Start: FfiConverterUInt32.INSTANCE.Read(stream),
+            End: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LiveRangeInfo value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Start)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.End);
+    }
+
+    public override void Write(LiveRangeInfo value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Start, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.End, stream);
+    }
+}
+
+
+
+internal record LiveSelectionInfo (
+    uint Anchor, 
+    uint Head
+) {
+}
+
+class FfiConverterTypeLiveSelectionInfo: FfiConverterRustBuffer<LiveSelectionInfo> {
+    public static FfiConverterTypeLiveSelectionInfo INSTANCE = new FfiConverterTypeLiveSelectionInfo();
+
+    public override LiveSelectionInfo Read(BigEndianStream stream) {
+        return new LiveSelectionInfo(
+            Anchor: FfiConverterUInt32.INSTANCE.Read(stream),
+            Head: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LiveSelectionInfo value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Anchor)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Head);
+    }
+
+    public override void Write(LiveSelectionInfo value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Anchor, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Head, stream);
+    }
+}
+
+
+
+internal record LiveStateInfo (
+    LivePhaseInfo Phase, 
+    bool Unsent, 
+    bool TooLong, 
+    bool SendingStopped, 
+    bool Undecided, 
+    bool Unconfirmed, 
+    bool Conflict, 
+    string? NotStored, 
+    bool CanUndo, 
+    bool CanRedo, 
+    LivePersonInfo[] People
+) {
+}
+
+class FfiConverterTypeLiveStateInfo: FfiConverterRustBuffer<LiveStateInfo> {
+    public static FfiConverterTypeLiveStateInfo INSTANCE = new FfiConverterTypeLiveStateInfo();
+
+    public override LiveStateInfo Read(BigEndianStream stream) {
+        return new LiveStateInfo(
+            Phase: FfiConverterTypeLivePhaseInfo.INSTANCE.Read(stream),
+            Unsent: FfiConverterBoolean.INSTANCE.Read(stream),
+            TooLong: FfiConverterBoolean.INSTANCE.Read(stream),
+            SendingStopped: FfiConverterBoolean.INSTANCE.Read(stream),
+            Undecided: FfiConverterBoolean.INSTANCE.Read(stream),
+            Unconfirmed: FfiConverterBoolean.INSTANCE.Read(stream),
+            Conflict: FfiConverterBoolean.INSTANCE.Read(stream),
+            NotStored: FfiConverterOptionalString.INSTANCE.Read(stream),
+            CanUndo: FfiConverterBoolean.INSTANCE.Read(stream),
+            CanRedo: FfiConverterBoolean.INSTANCE.Read(stream),
+            People: FfiConverterSequenceTypeLivePersonInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LiveStateInfo value) {
+        return 0
+            + FfiConverterTypeLivePhaseInfo.INSTANCE.AllocationSize(value.Phase)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Unsent)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.TooLong)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SendingStopped)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Undecided)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Unconfirmed)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Conflict)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.NotStored)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CanUndo)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CanRedo)
+            + FfiConverterSequenceTypeLivePersonInfo.INSTANCE.AllocationSize(value.People);
+    }
+
+    public override void Write(LiveStateInfo value, BigEndianStream stream) {
+            FfiConverterTypeLivePhaseInfo.INSTANCE.Write(value.Phase, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Unsent, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.TooLong, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.SendingStopped, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Undecided, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Unconfirmed, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Conflict, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.NotStored, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.CanUndo, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.CanRedo, stream);
+            FfiConverterSequenceTypeLivePersonInfo.INSTANCE.Write(value.People, stream);
+    }
+}
+
+
+
+internal record LiveStepInfo (
+    LiveEditInfo[] Edits
+) {
+}
+
+class FfiConverterTypeLiveStepInfo: FfiConverterRustBuffer<LiveStepInfo> {
+    public static FfiConverterTypeLiveStepInfo INSTANCE = new FfiConverterTypeLiveStepInfo();
+
+    public override LiveStepInfo Read(BigEndianStream stream) {
+        return new LiveStepInfo(
+            Edits: FfiConverterSequenceTypeLiveEditInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LiveStepInfo value) {
+        return 0
+            + FfiConverterSequenceTypeLiveEditInfo.INSTANCE.AllocationSize(value.Edits);
+    }
+
+    public override void Write(LiveStepInfo value, BigEndianStream stream) {
+            FfiConverterSequenceTypeLiveEditInfo.INSTANCE.Write(value.Edits, stream);
+    }
+}
+
+
+
+internal record LiveTakenInfo (
+    LiveStepInfo[] Steps, 
+    string? Mine, 
+    bool ChangedWhileAway, 
+    bool UnderOlderKey, 
+    LiveStateInfo State
+) {
+}
+
+class FfiConverterTypeLiveTakenInfo: FfiConverterRustBuffer<LiveTakenInfo> {
+    public static FfiConverterTypeLiveTakenInfo INSTANCE = new FfiConverterTypeLiveTakenInfo();
+
+    public override LiveTakenInfo Read(BigEndianStream stream) {
+        return new LiveTakenInfo(
+            Steps: FfiConverterSequenceTypeLiveStepInfo.INSTANCE.Read(stream),
+            Mine: FfiConverterOptionalString.INSTANCE.Read(stream),
+            ChangedWhileAway: FfiConverterBoolean.INSTANCE.Read(stream),
+            UnderOlderKey: FfiConverterBoolean.INSTANCE.Read(stream),
+            State: FfiConverterTypeLiveStateInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LiveTakenInfo value) {
+        return 0
+            + FfiConverterSequenceTypeLiveStepInfo.INSTANCE.AllocationSize(value.Steps)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Mine)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.ChangedWhileAway)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.UnderOlderKey)
+            + FfiConverterTypeLiveStateInfo.INSTANCE.AllocationSize(value.State);
+    }
+
+    public override void Write(LiveTakenInfo value, BigEndianStream stream) {
+            FfiConverterSequenceTypeLiveStepInfo.INSTANCE.Write(value.Steps, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Mine, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.ChangedWhileAway, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.UnderOlderKey, stream);
+            FfiConverterTypeLiveStateInfo.INSTANCE.Write(value.State, stream);
+    }
+}
+
+
+
 internal record LocatedTool (
     string Path, 
     string Name, 
@@ -57562,6 +59213,7 @@ internal record PendingCell (
     string Text, 
     bool Float, 
     bool Toggle, 
+    StorageClass Storage, 
     ulong? ByteLength
 ) {
 }
@@ -57575,6 +59227,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             Text: FfiConverterString.INSTANCE.Read(stream),
             Float: FfiConverterBoolean.INSTANCE.Read(stream),
             Toggle: FfiConverterBoolean.INSTANCE.Read(stream),
+            Storage: FfiConverterTypeStorageClass.INSTANCE.Read(stream),
             ByteLength: FfiConverterOptionalUInt64.INSTANCE.Read(stream)
         );
     }
@@ -57585,6 +59238,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             + FfiConverterString.INSTANCE.AllocationSize(value.Text)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Float)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Toggle)
+            + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(value.Storage)
             + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.ByteLength);
     }
 
@@ -57593,6 +59247,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             FfiConverterString.INSTANCE.Write(value.Text, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Float, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Toggle, stream);
+            FfiConverterTypeStorageClass.INSTANCE.Write(value.Storage, stream);
             FfiConverterOptionalUInt64.INSTANCE.Write(value.ByteLength, stream);
     }
 }
@@ -65864,6 +67519,44 @@ class FfiConverterTypeTunnelCommandRecord: FfiConverterRustBuffer<TunnelCommandR
 
 
 
+internal record UnsentLiveTextInfo (
+    string Vault, 
+    string QueryId, 
+    string? Text, 
+    LiveTextBlockInfo? Blocked
+) {
+}
+
+class FfiConverterTypeUnsentLiveTextInfo: FfiConverterRustBuffer<UnsentLiveTextInfo> {
+    public static FfiConverterTypeUnsentLiveTextInfo INSTANCE = new FfiConverterTypeUnsentLiveTextInfo();
+
+    public override UnsentLiveTextInfo Read(BigEndianStream stream) {
+        return new UnsentLiveTextInfo(
+            Vault: FfiConverterString.INSTANCE.Read(stream),
+            QueryId: FfiConverterString.INSTANCE.Read(stream),
+            Text: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Blocked: FfiConverterOptionalTypeLiveTextBlockInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(UnsentLiveTextInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Vault)
+            + FfiConverterString.INSTANCE.AllocationSize(value.QueryId)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Text)
+            + FfiConverterOptionalTypeLiveTextBlockInfo.INSTANCE.AllocationSize(value.Blocked);
+    }
+
+    public override void Write(UnsentLiveTextInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Vault, stream);
+            FfiConverterString.INSTANCE.Write(value.QueryId, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Text, stream);
+            FfiConverterOptionalTypeLiveTextBlockInfo.INSTANCE.Write(value.Blocked, stream);
+    }
+}
+
+
+
 internal record UnsentTeamEditInfo (
     string TeamId, 
     TeamLibraryItemRef Item, 
@@ -67082,6 +68775,11 @@ internal record CellEdit {
         string Value
     ) : CellEdit {}
     
+    public record Stored (
+        string Value,
+        StorageClass Storage
+    ) : CellEdit {}
+    
     public record Toggle (
         bool Value
     ) : CellEdit {}
@@ -67115,10 +68813,15 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 5:
+                return new CellEdit.Stored(
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterTypeStorageClass.INSTANCE.Read(stream)
+                );
+            case 6:
                 return new CellEdit.Toggle(
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
-            case 6:
+            case 7:
                 return new CellEdit.Bytes(
                     FfiConverterByteArray.INSTANCE.Read(stream)
                 );
@@ -67139,6 +68842,10 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
             case CellEdit.Float variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
+            case CellEdit.Stored variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value)
+                    + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(variant_value.Storage);
             case CellEdit.Toggle variant_value:
                 return 4
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Value);
@@ -67166,12 +68873,17 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                 stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
                 break;
-            case CellEdit.Toggle variant_value:
+            case CellEdit.Stored variant_value:
                 stream.WriteInt(5);
+                FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
+                FfiConverterTypeStorageClass.INSTANCE.Write(variant_value.Storage, stream);
+                break;
+            case CellEdit.Toggle variant_value:
+                stream.WriteInt(6);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Value, stream);
                 break;
             case CellEdit.Bytes variant_value:
-                stream.WriteInt(6);
+                stream.WriteInt(7);
                 FfiConverterByteArray.INSTANCE.Write(variant_value.BytesValue, stream);
                 break;
             default:
@@ -69601,7 +71313,9 @@ internal enum DumpSkipReasonTag: int {
     NotReadable,
     ExpressionNotCarried,
     VersioningNotCarried,
-    PartitioningNotCarried
+    PartitioningNotCarried,
+    DefaultNotCarried,
+    FormulaNotCarried
 }
 
 class FfiConverterTypeDumpSkipReasonTag: FfiConverterRustBuffer<DumpSkipReasonTag> {
@@ -69623,6 +71337,8 @@ class FfiConverterTypeDumpSkipReasonTag: FfiConverterRustBuffer<DumpSkipReasonTa
             case 11: return DumpSkipReasonTag.ExpressionNotCarried;
             case 12: return DumpSkipReasonTag.VersioningNotCarried;
             case 13: return DumpSkipReasonTag.PartitioningNotCarried;
+            case 14: return DumpSkipReasonTag.DefaultNotCarried;
+            case 15: return DumpSkipReasonTag.FormulaNotCarried;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpSkipReasonTag.Read()", value));
         }
     }
@@ -69646,6 +71362,8 @@ class FfiConverterTypeDumpSkipReasonTag: FfiConverterRustBuffer<DumpSkipReasonTa
             case DumpSkipReasonTag.ExpressionNotCarried: stream.WriteInt(11); break;
             case DumpSkipReasonTag.VersioningNotCarried: stream.WriteInt(12); break;
             case DumpSkipReasonTag.PartitioningNotCarried: stream.WriteInt(13); break;
+            case DumpSkipReasonTag.DefaultNotCarried: stream.WriteInt(14); break;
+            case DumpSkipReasonTag.FormulaNotCarried: stream.WriteInt(15); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpSkipReasonTag.Write()", value));
         }
     }
@@ -76422,6 +78140,188 @@ class FfiConverterTypeLicenseStateTag: FfiConverterRustBuffer<LicenseStateTag> {
             case LicenseStateTag.Grace: stream.WriteInt(2); break;
             case LicenseStateTag.Lapsed: stream.WriteInt(3); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLicenseStateTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record LivePhaseInfo {
+    
+    public record Together: LivePhaseInfo {}
+    
+    
+    public record CatchingUp: LivePhaseInfo {}
+    
+    
+    public record Offline: LivePhaseInfo {}
+    
+    
+    public record WaitingForKey: LivePhaseInfo {}
+    
+    
+    public record Stopped (
+        string Code,
+        bool CanJoinAgain
+    ) : LivePhaseInfo {}
+    
+
+    
+}
+
+class FfiConverterTypeLivePhaseInfo : FfiConverterRustBuffer<LivePhaseInfo>{
+    public static FfiConverterRustBuffer<LivePhaseInfo> INSTANCE = new FfiConverterTypeLivePhaseInfo();
+
+    public override LivePhaseInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new LivePhaseInfo.Together(
+                );
+            case 2:
+                return new LivePhaseInfo.CatchingUp(
+                );
+            case 3:
+                return new LivePhaseInfo.Offline(
+                );
+            case 4:
+                return new LivePhaseInfo.WaitingForKey(
+                );
+            case 5:
+                return new LivePhaseInfo.Stopped(
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLivePhaseInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(LivePhaseInfo value) {
+        switch (value) {
+            case LivePhaseInfo.Together variant_value:
+                return 4;
+            case LivePhaseInfo.CatchingUp variant_value:
+                return 4;
+            case LivePhaseInfo.Offline variant_value:
+                return 4;
+            case LivePhaseInfo.WaitingForKey variant_value:
+                return 4;
+            case LivePhaseInfo.Stopped variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Code)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.CanJoinAgain);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLivePhaseInfo.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(LivePhaseInfo value, BigEndianStream stream) {
+        switch (value) {
+            case LivePhaseInfo.Together variant_value:
+                stream.WriteInt(1);
+                break;
+            case LivePhaseInfo.CatchingUp variant_value:
+                stream.WriteInt(2);
+                break;
+            case LivePhaseInfo.Offline variant_value:
+                stream.WriteInt(3);
+                break;
+            case LivePhaseInfo.WaitingForKey variant_value:
+                stream.WriteInt(4);
+                break;
+            case LivePhaseInfo.Stopped variant_value:
+                stream.WriteInt(5);
+                FfiConverterString.INSTANCE.Write(variant_value.Code, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.CanJoinAgain, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLivePhaseInfo.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum LiveTextBlockInfo: int {
+    VaultLost,
+    ReadOnly,
+    TurnedOff,
+    QueryDeleted
+}
+
+class FfiConverterTypeLiveTextBlockInfo: FfiConverterRustBuffer<LiveTextBlockInfo> {
+    public static FfiConverterTypeLiveTextBlockInfo INSTANCE = new FfiConverterTypeLiveTextBlockInfo();
+
+    public override LiveTextBlockInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return LiveTextBlockInfo.VaultLost;
+            case 2: return LiveTextBlockInfo.ReadOnly;
+            case 3: return LiveTextBlockInfo.TurnedOff;
+            case 4: return LiveTextBlockInfo.QueryDeleted;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLiveTextBlockInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(LiveTextBlockInfo value) {
+        return 4;
+    }
+
+    public override void Write(LiveTextBlockInfo value, BigEndianStream stream) {
+        switch (value) {
+            case LiveTextBlockInfo.VaultLost: stream.WriteInt(1); break;
+            case LiveTextBlockInfo.ReadOnly: stream.WriteInt(2); break;
+            case LiveTextBlockInfo.TurnedOff: stream.WriteInt(3); break;
+            case LiveTextBlockInfo.QueryDeleted: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLiveTextBlockInfo.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum LiveUndoStepTag: int {
+    New,
+    Joined,
+    Unrecorded
+}
+
+class FfiConverterTypeLiveUndoStepTag: FfiConverterRustBuffer<LiveUndoStepTag> {
+    public static FfiConverterTypeLiveUndoStepTag INSTANCE = new FfiConverterTypeLiveUndoStepTag();
+
+    public override LiveUndoStepTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return LiveUndoStepTag.New;
+            case 2: return LiveUndoStepTag.Joined;
+            case 3: return LiveUndoStepTag.Unrecorded;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLiveUndoStepTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(LiveUndoStepTag value) {
+        return 4;
+    }
+
+    public override void Write(LiveUndoStepTag value, BigEndianStream stream) {
+        switch (value) {
+            case LiveUndoStepTag.New: stream.WriteInt(1); break;
+            case LiveUndoStepTag.Joined: stream.WriteInt(2); break;
+            case LiveUndoStepTag.Unrecorded: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLiveUndoStepTag.Write()", value));
         }
     }
 }
@@ -84166,6 +86066,48 @@ class FfiConverterTypeStopCauseTag: FfiConverterRustBuffer<StopCauseTag> {
 
 
 
+internal enum StorageClass: int {
+    Declared,
+    Integer,
+    Real,
+    Text
+}
+
+class FfiConverterTypeStorageClass: FfiConverterRustBuffer<StorageClass> {
+    public static FfiConverterTypeStorageClass INSTANCE = new FfiConverterTypeStorageClass();
+
+    public override StorageClass Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return StorageClass.Declared;
+            case 2: return StorageClass.Integer;
+            case 3: return StorageClass.Real;
+            case 4: return StorageClass.Text;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeStorageClass.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(StorageClass value) {
+        return 4;
+    }
+
+    public override void Write(StorageClass value, BigEndianStream stream) {
+        switch (value) {
+            case StorageClass.Declared: stream.WriteInt(1); break;
+            case StorageClass.Integer: stream.WriteInt(2); break;
+            case StorageClass.Real: stream.WriteInt(3); break;
+            case StorageClass.Text: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeStorageClass.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal enum SupportAskAnswerTag: int {
     Buy,
     NotNow,
@@ -91216,6 +93158,102 @@ class FfiConverterTypeHostWebAuthenticator: FfiConverter<HostWebAuthenticator, u
 
 
 
+internal interface LiveQueryListener {
+    void LiveQueryChanged();
+}
+
+class UniffiCallbackInterfaceLiveQueryListener {
+    static void LiveQueryChanged(ulong @uniffiHandle,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err) {
+        var handle = @uniffiHandle;
+        try {
+            if (!FfiConverterTypeLiveQueryListener.INSTANCE.handleMap.TryGet(handle, out var uniffiObject)) {
+                throw new InternalException($"No callback in handlemap '{handle}'");
+            }
+            uniffiObject.LiveQueryChanged();
+
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.SUCCESS;
+        }
+        catch (System.Exception e){
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            try {
+                _uniffi_out_err.error_buf = FfiConverterString.INSTANCE.Lower(e.Message);
+            }
+            catch {
+            }
+        }
+    }
+
+    static void UniffiFree(ulong @handle) {
+        FfiConverterTypeLiveQueryListener.INSTANCE.handleMap.Remove(@handle);
+    }
+
+    static ulong UniffiClone(ulong @handle) {
+        try {
+            if (!FfiConverterTypeLiveQueryListener.INSTANCE.handleMap.TryGet(@handle, out var obj)) {
+                throw new InternalException($"No callback in handlemap '{@handle}'");
+            }
+            return FfiConverterTypeLiveQueryListener.INSTANCE.handleMap.Insert(obj);
+        } catch (System.Exception) {
+            return 0; // 0 is never a valid handle; ConcurrentHandleMap starts at 1
+        }
+    }
+    static _UniFFILib.UniffiCallbackInterfaceLiveQueryListenerMethod0 _m0 = new _UniFFILib.UniffiCallbackInterfaceLiveQueryListenerMethod0(LiveQueryChanged);
+    static _UniFFILib.UniffiCallbackInterfaceFree _callback_interface_free = new _UniFFILib.UniffiCallbackInterfaceFree(UniffiFree);
+    static _UniFFILib.UniffiCallbackInterfaceClone _callback_interface_clone = new _UniFFILib.UniffiCallbackInterfaceClone(UniffiClone);
+
+    private static GCHandle? _vtablePin;
+
+    public static void Register() {
+        if (_vtablePin.HasValue) return;
+        _UniFFILib.UniffiVTableCallbackInterfaceLiveQueryListener _vtable = new _UniFFILib.UniffiVTableCallbackInterfaceLiveQueryListener {
+            @liveQueryChanged = Marshal.GetFunctionPointerForDelegate(_m0),
+            @uniffiFree = Marshal.GetFunctionPointerForDelegate(_callback_interface_free),
+            @uniffiClone = Marshal.GetFunctionPointerForDelegate(_callback_interface_clone),
+        };
+
+        // Pin the vtable so the GC never moves it. The GCHandle is intentionally never freed —
+        // this pin must remain valid for the process lifetime.
+        _vtablePin = GCHandle.Alloc(_vtable, GCHandleType.Pinned);
+        _UniFFILib.uniffi_tablepro_ffi_fn_init_callback_vtable_livequerylistener(_vtablePin.Value.AddrOfPinnedObject());
+    }
+}
+
+
+
+
+// The ffiConverter which transforms the Callbacks in to Handles to pass to Rust.
+class FfiConverterTypeLiveQueryListener: FfiConverter<LiveQueryListener, ulong> {
+    public static FfiConverterTypeLiveQueryListener INSTANCE = new FfiConverterTypeLiveQueryListener();
+
+    public ConcurrentHandleMap<LiveQueryListener> handleMap = new ConcurrentHandleMap<LiveQueryListener>();
+
+    public override ulong Lower(LiveQueryListener value) {
+        return handleMap.Insert(value);
+    }
+
+    public override LiveQueryListener Lift(ulong value) {
+        if (handleMap.TryGet(value, out var uniffiCallback)) {
+            return uniffiCallback;
+        } else {
+            throw new InternalException($"No callback in handlemap '{value}'");
+        }
+    }
+
+    public override LiveQueryListener Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(LiveQueryListener value) {
+        return 8;
+    }
+
+    public override void Write(LiveQueryListener value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
 internal interface McpAppHost {
     bool OpenConnection(string @connectionId);
     bool IsConnecting(string @connectionId);
@@ -93375,6 +95413,37 @@ class FfiConverterOptionalTypeExistingConnectionInfo: FfiConverterRustBuffer<Exi
 
 
 
+class FfiConverterOptionalTypeForeignKeyTarget: FfiConverterRustBuffer<ForeignKeyTarget?> {
+    public static FfiConverterOptionalTypeForeignKeyTarget INSTANCE = new FfiConverterOptionalTypeForeignKeyTarget();
+
+    public override ForeignKeyTarget? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeForeignKeyTarget.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(ForeignKeyTarget? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeForeignKeyTarget.INSTANCE.AllocationSize((ForeignKeyTarget)value);
+        }
+    }
+
+    public override void Write(ForeignKeyTarget? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeForeignKeyTarget.INSTANCE.Write((ForeignKeyTarget)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeFoundCell: FfiConverterRustBuffer<FoundCell?> {
     public static FfiConverterOptionalTypeFoundCell INSTANCE = new FfiConverterOptionalTypeFoundCell();
 
@@ -93616,6 +95685,37 @@ class FfiConverterOptionalTypeLineSpan: FfiConverterRustBuffer<LineSpan?> {
         } else {
             stream.WriteByte(1);
             FfiConverterTypeLineSpan.INSTANCE.Write((LineSpan)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeLiveRangeInfo: FfiConverterRustBuffer<LiveRangeInfo?> {
+    public static FfiConverterOptionalTypeLiveRangeInfo INSTANCE = new FfiConverterOptionalTypeLiveRangeInfo();
+
+    public override LiveRangeInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeLiveRangeInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(LiveRangeInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeLiveRangeInfo.INSTANCE.AllocationSize((LiveRangeInfo)value);
+        }
+    }
+
+    public override void Write(LiveRangeInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeLiveRangeInfo.INSTANCE.Write((LiveRangeInfo)value, stream);
         }
     }
 }
@@ -95731,6 +97831,37 @@ class FfiConverterOptionalTypeLibraryIconRecord: FfiConverterRustBuffer<LibraryI
 
 
 
+class FfiConverterOptionalTypeLiveTextBlockInfo: FfiConverterRustBuffer<LiveTextBlockInfo?> {
+    public static FfiConverterOptionalTypeLiveTextBlockInfo INSTANCE = new FfiConverterOptionalTypeLiveTextBlockInfo();
+
+    public override LiveTextBlockInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeLiveTextBlockInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(LiveTextBlockInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeLiveTextBlockInfo.INSTANCE.AllocationSize((LiveTextBlockInfo)value);
+        }
+    }
+
+    public override void Write(LiveTextBlockInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeLiveTextBlockInfo.INSTANCE.Write((LiveTextBlockInfo)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeLocalPasswordSourceRecord: FfiConverterRustBuffer<LocalPasswordSourceRecord?> {
     public static FfiConverterOptionalTypeLocalPasswordSourceRecord INSTANCE = new FfiConverterOptionalTypeLocalPasswordSourceRecord();
 
@@ -97026,6 +99157,37 @@ class FfiConverterOptionalSequenceString: FfiConverterRustBuffer<string[]?> {
         } else {
             stream.WriteByte(1);
             FfiConverterSequenceString.INSTANCE.Write((string[])value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalSequenceTypeLiveEditInfo: FfiConverterRustBuffer<LiveEditInfo[]?> {
+    public static FfiConverterOptionalSequenceTypeLiveEditInfo INSTANCE = new FfiConverterOptionalSequenceTypeLiveEditInfo();
+
+    public override LiveEditInfo[]? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterSequenceTypeLiveEditInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(LiveEditInfo[]? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterSequenceTypeLiveEditInfo.INSTANCE.AllocationSize((LiveEditInfo[])value);
+        }
+    }
+
+    public override void Write(LiveEditInfo[]? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterSequenceTypeLiveEditInfo.INSTANCE.Write((LiveEditInfo[])value, stream);
         }
     }
 }
@@ -101328,6 +103490,98 @@ class FfiConverterSequenceTypeForeignKeyInput: FfiConverterRustBuffer<ForeignKey
 
 
 
+class FfiConverterSequenceTypeForeignKeyLookupColumnInfo: FfiConverterRustBuffer<ForeignKeyLookupColumnInfo[]> {
+    public static FfiConverterSequenceTypeForeignKeyLookupColumnInfo INSTANCE = new FfiConverterSequenceTypeForeignKeyLookupColumnInfo();
+
+    public override ForeignKeyLookupColumnInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ForeignKeyLookupColumnInfo[length];
+        var readFn = FfiConverterTypeForeignKeyLookupColumnInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ForeignKeyLookupColumnInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ForeignKeyLookupColumnInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeForeignKeyLookupColumnInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeForeignKeyLookupRow: FfiConverterRustBuffer<ForeignKeyLookupRow[]> {
+    public static FfiConverterSequenceTypeForeignKeyLookupRow INSTANCE = new FfiConverterSequenceTypeForeignKeyLookupRow();
+
+    public override ForeignKeyLookupRow[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ForeignKeyLookupRow[length];
+        var readFn = FfiConverterTypeForeignKeyLookupRow.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ForeignKeyLookupRow[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeForeignKeyLookupRow.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ForeignKeyLookupRow[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeForeignKeyLookupRow.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeForeignQueryChoice: FfiConverterRustBuffer<ForeignQueryChoice[]> {
     public static FfiConverterSequenceTypeForeignQueryChoice INSTANCE = new FfiConverterSequenceTypeForeignQueryChoice();
 
@@ -102517,6 +104771,236 @@ class FfiConverterSequenceTypeLicenseInfo: FfiConverterRustBuffer<LicenseInfo[]>
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeLicenseInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeLiveEditInfo: FfiConverterRustBuffer<LiveEditInfo[]> {
+    public static FfiConverterSequenceTypeLiveEditInfo INSTANCE = new FfiConverterSequenceTypeLiveEditInfo();
+
+    public override LiveEditInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new LiveEditInfo[length];
+        var readFn = FfiConverterTypeLiveEditInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(LiveEditInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeLiveEditInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(LiveEditInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeLiveEditInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeLivePersonInfo: FfiConverterRustBuffer<LivePersonInfo[]> {
+    public static FfiConverterSequenceTypeLivePersonInfo INSTANCE = new FfiConverterSequenceTypeLivePersonInfo();
+
+    public override LivePersonInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new LivePersonInfo[length];
+        var readFn = FfiConverterTypeLivePersonInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(LivePersonInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeLivePersonInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(LivePersonInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeLivePersonInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeLiveRangeInfo: FfiConverterRustBuffer<LiveRangeInfo[]> {
+    public static FfiConverterSequenceTypeLiveRangeInfo INSTANCE = new FfiConverterSequenceTypeLiveRangeInfo();
+
+    public override LiveRangeInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new LiveRangeInfo[length];
+        var readFn = FfiConverterTypeLiveRangeInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(LiveRangeInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeLiveRangeInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(LiveRangeInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeLiveRangeInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeLiveSelectionInfo: FfiConverterRustBuffer<LiveSelectionInfo[]> {
+    public static FfiConverterSequenceTypeLiveSelectionInfo INSTANCE = new FfiConverterSequenceTypeLiveSelectionInfo();
+
+    public override LiveSelectionInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new LiveSelectionInfo[length];
+        var readFn = FfiConverterTypeLiveSelectionInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(LiveSelectionInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeLiveSelectionInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(LiveSelectionInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeLiveSelectionInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeLiveStepInfo: FfiConverterRustBuffer<LiveStepInfo[]> {
+    public static FfiConverterSequenceTypeLiveStepInfo INSTANCE = new FfiConverterSequenceTypeLiveStepInfo();
+
+    public override LiveStepInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new LiveStepInfo[length];
+        var readFn = FfiConverterTypeLiveStepInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(LiveStepInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeLiveStepInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(LiveStepInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeLiveStepInfo.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
@@ -107025,6 +109509,52 @@ class FfiConverterSequenceTypeToolchainVariable: FfiConverterRustBuffer<Toolchai
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeToolchainVariable.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeUnsentLiveTextInfo: FfiConverterRustBuffer<UnsentLiveTextInfo[]> {
+    public static FfiConverterSequenceTypeUnsentLiveTextInfo INSTANCE = new FfiConverterSequenceTypeUnsentLiveTextInfo();
+
+    public override UnsentLiveTextInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new UnsentLiveTextInfo[length];
+        var readFn = FfiConverterTypeUnsentLiveTextInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(UnsentLiveTextInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeUnsentLiveTextInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(UnsentLiveTextInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeUnsentLiveTextInfo.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

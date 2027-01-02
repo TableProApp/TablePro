@@ -47,8 +47,13 @@ extension MainContentCoordinator {
         guard teamLibrary.isContentCurrent else { return }
         for tab in tabManager.tabs where tab.content.teamOrigin != nil {
             flushEditorText(forTab: tab.id)
-            guard let held = tabManager.tabs.first(where: { $0.id == tab.id }), let origin = held.content.teamOrigin,
-                  let current = teamLibrary.content.query(rowID: origin.rowID),
+            guard let held = tabManager.tabs.first(where: { $0.id == tab.id }),
+                  let origin = held.content.teamOrigin else { continue }
+            if let session = liveQueries.session(for: tab.id) {
+                followLiveQuery(held, origin, session)
+                continue
+            }
+            guard let current = teamLibrary.content.query(rowID: origin.rowID),
                   let next = origin.following(
                       current,
                       text: held.content.query,
@@ -95,6 +100,7 @@ extension MainContentCommandActions {
         let text = tab.content.query
         var edited = origin.argument
         edited.query = text
+        coordinator.liveQueries.session(for: tabId)?.saves(text)
         let outcome = await TeamQuerySaving.save(
             edited, origin: origin, refused: origin.refusedArgument, through: coordinator.teamLibrary
         )
@@ -114,6 +120,7 @@ extension MainContentCommandActions {
         case .gone(let reason):
             // The tab lets go of the team's query only once the text is saved somewhere else.
             await offerCopy(ofTab: tabId, reason: reason, button: String(localized: "Save as New Query…")) { [weak coordinator] in
+                coordinator?.liveQueries.leave(tabId)
                 coordinator?.tabManager.mutate(tabId: tabId) { $0.content.teamOrigin = nil }
                 coordinator?.refreshUnsavedIndicator()
             }

@@ -49,6 +49,25 @@ struct ForeignKeyPickerEntryTests {
         #expect(entries.first == .literal("Big"))
     }
 
+    @Test("A word on a UUID key is never offered as a value", arguments: ["uuid", "UNIQUEIDENTIFIER"])
+    func wordIsNotOfferedOnUUIDKey(rawType: String) {
+        let key = "6f1c2a52-0f4e-4a86-9a2d-3f0b6f3f6c11"
+        let entries = build([(key, "Ada")], term: "ada", keyType: .text(rawType: rawType))
+        #expect(entries == [entry(0, key, "Ada")])
+    }
+
+    @Test(
+        "A UUID on a UUID key is offered",
+        arguments: [
+            "6f1c2a52-0f4e-4a86-9a2d-3f0b6f3f6c11",
+            "{6F1C2A52-0F4E-4A86-9A2D-3F0B6F3F6C11}",
+            "6f1c2a520f4e4a869a2d3f0b6f3f6c11",
+        ]
+    )
+    func uuidIsOfferedOnUUIDKey(term: String) {
+        #expect(build([], term: term, keyType: .text(rawType: "uuid")) == [.literal(term)])
+    }
+
     @Test("An unknown key type takes the term on trust")
     func unknownKeyTypeAcceptsAnything() {
         #expect(ForeignKeyPickerEntry.acceptsTypedKey("Big", keyType: nil))

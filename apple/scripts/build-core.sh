@@ -78,6 +78,7 @@ for triple in "${TRIPLES[@]}"; do
     # rustc and the cc crate read the minimum OS from these, IPHONEOS_ for the device and the Simulator alike.
     # opt-level s takes the core in the iOS app from 40 MB to 27 MB, and the iOS app runs only its library, account and
     # sync. The Mac slice keeps opt-level 3: the Mac app stores query results through the core.
+    # scripts/ci/check-shipped-fakes.sh names the same features.
     case "$triple" in
         *-apple-darwin)
             prefix="$("$REPO_ROOT/scripts/ghostty-vt/build-prefix.sh" "$triple")"

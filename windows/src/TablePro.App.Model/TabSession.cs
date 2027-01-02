@@ -81,6 +81,13 @@ public interface ITabSession
 
     Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken);
 
+    Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
+        ITableKeys keys,
+        string column,
+        string searchTerm,
+        IReadOnlyList<string>? labelColumns,
+        CancellationToken cancellationToken);
+
     // One column's values of rows a result holds as an IN list in the engine's spelling, for rows no editor holds.
     GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column);
 
@@ -187,6 +194,8 @@ public interface ITableKeys : IDisposable
     RowReferences ReferencesAt(ResultSet? rows, long row, string? column);
 
     FollowedReference Follow(ResultSet? rows, long row, RowReferenceChoice choice);
+
+    ForeignKeyTarget? SingleColumnTarget(string column);
 }
 
 // A tab's own connection, so a transaction holds from one run to the next.
@@ -355,6 +364,22 @@ public sealed class CoreTabSession : ITabSession
     public async Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken) =>
         new CoreTableKeys(await _share.Session.ReadTableKeysAsync(table, cancellationToken).ConfigureAwait(true));
 
+    public Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
+        ITableKeys keys,
+        string column,
+        string searchTerm,
+        IReadOnlyList<string>? labelColumns,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (keys is not CoreTableKeys core)
+        {
+            throw new ArgumentException("Keys did not come from this session.", nameof(keys));
+        }
+
+        return _share.Session.LookupForeignKeyAsync(core.Handle, column, searchTerm, labelColumns, cancellationToken);
+    }
+
     public GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column) =>
         _share.Session.CopyResultInClause(rows, places, column);
 
@@ -392,6 +417,8 @@ internal sealed class CoreTableDesigner(TableDesigner designer) : ITableDesigner
 
 internal sealed class CoreTableKeys(TableKeys keys) : ITableKeys
 {
+    public TableKeys Handle => keys;
+
     public RowReferences ReferencesAt(ResultSet? rows, long row, string? column) =>
         rows is null ? RowReferences.None : keys.GetRowReferences(rows, row, column);
 
@@ -400,6 +427,8 @@ internal sealed class CoreTableKeys(TableKeys keys) : ITableKeys
         ArgumentNullException.ThrowIfNull(rows);
         return keys.Follow(rows, row, choice);
     }
+
+    public ForeignKeyTarget? SingleColumnTarget(string column) => keys.SingleColumnTarget(column);
 
     public void Dispose() => keys.Dispose();
 }

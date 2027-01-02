@@ -48,7 +48,8 @@ internal struct StructureDiffEngine {
                 results.append(TableDiffResult(
                     tableName: snapshot.name,
                     schema: snapshot.schema,
-                    status: .onlyInSource
+                    status: .onlyInSource,
+                    notes: snapshot.indexes.compactMap(\.notCreatedNote)
                 ))
                 continue
             }

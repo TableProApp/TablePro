@@ -84,7 +84,7 @@ extension TextViewController {
         }
         isPostingCursorNotification = false
 
-        if let position = cursorPositions.first {
+        if let position = cursorPositions.first, !textView.isApplyingRemoteEdits {
             suggestionTriggerModel.selectionUpdated(position)
         }
     }

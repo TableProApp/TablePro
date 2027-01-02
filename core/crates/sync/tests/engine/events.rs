@@ -42,6 +42,7 @@ impl Running {
         let listener = listen(
             Arc::clone(&device.wire) as Arc<dyn ServiceTransport>,
             device.sync.signal().clone(),
+            None,
             device.stop.clone(),
             Arc::clone(&device.clock) as Arc<dyn Clock>,
         );

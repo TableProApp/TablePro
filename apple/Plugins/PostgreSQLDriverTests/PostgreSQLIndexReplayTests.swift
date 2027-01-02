@@ -25,12 +25,13 @@ struct PostgreSQLIndexKeyPartTests {
         predicate: String? = nil,
         expressions: String = "{}",
         included: String = "{}",
-        valid: String = "t"
+        valid: String = "t",
+        descending: String = "{}"
     ) -> [PluginCellValue] {
         [
             .text(table), .text(name), .text(columns), .text(unique ? "true" : "false"), .text("false"),
             .text(type), predicate.map(PluginCellValue.text) ?? .null, .text(expressions), .text(included),
-            .text(valid)
+            .text(valid), .text(descending)
         ]
     }
 
@@ -102,6 +103,18 @@ struct PostgreSQLIndexKeyPartTests {
         ))
         #expect(decoded.index.columns == ["lower(name)", "(score + 1)"])
         #expect(decoded.index.expressions == ["lower(name)", "(score + 1)"])
+    }
+
+    @Test("A descending key is read from the index's own order")
+    func descendingKeysAreNamed() throws {
+        let sql = PostgreSQLIndexQueries.indexList(schema: "public", table: "users", capabilities: Self.modern)
+        #expect(sql.contains("WHERE ix.indoption[k.n - 1] & 1 = 1"))
+        let decoded = try #require(PostgreSQLIndexRow.index(
+            from: Self.row(name: "i", columns: "{a,lower(email)}", descending: "{lower(email)}"), ddl: [:]
+        ))
+        #expect(decoded.index.descendingColumns == ["lower(email)"])
+        let ascending = try #require(PostgreSQLIndexRow.index(from: Self.row(name: "i", columns: "{a}"), ddl: [:]))
+        #expect(ascending.index.descendingColumns == nil)
     }
 
     @Test("INCLUDE columns are their own field and not key parts")
@@ -223,18 +236,23 @@ struct PostgreSQLIndexClausesTests {
         expressions: [String]? = nil,
         includedColumns: [String]? = nil,
         ddlMethodAndKeys: String? = nil,
-        ddlWhereClause: String? = nil
+        ddlWhereClause: String? = nil,
+        descendingColumns: [String]? = nil
     ) -> PluginIndexDefinition {
         PluginIndexDefinition(
             name: name,
             columns: columns,
             isUnique: unique,
             indexType: type,
+            columnPrefixes: nil,
             whereClause: whereClause,
             expressions: expressions,
             includedColumns: includedColumns,
             ddlMethodAndKeys: ddlMethodAndKeys,
-            ddlWhereClause: ddlWhereClause
+            ddlWhereClause: ddlWhereClause,
+            descendingColumns: descendingColumns,
+            isConstraint: false,
+            schema: nil
         )
     }
 
@@ -286,6 +304,21 @@ struct PostgreSQLIndexClausesTests {
             qualifiedTable: Self.table
         )
         #expect(sql == #"CREATE INDEX "fallback_expr" ON "dst"."users" USING btree ("tenant_id", (lower(email)), ((score + 1))) INCLUDE ("name", "Weird Col")"#)
+    }
+
+    @Test("From the fields, a b-tree keeps DESC and a method without an order has none")
+    func fieldsWriteTheOrder() {
+        func sql(_ type: String?) -> String {
+            PostgreSQLIndexClauses.createStatement(
+                for: Self.index(
+                    columns: ["a", "lower(b)"], type: type, expressions: ["lower(b)"], descendingColumns: ["lower(b)", "a"]
+                ),
+                qualifiedTable: Self.table
+            )
+        }
+        #expect(sql("BTREE") == #"CREATE INDEX "ix" ON "dst"."users" USING btree ("a" DESC, (lower(b)) DESC)"#)
+        #expect(sql(nil) == #"CREATE INDEX "ix" ON "dst"."users" ("a" DESC, (lower(b)) DESC)"#)
+        #expect(sql("GIN") == #"CREATE INDEX "ix" ON "dst"."users" USING gin ("a", (lower(b)))"#)
     }
 
     @Test("A plain index from the fields is written exactly as before")

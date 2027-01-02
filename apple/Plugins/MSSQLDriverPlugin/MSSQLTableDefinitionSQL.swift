@@ -141,7 +141,7 @@ nonisolated enum MSSQLTableDefinitionSQL {
     /// key has to be written `NONCLUSTERED` or the server refuses that index with "Cannot create more
     /// than one clustered index".
     static func primaryKeyClause(for indexes: [PluginIndexDefinition]) -> String {
-        let hasClusteredIndex = indexes.contains { $0.indexType?.uppercased() == "CLUSTERED" }
+        let hasClusteredIndex = indexes.contains { $0.indexType?.uppercased().hasPrefix("CLUSTERED") == true }
         return hasClusteredIndex ? "PRIMARY KEY NONCLUSTERED" : "PRIMARY KEY"
     }
 
@@ -273,18 +273,23 @@ nonisolated enum MSSQLTableDefinitionSQL {
     }
 
     static func indexDefinition(_ index: PluginIndexDefinition, qualifiedTable: String) -> String? {
-        let columns = index.columns.map { quoteIdentifier($0) }.joined(separator: ", ")
-        let unique = index.isUnique ? "UNIQUE " : ""
-        let kind: String
-        switch index.indexType?.uppercased() {
-        case "CLUSTERED": kind = "CLUSTERED "
-        case "NONCLUSTERED": kind = "NONCLUSTERED "
-        default: kind = ""
-        }
-        let statement = "CREATE \(unique)\(kind)INDEX \(quoteIdentifier(index.name)) ON \(qualifiedTable) (\(columns))"
+        let statement = MSSQLSchemaQueries.indexStatement(
+            name: index.name, qualifiedTable: qualifiedTable, kind: MSSQLDefinitionText.indexKind(index.indexType),
+            isUnique: index.isUnique, keyColumns: index.columns, includedColumns: index.includedColumns ?? [],
+            descendingColumns: Set(index.descendingColumns ?? [])
+        )
         guard let filter = index.whereClause, !filter.isEmpty else { return statement }
         guard filter != MSSQLSchemaQueries.unreadIndexFilter else { return nil }
         return MSSQLDefinitionText.expression(filter).map { "\(statement) WHERE \($0)" }
+    }
+
+    // Every change creates the index again, a rename too, and `indexDefinition` writes none of these options.
+    static func optionsRefusal(for index: PluginIndexDefinition) -> String? {
+        guard let spelling = index.ddlMethodAndKeys else { return nil }
+        return String(
+            format: String(localized: "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead."),
+            index.name, MSSQLSchemaQueries.indexOptions(inSpelling: spelling)
+        )
     }
 
     // The referenced table is schema-qualified: unqualified, it resolves against the login's default schema.

@@ -31,6 +31,8 @@ extension MSSQLPluginDriver {
         switch operation {
         case .addColumn(let column):
             return MSSQLTableDefinitionSQL.refusal(for: column)
+        case .modifyIndex(let old, let new) where old.ddlMethodAndKeys != nil && new.ddlMethodAndKeys != nil:
+            return MSSQLTableDefinitionSQL.optionsRefusal(for: old)
         // A new table is created without an index whose filter isn't readable, so that one isn't refused here.
         case .addIndex(let index) where index.whereClause != MSSQLSchemaQueries.unreadIndexFilter,
              .modifyIndex(_, let index):

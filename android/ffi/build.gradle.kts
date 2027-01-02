@@ -40,6 +40,7 @@ tasks.withType<CargoTask>().configureEach {
 }
 
 tasks.withType<BuildCoreTask>().configureEach {
+    // scripts/ci/check-shipped-fakes.sh names the same features.
     engines = listOf("mongodb", "mysql", "postgres", "redis", "sqlite")
 }
 

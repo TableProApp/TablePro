@@ -460,6 +460,11 @@ impl LiveChain {
         self.position
     }
 
+    // The newest key version of a batch that opened. Nothing goes out under an older one.
+    pub fn log_kv(&self) -> Version {
+        self.log_kv
+    }
+
     // For a cursor message or a snapshot at `position`.
     pub fn chain(&self) -> [u8; 32] {
         self.recent.back().copied().unwrap_or_default()

@@ -21,7 +21,7 @@ import AppKit
 public final class EmphasisManager {
     /// Internal representation of a emphasis layer with its associated text layer
     private final class EmphasisLayer: Equatable {
-        let emphasis: Emphasis
+        var emphasis: Emphasis
         let layer: CAShapeLayer
         private(set) var textLayer: CATextLayer?
 
@@ -228,6 +228,40 @@ public final class EmphasisManager {
             return windowed.emphases
         }
         return emphasisGroups[id, default: []].map(\.emphasis)
+    }
+
+    /// Keeps every emphasis over its text when someone else edits the same document. One whose text is gone goes too.
+    func move(through shift: PositionShift) {
+        for (id, group) in emphasisGroups {
+            let kept = group.filter { emphasisLayer in
+                let range = emphasisLayer.emphasis.range
+                let moved = shift.moved(range)
+                guard moved != range || shift.touches(range) else { return true }
+                guard !moved.isEmpty || range.isEmpty else {
+                    toolTips.unregister(emphasisLayer.layer, in: textView)
+                    emphasisLayer.removeLayers()
+                    return false
+                }
+                emphasisLayer.emphasis = emphasisLayer.emphasis.moved(to: moved)
+                emphasisLayer.needsGeometryUpdate = true
+                hasPendingGeometryUpdates = true
+                refreshTextLayer(of: emphasisLayer)
+                return true
+            }
+            emphasisGroups[id] = kept.isEmpty ? nil : kept
+        }
+        // The layers are keyed by index, so a match that is gone would leave the ones after it with the wrong layer.
+        for group in windowedGroups.values {
+            group.layers.values.forEach { emphasisLayer in
+                toolTips.unregister(emphasisLayer.layer, in: textView)
+                emphasisLayer.removeLayers()
+            }
+            group.layers = [:]
+            group.emphases = group.emphases.compactMap { emphasis in
+                let moved = shift.moved(emphasis.range)
+                return moved.isEmpty ? nil : emphasis.moved(to: moved)
+            }
+        }
     }
 
     /// Every emphasis holds its colors resolved for one appearance, so they are resolved again when the text view's

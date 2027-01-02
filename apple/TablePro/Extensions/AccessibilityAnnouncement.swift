@@ -10,9 +10,12 @@ import SwiftUI
 /// `announcementRequested` notification AppKit has taken since 10.7, so VoiceOver hears
 /// the identical string either way.
 internal enum AccessibilityAnnouncement {
-    internal static func post(_ message: String) {
+    // `isQuiet` waits for what VoiceOver is saying and gives way to anything after it.
+    internal static func post(_ message: String, isQuiet: Bool = false) {
         if #available(macOS 14.0, *) {
-            AccessibilityNotification.Announcement(message).post()
+            var announcement = AttributedString(message)
+            if isQuiet { announcement.accessibilitySpeechAnnouncementPriority = .low }
+            AccessibilityNotification.Announcement(announcement).post()
             return
         }
         NSAccessibility.post(
@@ -20,7 +23,7 @@ internal enum AccessibilityAnnouncement {
             notification: .announcementRequested,
             userInfo: [
                 .announcement: message,
-                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+                .priority: (isQuiet ? NSAccessibilityPriorityLevel.low : .high).rawValue,
             ]
         )
     }

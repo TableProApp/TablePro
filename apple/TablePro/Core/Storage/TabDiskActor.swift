@@ -337,17 +337,19 @@ internal actor TabDiskActor {
 
     // MARK: - Synchronous Save (quit-time only)
 
+    // False when the file was not written.
+    @discardableResult
     nonisolated internal static func saveSync(
         connectionId: UUID,
         tabs: [PersistedTab],
         selectedTabId: UUID?,
         lastActiveDatabase: String? = nil,
         lastActiveSchema: String? = nil
-    ) {
+    ) -> Bool {
         let writeToken = issueWriteToken(for: connectionId)
         let directory = resolvedTabStateDirectory()
         do {
-            _ = try writeGate(for: connectionId).performIfCurrent(token: writeToken) { written in
+            let wrote: Void? = try writeGate(for: connectionId).performIfCurrent(token: writeToken) { written in
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 try write(
                     tabs: tabs,
@@ -362,8 +364,10 @@ internal actor TabDiskActor {
                 // A closed window saves here too, so its text is not held after it.
                 written.input = nil
             }
+            return wrote != nil
         } catch {
             logger.fault("saveSync failed for \(connectionId): \(error.localizedDescription)")
+            return false
         }
     }
 

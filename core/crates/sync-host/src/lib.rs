@@ -5,6 +5,7 @@
 
 pub mod engines;
 pub mod keys;
+pub mod live;
 pub mod moves;
 pub mod names;
 pub mod open;

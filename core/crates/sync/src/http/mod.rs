@@ -6,9 +6,10 @@ mod account;
 mod errors;
 mod events;
 mod history;
+mod live;
 mod wire;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -32,6 +33,7 @@ use crate::api::transport::{
 };
 use crate::api::vaults::{TeamVaults, Vault};
 use crate::engine::Backoff;
+use crate::live::{Follow, LiveTransport};
 
 // A page stops at 4 MiB of records but never inside a change set, which can itself take a 4 MiB push and its 10,000
 // records' columns (0051, Limits; Pull), so a page is bounded well above both. A push's answer holds one outcome per
@@ -586,8 +588,16 @@ impl ServiceTransport for HttpTransport {
         }
     }
 
-    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
-        self.open_events(first_comment_within).await
+    async fn events(
+        &self,
+        first_comment_within: Duration,
+        follow: Option<Follow>,
+    ) -> Result<Box<dyn EventStream>, NoStream> {
+        self.open_events(first_comment_within, follow).await
+    }
+
+    fn live(self: Arc<Self>) -> Option<Arc<dyn LiveTransport>> {
+        Some(self)
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {

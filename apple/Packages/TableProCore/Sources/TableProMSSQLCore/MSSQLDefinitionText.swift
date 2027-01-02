@@ -11,7 +11,9 @@ public enum MSSQLDefinitionText {
     private static let period = UInt16(UnicodeScalar(".").value)
     private static let identifierSymbols: Set<UInt16> = Set("_@#$".utf16)
     private static let referentialActions: Set<String> = ["NO ACTION", "CASCADE", "SET NULL", "SET DEFAULT"]
-    private static let indexKinds: Set<String> = ["CLUSTERED", "NONCLUSTERED"]
+    private static let indexKinds: Set<String> = [
+        "CLUSTERED", "NONCLUSTERED", "CLUSTERED COLUMNSTORE", "NONCLUSTERED COLUMNSTORE",
+    ]
     // The ISO spellings SQL Server documents as synonyms, the one place a type takes a second word.
     private static let multiWordTypes: Set<[String]> = [
         ["DOUBLE", "PRECISION"], ["CHARACTER", "VARYING"], ["CHAR", "VARYING"], ["NATIONAL", "CHARACTER"],

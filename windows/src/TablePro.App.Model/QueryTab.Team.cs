@@ -29,6 +29,7 @@ public sealed partial class QueryTab
     // The team library was read again, or the tab came back. A save under way follows by itself once it ended.
     public void FollowTeamQuery()
     {
+        FollowLiveVault();
         if (_saving is not { IsCompleted: false })
         {
             FollowTeamQueryNow();
@@ -45,7 +46,11 @@ public sealed partial class QueryTab
             return;
         }
 
-        var (next, text) = origin.Following(current, _view.WholeText, teams.Held(origin.TeamId, origin.Id) is not null, seen);
+        var held = teams.Held(origin.TeamId, origin.Id) is not null;
+        // A text edited together follows the others in it, and the core looks at what was saved.
+        var (next, text) = Live?.Session is null
+            ? origin.Following(current, _view.WholeText, held, seen)
+            : (held ? origin with { Unsettled = true } : TeamQueryOrigin.Of(current), null);
         TeamQuery = next;
         AutomaticTitle = next.Name;
         if (text is not null)
@@ -53,6 +58,7 @@ public sealed partial class QueryTab
             _files.ReplaceText(text);
         }
 
+        Live?.Session?.SavedQueryChanged();
         var dirty = TeamUnsaved;
         if (next != origin || dirty != IsDirty)
         {
@@ -82,6 +88,7 @@ public sealed partial class QueryTab
 
             asked = true;
             text = _view.WholeText;
+            Live?.Session?.Saves(text);
             TeamQuery = origin = now with { Sent = text };
             var opened = teams.Opened(now.TeamId, now.Edit());
             return (opened, opened with { Query = text });
@@ -106,6 +113,7 @@ public sealed partial class QueryTab
                     && failed.Code == TeamLibraryModel.ItemGone)
                 {
                     TeamQuery = null;
+                    Live?.Leave();
                 }
 
                 break;

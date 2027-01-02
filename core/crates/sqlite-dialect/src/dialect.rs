@@ -414,7 +414,7 @@ fn value_param(value: Value) -> Result<(Value, ParamType), BindError> {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{BoolStorage, ColumnDefault, ReadForm, TextLength};
-    use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
+    use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter, contains_ignoring_case};
     use tablepro_core::statement::StatementBuilder;
     use tablepro_core::value::OtherValue;
 
@@ -576,6 +576,10 @@ mod tests {
             "\"a\" LIKE ? ESCAPE '!'"
         );
         assert_eq!(
+            dialect().like_predicate("\"a\"", "?", LikeForm::contains_ignoring_case()),
+            "LOWER(\"a\") LIKE LOWER(?) ESCAPE '!'"
+        );
+        assert_eq!(
             dialect().like_predicate("\"a\"", "?", LikeForm::insensitive(true)),
             "LOWER(\"a\") NOT LIKE LOWER(?)"
         );
@@ -643,6 +647,12 @@ mod tests {
                 "substr(LOWER(\"c\"), -25) = LOWER(?)".to_owned(),
                 Value::Text(long.clone())
             )
+        );
+        let mut builder = StatementBuilder::new();
+        assert_eq!(
+            contains_ignoring_case(&mut builder, &d1, &columns[0], &long).expect("a search"),
+            Some("instr(LOWER(\"c\"), LOWER(?)) > 0".to_owned()),
+            "the search box goes the same way"
         );
         let escaped = "%".repeat(24);
         assert_eq!(

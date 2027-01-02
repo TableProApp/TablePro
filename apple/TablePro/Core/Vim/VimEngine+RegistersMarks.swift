@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProTextEngine
 
 // What Vim remembers about one document, by offset into its text.
 struct VimDocumentMarks {
@@ -168,8 +169,12 @@ extension VimEngine {
     // and an undo reverses only edits, a redo only undos.
     func textWillChange(in range: NSRange, with replacement: String, source: VimEditSource = .edit) {
         // An undo inside an open step would leave the next edits joining the step before it.
-        if source != .edit { closeInsertUndoStep() }
-        noteInsertedText(in: range, with: replacement)
+        if source == .undo || source == .redo { closeInsertUndoStep() }
+        if source == .remote {
+            shiftOpenChange(through: PositionShift([TextReplacement(range: range, string: replacement)]))
+        } else {
+            noteInsertedText(in: range, with: replacement)
+        }
         guard let buffer else { return }
         let hasPositions = !marks.isEmpty || lastJumpOrigin != nil || lastInsertOffset != nil
             || lastVisualStart != nil || lastVisualEnd != nil
@@ -177,7 +182,7 @@ extension VimEngine {
         let removedText = buffer.string(in: range)
         let before = positionSnapshot
         var restored: VimPositionSnapshot?
-        if source != .edit, let index = reversedJournalIndex(range: range, replacement: replacement, source: source) {
+        if source == .undo || source == .redo, let index = reversedJournalIndex(range: range, replacement: replacement, source: source) {
             restored = editJournal[index].positions
             editJournalTextLength -= editJournal[index...].reduce(0) { $0 + $1.textLength }
             editJournal.removeSubrange(index...)
@@ -194,6 +199,12 @@ extension VimEngine {
         }
         lastVisualStart = lastVisualStart.flatMap { change.map($0, removable: false, in: buffer)?.offset }
         lastVisualEnd = lastVisualEnd.flatMap { change.map($0, removable: false, in: buffer)?.offset }
+        if source == .remote {
+            // Every record's positions are from before this edit, so an undo past it leaves the marks where they are.
+            editJournal = []
+            editJournalTextLength = 0
+            return
+        }
         if let restored { restorePositions(restored) }
         editJournal.append(VimEditRecord(
             location: range.location,
@@ -256,7 +267,8 @@ struct VimPositionSnapshot {
 // One edit, and the positions from before it. Undo reverses edits newest first, so the reversing edit finds its
 // record at the end of the journal, past any whose undo the editor folded into one step.
 enum VimEditSource {
-    case edit, undo, redo
+    // `remote` is what someone else typed in the same query.
+    case edit, undo, redo, remote
 }
 
 struct VimEditRecord {

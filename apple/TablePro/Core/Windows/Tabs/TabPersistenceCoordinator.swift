@@ -106,14 +106,13 @@ internal final class TabPersistenceCoordinator: ObservableObject {
         }
         saveTask?.cancel()
         saveTask = nil
-        TabDiskActor.saveSync(
+        return TabDiskActor.saveSync(
             connectionId: connectionId,
             tabs: payload.tabs,
             selectedTabId: payload.selectedTabId,
             lastActiveDatabase: payload.database,
             lastActiveSchema: payload.schema
         )
-        return true
     }
 
     /// The one gate every save passes. Writing a partial list over a full saved set is how tabs

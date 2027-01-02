@@ -171,12 +171,12 @@ public class TextSelectionManager: NSObject {
     }
 
     /// The single place a selection change is announced, to observers and to assistive clients alike.
-    func notifySelectionChanged() {
+    func notifySelectionChanged(announces: Bool = true) {
         changeCount &+= 1
         NotificationCenter.default.post(Notification(name: Self.selectionChangedNotification, object: self))
         // Only the manager the text view answers to speaks for it. The minimap builds a second manager over the
         // same text view and mirrors every selection into it, which would announce each move twice.
-        if let textView, textView.selectionManager === self {
+        if announces, let textView, textView.selectionManager === self {
             NSAccessibility.post(element: textView, notification: .selectedTextChanged)
         }
     }

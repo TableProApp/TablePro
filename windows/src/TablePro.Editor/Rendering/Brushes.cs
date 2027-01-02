@@ -1,3 +1,4 @@
+using TablePro.Editor.Model;
 using TablePro.Graphics;
 using TerraFX.Interop.DirectX;
 using Windows.UI;
@@ -10,6 +11,8 @@ internal sealed unsafe class Brushes : IStyleBrushes, IDisposable
 
     private readonly List<nint> _owned = [];
     private readonly ID2D1Brush*[] _syntax;
+    private readonly ID2D1Brush*[] _people;
+    private readonly ID2D1Brush*[] _peopleTints;
 
     public Brushes(ID2D1DeviceContext* context, Palette palette)
     {
@@ -24,6 +27,14 @@ internal sealed unsafe class Brushes : IStyleBrushes, IDisposable
         BracketFill = Create(context, palette.BracketFill);
         BracketBorder = Create(context, palette.BracketBorder);
         FoldChip = Create(context, palette.FoldChip);
+        _people = new ID2D1Brush*[PeopleColors.Count];
+        _peopleTints = new ID2D1Brush*[PeopleColors.Count];
+        for (var i = 0; i < PeopleColors.Count; i++)
+        {
+            var color = palette.People[i];
+            _people[i] = Create(context, color);
+            _peopleTints[i] = palette.HighContrast ? null : Create(context, Color.FromArgb(0x28, color.R, color.G, color.B));
+        }
         _syntax = new ID2D1Brush*[palette.Syntax.Length];
         for (var i = 0; i < palette.Syntax.Length; i++)
         {
@@ -64,6 +75,11 @@ internal sealed unsafe class Brushes : IStyleBrushes, IDisposable
         }
         return kind < _syntax.Length ? _syntax[kind] : null;
     }
+
+    public ID2D1Brush* Person(int color) => _people[color % PeopleColors.Count];
+
+    // Null in high contrast, where a tint would be another background.
+    public ID2D1Brush* PersonTint(int color) => _peopleTints[color % PeopleColors.Count];
 
     public bool IsBold(byte kind) => kind == KeywordKind && !Palette.HighContrast;
 

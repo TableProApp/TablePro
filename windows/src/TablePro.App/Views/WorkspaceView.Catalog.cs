@@ -382,12 +382,13 @@ public sealed partial class WorkspaceView
     // A read can outlast the window's session: a disconnect replaces it, and the last holder disposes it.
     private bool Holds(DatabaseSession session) => ReferenceEquals(_session, session);
 
-    // The schemas whose tables keep a filter, a preset, a layout or highlight rules here.
+    // The schemas whose tables keep a filter, a preset, a layout, highlight rules or picker columns here.
     private IEnumerable<string?> RememberedSchemas(DatabaseSession session) =>
         _workbench.TableFilters.SchemasWithFilters(FilterConnection, session.Database)
             .Concat(_workbench.FilterPresets.SchemasWithPresets(FilterConnection, session.Database))
             .Concat(_workbench.ColumnLayouts.SchemasWithLayouts(FilterConnection, session.Database))
             .Concat(_workbench.HighlightRules.SchemasWithRules(FilterConnection, session.Database))
+            .Concat(_workbench.ReferenceLabels.SchemasWithLabels(FilterConnection, session.Database))
             .Distinct();
 
     // Read from the server, since the tree can still show a table a query tab renamed.
@@ -420,6 +421,7 @@ public sealed partial class WorkspaceView
         _workbench.FilterPresets.ForgetTable(FilterConnection, session.Database, table);
         _workbench.ColumnLayouts.ForgetTable(FilterConnection, session.Database, table);
         _workbench.HighlightRules.ForgetTable(FilterConnection, session.Database, table);
+        _workbench.ReferenceLabels.ForgetTable(FilterConnection, session.Database, table);
     }
 
     // The objects of each schema a table or definition tab shows or a table keeps something in, read again. A tab on an

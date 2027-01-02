@@ -86,24 +86,29 @@ public sealed partial class MainWindow
     }
 
     // The saving tab's edits go in uncertain, so an end before its answer leaves Save blocked; a failure is logged.
-    private void WriteSessionBeforeSave()
+    // True when the file has it now.
+    private bool WriteSession()
     {
         if (_closing || _saves is null)
         {
-            return;
+            return false;
         }
 
         try
         {
-            if (_saves.Save(SessionSnapshot(withWork: true)) == SessionSave.Refused)
+            var saved = _saves.Save(SessionSnapshot(withWork: true));
+            if (saved == SessionSave.Refused)
             {
-                CrashLog.Write(new IOException("The session file refused the write made before a table save."));
+                CrashLog.Write(new IOException("The session file refused a write that could not wait."));
                 SessionChanged();
             }
+
+            return saved == SessionSave.Written;
         }
         catch (Exception exception)
         {
             CrashLog.Write(exception);
+            return false;
         }
     }
 
