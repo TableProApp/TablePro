@@ -75,9 +75,15 @@ nonisolated enum ConfirmationText {
     }
 
     // The first statement that writes, not a SELECT that runs before it. The ellipsis says more runs than the line shows.
-    static func writeQueryLine(of script: QueryScript, databaseType: DatabaseType) -> String {
+    static func writeQueryLine(
+        of script: QueryScript,
+        databaseType: DatabaseType,
+        session: SQLSessionLexicalFacts? = nil
+    ) -> String {
         let statements = script.units.flatMap { script.statements(in: $0) }
-        let write = statements.first { SQLWriteClassifier.isWriteQuery($0, databaseType: databaseType) } ?? statements.first
+        let write = statements.first {
+            SQLWriteClassifier.isWriteQuery($0, databaseType: databaseType, session: session)
+        } ?? statements.first
         guard let write else { return "" }
         let shown = code(of: write, databaseType: databaseType)
         let line = SavedQueryPreview.firstLine(of: shown, maximumLength: maximumStatementLineLength) ?? ""

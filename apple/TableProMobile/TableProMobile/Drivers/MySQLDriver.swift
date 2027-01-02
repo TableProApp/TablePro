@@ -120,6 +120,16 @@ nonisolated final class MySQLDriver: DatabaseDriver, SessionDatabaseReporting, C
         }
     }
 
+    // The connection's type alone names OceanBase, and its comment rules are taken from that, so another server is refused.
+    static func isOceanBase(identity: [String?]) -> Bool {
+        guard identity.count == 2 else { return false }
+        return MySQLFlavorResolution.oceanbaseFlavor(versionComment: identity[0], serverVersion: identity[1]) != nil
+    }
+
+    static var notOceanBaseMessage: String {
+        String(localized: "This server did not identify as OceanBase. Check the host and port of its MySQL mode tenant.")
+    }
+
     // A database names another one's tables, as `otherdb.` in the editor does; nil reads the session's.
     static func tableListStatement(for databaseType: DatabaseType, banner: String?, database: String? = nil) -> String {
         let flavor = serverFlavor(for: databaseType, banner: banner)
@@ -178,6 +188,7 @@ nonisolated final class MySQLDriver: DatabaseDriver, SessionDatabaseReporting, C
 
     func disconnect() async throws {
         await actor.close()
+        settledFacts.withLock { $0 = nil }
     }
 
     func ping() async throws -> Bool {
@@ -848,6 +859,7 @@ private actor MySQLActor {
     private var showTextIsBinary = false
     private var tlsServerName: MySQLTLSServerName?
     private var flavor: MySQLServerFlavor = .mysql
+    private var commentRules: MySQLCommentRules?
     // The read timeout the socket has now: the sign-in's until `completeConnect`.
     private var socketTimeoutSeconds: UInt32 = 0
 
@@ -923,6 +935,14 @@ private actor MySQLActor {
             Self.clientCharacterSet(on: handle) ?? mysql_character_set_name(handle).map { String(cString: $0) }
         )
 
+        if databaseType == .oceanbase {
+            let identity = firstRow(of: MySQLFlavorResolution.oceanbaseProbe, on: handle)
+            guard MySQLDriver.isOceanBase(identity: identity) else {
+                mysql_close(handle)
+                throw MySQLError.connectionFailed(MySQLDriver.notOceanBaseMessage)
+            }
+        }
+
         let banner = mysql_get_server_info(handle).map { String(cString: $0) }
         let sessionFlavor = MySQLDriver.serverFlavor(for: databaseType, banner: banner)
         // TiDB's handshake carries only the low 32 bits of its connection id.
@@ -932,6 +952,9 @@ private actor MySQLActor {
         errorLanguage = MariaDBCharacterSet.errorLanguage(on: handle)
         tlsServerName = serverName
         flavor = sessionFlavor
+        commentRules = MySQLCommentRules.areAsked(of: sessionFlavor)
+            ? MySQLCommentRules(probeAnswer: firstValue(of: MySQLCommentRules.probe, on: handle))
+            : MySQLCommentRules.known(for: sessionFlavor)
         self.mysql = handle
 
         let dial = MySQLKillDial(
@@ -964,12 +987,19 @@ private actor MySQLActor {
     }
 
     private func connectionIdentifier(on handle: UnsafeMutablePointer<MYSQL>) -> UInt64? {
-        let probe = MySQLFlavorResolution.connectionIdentifierProbe
+        firstValue(of: MySQLFlavorResolution.connectionIdentifierProbe, on: handle).flatMap { UInt64($0) }
+    }
+
+    private func firstValue(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) -> String? {
+        firstRow(of: probe, on: handle).first ?? nil
+    }
+
+    private func firstRow(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) -> [String?] {
         guard mysql_real_query(handle, probe, UInt(probe.utf8.count)) == 0,
-              let result = mysql_store_result(handle) else { return nil }
+              let result = mysql_store_result(handle) else { return [] }
         defer { mysql_free_result(result) }
-        guard let row = mysql_fetch_row(result), let value = row[0] else { return nil }
-        return UInt64(String(cString: value))
+        guard let row = mysql_fetch_row(result) else { return [] }
+        return (0..<Int(mysql_num_fields(result))).map { column in row[column].map { String(cString: $0) } }
     }
 
     private struct Endpoint: Sendable {
@@ -1127,23 +1157,13 @@ private actor MySQLActor {
         )
     }
 
-    /// `NO_BACKSLASH_ESCAPES` from the status flags of the last reply turns the backslash off in both string quotes.
-    /// With it off, a double-quoted token is a string or an identifier depending on `ANSI_QUOTES`, which MySQL reports
-    /// nowhere, so only the single quote is settled then.
     func lexicalFacts() -> SQLSessionLexicalFacts? {
         guard let mysql else { return nil }
         var serverStatus: UInt32 = 0
-        guard mariadb_get_info(mysql, MARIADB_CONNECTION_SERVER_STATUS, &serverStatus) == 0 else { return nil }
-        guard serverStatus & UInt32(SERVER_STATUS_NO_BACKSLASH_ESCAPES) != 0 else {
-            return SQLSessionLexicalFacts(
-                determined: .backslashEscapesInSingleQuotes,
-                enabled: .backslashEscapesInSingleQuotes
-            )
-        }
-        return SQLSessionLexicalFacts(
-            determined: [.backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes],
-            enabled: []
-        )
+        let known = mariadb_get_info(mysql, MARIADB_CONNECTION_SERVER_STATUS, &serverStatus) == 0
+        let noBackslashEscapes = known ? serverStatus & UInt32(SERVER_STATUS_NO_BACKSLASH_ESCAPES) != 0 : nil
+        return MySQLLexicalFeatures.sessionState(noBackslashEscapes: noBackslashEscapes, comments: commentRules)
+            .map(SQLSessionLexicalFacts.init(pluginState:))
     }
 
     // As beginStream does: the server takes no command while a streamed result is unread ("Commands out of sync").
@@ -1514,7 +1534,9 @@ private actor MySQLActor {
         var serverStatus: UInt32 = 0
         let known = mariadb_get_info(mysql, MARIADB_CONNECTION_SERVER_STATUS, &serverStatus) == 0
         let noBackslashEscapes = known ? serverStatus & UInt32(SERVER_STATUS_NO_BACKSLASH_ESCAPES) != 0 : nil
-        return MySQLLexicalFeatures.features(for: flavor, noBackslashEscapes: noBackslashEscapes)
+        return MySQLLexicalFeatures.features(
+            for: flavor, noBackslashEscapes: noBackslashEscapes, comments: commentRules
+        )
     }
 
     private func endReadOnlyTransaction() throws {

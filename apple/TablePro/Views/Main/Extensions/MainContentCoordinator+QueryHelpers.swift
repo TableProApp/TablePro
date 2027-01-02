@@ -230,7 +230,7 @@ extension MainContentCoordinator {
     var tableNameReading: TableNameReading {
         TableNameReading(
             dialect: sqlDialect,
-            readings: connection.type.lexicalReadings,
+            readings: SQLLexicalResolver.readings(for: connection.type, connectionId: connectionId),
             browseSchema: services.databaseManager.session(for: connectionId)?.browseSchema
         )
     }

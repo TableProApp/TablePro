@@ -113,6 +113,16 @@ struct MySQLVariantSupportTests {
         }
     }
 
+    @Test("An OceanBase connection is kept only when the server says it is OceanBase")
+    func oceanBaseNamesItself() {
+        #expect(MySQLDriver.isOceanBase(identity: ["OceanBase_CE 4.3.5.6 (r1)", "5.7.25-OceanBase_CE-v4.3.5.6"]))
+        #expect(MySQLDriver.isOceanBase(identity: [nil, "5.7.25-OceanBase_CE-v4.3.5.6"]))
+        #expect(!MySQLDriver.isOceanBase(identity: ["MySQL Community Server - GPL", "8.4.11"]))
+        #expect(!MySQLDriver.isOceanBase(identity: ["StarRocks version 4.1.10", "8.0.33"]))
+        #expect(!MySQLDriver.isOceanBase(identity: [nil, nil]))
+        #expect(!MySQLDriver.isOceanBase(identity: []))
+    }
+
     @Test("An OceanBase session lifts the server's own statement limit; other MySQL engines set nothing")
     func oceanBaseSessionSetup() {
         #expect(MySQLDriver.sessionSetupStatements(for: .oceanbase) == [
