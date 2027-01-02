@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Editor;
@@ -213,6 +215,12 @@ public sealed partial class QueryTabView
         }
 
         _shownLiveNotice = notice;
+        if (HoldsFocus(LiveNoticeBar))
+        {
+            // Its button goes with it.
+            SqlText.Focus(FocusState.Programmatic);
+        }
+
         LiveNoticeBar.IsOpen = false;
         if (notice is null)
         {
@@ -229,6 +237,17 @@ public sealed partial class QueryTabView
         LiveNoticeBar.Visibility = Visibility.Visible;
         // Narrator reads an InfoBar when it opens, not when its text changes.
         LiveNoticeBar.IsOpen = true;
+    }
+
+    private bool HoldsFocus(DependencyObject part)
+    {
+        var element = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+        while (element is not null && !ReferenceEquals(element, part))
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element is not null;
     }
 
     private static Button ActionButton(string text, Action act)
@@ -304,7 +323,7 @@ public sealed partial class QueryTabView
             IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap,
             MaxHeight = 280,
-            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"),
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
         };
         AutomationProperties.SetAutomationId(text, "LiveConflictSaved");
         body.Children.Add(text);

@@ -262,6 +262,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.LibraryPulled += OnLibraryChanged;
         Root.KeyDown += OnRootKeyDown;
         Root.GotFocus += OnRootGotFocus;
+        AppMenuBar.GettingFocus += OnMenuBarGettingFocus;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
         _workbench.TeamVaults.Changed += OnVaultsChanged;
         _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
