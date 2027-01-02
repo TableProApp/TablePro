@@ -11,7 +11,7 @@ public sealed class TableTabForeignKeyTests : IDisposable
     private readonly FakeSession _session = new()
     {
         TableRows = 3,
-        KeyTarget = new ForeignKeyTarget("fk_country", Country, "Name", "Code"),
+        KeyTarget = new ForeignKeyTarget("fk_country", Country, "name", "Code"),
     };
     private readonly FakeTableView _view = new();
     private readonly ReferenceLabelMemory _labels;
@@ -56,7 +56,7 @@ public sealed class TableTabForeignKeyTests : IDisposable
         Assert.Null(_tab.OpenForeignKeyPicker(0, 0, "1"));
         using var picker = Assert.IsType<ForeignKeyPicker>(_tab.OpenForeignKeyPicker(0, 1, "VN"));
         await picker.Start();
-        Assert.Equal(("Name", string.Empty, null), Assert.Single(_session.Lookups));
+        Assert.Equal(("name", string.Empty, null), Assert.Single(_session.Lookups));
 
         _session.KeyTarget = null;
         Assert.Null(_tab.OpenForeignKeyPicker(0, 1, "VN"));
