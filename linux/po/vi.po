@@ -2247,6 +2247,10 @@ msgstr "Hiện dòng dạng _JSON"
 msgid "_Share Result…"
 msgstr "Chia _sẻ kết quả…"
 
+#: crates/app/src/ui/browse_tab/layout.rs
+msgid "_Auto Refresh"
+msgstr "Tự độn_g làm mới"
+
 #: crates/app/src/ui/data_grid/grid_menu.rs
 #: crates/app/src/ui/picker/connection_menu.rs
 msgid "D_uplicate"
@@ -3237,6 +3241,10 @@ msgstr "ket-qua-truy-van"
 msgid "Empty Query"
 msgstr "Truy vấn trống"
 
+#: crates/app/src/ui/editor/mod.rs
+msgid "Explaining…"
+msgstr "Đang giải thích…"
+
 #: crates/app/src/ui/editor/result_widgets.rs
 #: crates/app/src/ui/editor/results_pane.rs
 #, rust-format
@@ -4138,6 +4146,38 @@ msgstr "collection"
 msgid "An expression of index {index} can’t be used. {reason}"
 msgstr "Không dùng được một biểu thức của chỉ mục {index}. {reason}"
 
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
+msgid "the default of {column}"
+msgstr "giá trị mặc định của {column}"
+
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
+msgid "what {column} computes"
+msgstr "công thức của {column}"
+
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
+msgid "the filter of index {index}"
+msgstr "điều kiện lọc của chỉ mục {index}"
+
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
+msgid "the table foreign key {key} points to"
+msgstr "bảng mà khóa ngoại {key} trỏ tới"
+
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
+msgid "This login can’t read {parts}."
+msgstr "Tài khoản này không đọc được {parts}."
+
+#: crates/app/src/ui/error_text/ddl.rs
+msgid ""
+"This login may not read the column’s default, which the change would drop."
+msgstr ""
+"Tài khoản này không có quyền đọc giá trị mặc định của cột, và thay đổi này "
+"sẽ làm mất giá trị đó."
+
 #: crates/app/src/ui/error_text/driver.rs crates/app/src/ui/error_text/tls.rs
 msgid "The secure connection failed."
 msgstr "Kết nối bảo mật thất bại."
@@ -4774,6 +4814,14 @@ msgstr "Không thể sửa mảng và giá trị tổng hợp ở đây"
 msgid "Values whose type changes by row can’t be edited here"
 msgstr "Không thể sửa ở đây các giá trị có kiểu thay đổi theo từng dòng"
 
+#: crates/app/src/ui/error_text/edit.rs
+msgid "Enter an array, such as {a,\"b,c\",NULL}"
+msgstr "Nhập một mảng, ví dụ {a,\"b,c\",NULL}"
+
+#: crates/app/src/ui/error_text/edit.rs
+msgid "Enter an array, such as ['a', 'b,c']"
+msgstr "Nhập một mảng, ví dụ ['a', 'b,c']"
+
 #: crates/app/src/ui/error_text/files.rs
 #, rust-format
 msgid "Could not write {path}: the disk is full."
@@ -4935,6 +4983,23 @@ msgid ""
 msgstr ""
 "Không đọc được một phần khóa của dòng này từ máy chủ, nên không thể thay đổi "
 "dòng này."
+
+#: crates/app/src/ui/error_text/operation.rs
+#, rust-format
+msgid ""
+"Could not reach {host}. Supabase gives this host only an IPv6 address unless "
+"the project has the IPv4 add-on, and this network may not support IPv6. The "
+"same happens when the project is paused, the host name is mistyped, or this "
+"computer is offline. In the Supabase dashboard, check that the project is "
+"not paused. Then click Connect, choose Session pooler, and use the host, "
+"port and username it shows."
+msgstr ""
+"Không kết nối tới được {host}. Supabase chỉ cấp địa chỉ IPv6 cho máy chủ này "
+"trừ khi dự án có add-on IPv4, và mạng này có thể không hỗ trợ IPv6. Lỗi này "
+"cũng xảy ra khi dự án đang tạm dừng, tên máy chủ bị gõ sai hoặc máy tính này "
+"đang ngoại tuyến. Trong dashboard của Supabase, hãy kiểm tra dự án có đang "
+"tạm dừng không. Sau đó nhấn Connect, chọn Session pooler rồi dùng tên máy "
+"chủ, cổng và tên người dùng hiện ở đó."
 
 #: crates/app/src/ui/error_text/reference.rs
 msgid "The key is empty in this row"
@@ -5801,6 +5866,20 @@ msgstr ""
 msgid "Context: {context}"
 msgstr "Ngữ cảnh: {context}"
 
+#: crates/app/src/ui/error_text/transfer.rs
+#, rust-format
+msgid "{path} is damaged, encrypted or not a database file."
+msgstr "{path} bị hỏng, đã được mã hóa hoặc không phải tệp cơ sở dữ liệu."
+
+#: crates/app/src/ui/error_text/transfer.rs
+#, rust-format
+msgid ""
+"This database’s encryption key does not open {path}. Only a backup with the "
+"same key can be restored."
+msgstr ""
+"Khóa mã hóa của cơ sở dữ liệu này không mở được {path}. Chỉ khôi phục được "
+"bản sao lưu dùng cùng khóa."
+
 #: crates/app/src/ui/error_text/unsupported.rs
 msgid ""
 "This database is reached over the network. It cannot open a database file."
@@ -5987,6 +6066,11 @@ msgstr "Không thể sao lưu cơ sở dữ liệu này ra tệp."
 #: crates/app/src/ui/error_text/unsupported.rs
 msgid "There is no query plan for this statement on this connection."
 msgstr "Kết nối này không có kế hoạch truy vấn cho câu lệnh này."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "This database cannot be restored from a file."
+msgstr "Không thể khôi phục cơ sở dữ liệu này từ tệp."
 
 #: crates/app/src/ui/export/dialog.rs
 #, rust-format
@@ -8717,6 +8801,53 @@ msgstr "Đang tải bảng và view"
 msgid "Loading Rows"
 msgstr "Đang tải dòng"
 
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Every 5 Seconds"
+msgstr "Mỗi 5 giây"
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Every 10 Seconds"
+msgstr "Mỗi 10 giây"
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Every 30 Seconds"
+msgstr "Mỗi 30 giây"
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Every Minute"
+msgstr "Mỗi phút"
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Every 5 Minutes"
+msgstr "Mỗi 5 phút"
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Auto Refresh waits until the connection is back."
+msgstr "Tự động làm mới chờ đến khi có lại kết nối."
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Auto Refresh waits while a transaction is open."
+msgstr "Tự động làm mới tạm chờ khi có giao dịch đang mở."
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Auto Refresh waits while there are unsaved changes."
+msgstr "Tự động làm mới tạm chờ khi có thay đổi chưa lưu."
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Auto Refresh waits while a cell is being edited."
+msgstr "Tự động làm mới tạm chờ khi đang sửa một ô."
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid "Auto Refresh waits while rows load."
+msgstr "Tự động làm mới tạm chờ khi đang tải các dòng."
+
+#: crates/app/src/ui/browse_tab/auto_refresh.rs
+msgid ""
+"Auto Refresh waits while rows are selected in a table without a primary key."
+msgstr ""
+"Tự động làm mới tạm chờ khi có dòng đang được chọn trong bảng không có khóa "
+"chính."
+
 #: crates/app/src/ui/key_tab/mod.rs
 msgid "Loading Key"
 msgstr "Đang tải khóa"
@@ -10530,6 +10661,11 @@ msgstr "view “{name}”"
 msgid "SQL to run"
 msgstr "SQL sẽ chạy"
 
+#: crates/app/src/ui/structure_tab/review_dialog.rs
+#, rust-format
+msgid "Drops table “{table}” and its rows."
+msgstr "Xóa bảng “{table}” và các dòng trong đó."
+
 #: crates/app/src/ui/structure_tab/save_handlers.rs
 msgid ""
 "The table changed after this tab read it, so nothing was saved. Discard the "
@@ -11050,6 +11186,40 @@ msgstr "Cửa sổ đang đóng."
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "Back Up Database"
 msgstr "Sao lưu cơ sở dữ liệu"
+
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "Could Not Restore"
+msgstr "Không khôi phục được"
+
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "Restore Database"
+msgstr "Khôi phục cơ sở dữ liệu"
+
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "Restore Database?"
+msgstr "Khôi phục cơ sở dữ liệu?"
+
+#: crates/app/src/ui/workspace/database_transfer.rs
+#, rust-format
+msgid ""
+"Everything in {database} is replaced with what {file} holds. This cannot be "
+"undone."
+msgstr ""
+"Mọi thứ trong {database} sẽ được thay bằng nội dung của {file}. Không thể "
+"hoàn tác thao tác này."
+
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "_Restore"
+msgstr "_Khôi phục"
+
+#: crates/app/src/ui/workspace/database_transfer.rs
+#, rust-format
+msgid "Restored {file}."
+msgstr "Đã khôi phục {file}."
+
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "Restore stopped."
+msgstr "Đã dừng khôi phục."
 
 #: crates/app/src/ui/workspace/definitions.rs
 msgid "Could Not Show Definition"
@@ -12438,6 +12608,27 @@ msgstr ""
 #: data/app.tablepro.TablePro.desktop.in.in data/resources/shortcuts-dialog.ui
 msgid "New Window"
 msgstr "Cửa sổ mới"
+
+#: data/app.tablepro.TablePro.desktop.in.in
+msgid ""
+"Browse and edit PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, "
+"Redis, MongoDB and more"
+msgstr ""
+"Duyệt và sửa PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, Redis, "
+"MongoDB và nhiều hệ quản trị khác"
+
+#: data/app.tablepro.TablePro.desktop.in.in
+msgid ""
+"SQL;Database;PostgreSQL;Postgres;MySQL;MariaDB;SQLite;libSQL;Turso;DuckDB;SQL "
+"Server;MSSQL;Oracle;ClickHouse;Cassandra;ScyllaDB;CQL;Redis;MongoDB;KingbaseES;StarRocks;Cloudflare "
+"D1;Cloudflare R2 SQL;Trino;etcd;Memcached;Apache "
+"Kafka;Qdrant;Weaviate;SurrealDB;Typesense;InfluxDB;"
+msgstr ""
+"SQL;Cơ sở dữ "
+"liệu;CSDL;Database;PostgreSQL;Postgres;MySQL;MariaDB;SQLite;libSQL;Turso;DuckDB;SQL "
+"Server;MSSQL;Oracle;ClickHouse;Cassandra;ScyllaDB;CQL;Redis;MongoDB;KingbaseES;StarRocks;Cloudflare "
+"D1;Cloudflare R2 SQL;Trino;etcd;Memcached;Apache "
+"Kafka;Qdrant;Weaviate;SurrealDB;Typesense;InfluxDB;"
 
 #: data/app.tablepro.TablePro.gschema.xml.in
 msgid "Window width"
@@ -15322,6 +15513,14 @@ msgstr "Nhóm con thuộc dự án của nhóm chứa nó."
 msgid "This connection no longer opens that file, so nothing was changed."
 msgstr "Kết nối này không còn mở tệp đó nữa nên không có gì thay đổi."
 
+#: crates/app/src/ui/error_text/saved_connection.rs
+msgid ""
+"This connection signs in with AWS or Google Cloud IAM on your Mac, which "
+"needs TLS. Set Encryption to Require or Verify full."
+msgstr ""
+"Kết nối này đăng nhập bằng AWS IAM hoặc Google Cloud IAM trên máy Mac của "
+"bạn, cách này cần TLS. Hãy đặt Mã hóa thành Bắt buộc hoặc Xác minh đầy đủ."
+
 #: crates/app/src/ui/error_text/ssh.rs
 #, rust-format
 msgid "the jump host {host} signs in with a key of its own, which this app cannot pass to a jump host"
@@ -15739,6 +15938,10 @@ msgstr "Mở trong _client dòng lệnh"
 msgid "New Terminal Tab"
 msgstr "Tab Terminal mới"
 
+#: data/resources/builder/shortcuts-dialog.ui
+msgid "Explain Query"
+msgstr "Giải thích truy vấn"
+
 #: data/app.tablepro.TablePro.gschema.xml.in
 msgid "Whether a tab can run your shell, or open a connection in its own command-line client."
 msgstr "Một tab có thể chạy shell của bạn, hoặc mở một kết nối trong client dòng lệnh của nó, hay không."
@@ -15870,6 +16073,140 @@ msgstr ""
 msgid "The server refused the access token. It may have expired."
 msgstr "Máy chủ từ chối Access Token. Có thể nó đã hết hạn."
 
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"The name after the backslash is not a SQL Server instance name. Correct it, "
+"enter the instance’s real port, or remove the backslash and the name if it "
+"listens on 1433."
+msgstr ""
+"Tên sau dấu gạch chéo ngược không phải tên instance SQL Server. Hãy sửa lại "
+"tên, nhập cổng thật của instance, hoặc bỏ dấu gạch chéo ngược cùng tên nếu "
+"instance dùng cổng 1433."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"An SSH tunnel cannot carry the lookup of a SQL Server instance’s port. Enter "
+"the instance’s port, or remove the backslash and the name if it is 1433."
+msgstr ""
+"Không tra cứu được cổng của instance SQL Server qua đường hầm SSH. Hãy nhập "
+"cổng của instance, hoặc bỏ dấu gạch chéo ngược cùng tên nếu cổng là 1433."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"A password is only sent to this server over an encrypted connection. Choose "
+"an Encryption mode other than Disable, or clear the password if the server "
+"asks for none."
+msgstr ""
+"Mật khẩu chỉ được gửi tới máy chủ này qua kết nối mã hóa. Hãy chọn chế độ Mã "
+"hóa khác Tắt, hoặc xóa mật khẩu nếu máy chủ không yêu cầu."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"This connection signs in with AWS or Google Cloud IAM, which this app can’t "
+"do yet. Edit it and enter a database password to use one here."
+msgstr ""
+"Kết nối này đăng nhập bằng AWS IAM hoặc Google Cloud IAM, điều app này chưa "
+"làm được. Hãy sửa kết nối và nhập mật khẩu cơ sở dữ liệu để dùng ở đây."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"This connection’s Auth Mechanism is X.509 or AWS IAM, which this app can’t "
+"sign in with yet. In TablePro for macOS, set Auth Mechanism to Default and "
+"sign in with a database user."
+msgstr ""
+"Auth Mechanism của kết nối này là X.509 hoặc AWS IAM, app này chưa đăng nhập "
+"được bằng cách đó. Trong TablePro cho macOS, hãy đặt Auth Mechanism thành "
+"Default rồi đăng nhập bằng người dùng cơ sở dữ liệu."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"This connection’s SASL Mechanism is SCRAM, and this app signs in to Kafka "
+"with PLAIN only. If the cluster takes PLAIN, choose it as the SASL Mechanism "
+"in TablePro for macOS."
+msgstr ""
+"SASL Mechanism của kết nối này là SCRAM, còn app này chỉ đăng nhập vào Kafka "
+"bằng PLAIN. Nếu cluster chấp nhận PLAIN, hãy chọn PLAIN cho SASL Mechanism "
+"trong TablePro cho macOS."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"This connection’s Connection Mode is Sentinel or Cluster, and this app "
+"connects to one Redis server at a time. Add a connection with that server’s "
+"own host and port."
+msgstr ""
+"Connection Mode của kết nối này là Sentinel hoặc Cluster, còn app này mỗi "
+"lần chỉ kết nối tới một máy chủ Redis. Hãy thêm kết nối với tên máy chủ và "
+"cổng của chính máy chủ đó."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"This connection signs in with a JWT access token, which this app can’t send. "
+"Edit it and enter a password to use one here."
+msgstr ""
+"Kết nối này đăng nhập bằng Access Token JWT, loại app này không gửi được. "
+"Hãy sửa kết nối và nhập mật khẩu để dùng ở đây."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"{host} did not say which port {instance} uses. Check the instance name, that "
+"the SQL Server Browser service is running, and that the firewall allows UDP "
+"port 1434. You can also enter the instance’s real port, or remove the "
+"backslash and the name if it listens on 1433."
+msgstr ""
+"{host} không cho biết {instance} dùng cổng nào. Hãy kiểm tra tên instance, "
+"dịch vụ SQL Server Browser có đang chạy không và tường lửa có cho phép cổng "
+"UDP 1434 không. Bạn cũng có thể nhập cổng thật của instance, hoặc bỏ dấu "
+"gạch chéo ngược cùng tên nếu instance dùng cổng 1433."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"{instance} on {host} does not accept TCP/IP connections. Turn on TCP/IP for "
+"it in SQL Server Configuration Manager, then restart the instance."
+msgstr ""
+"{instance} trên {host} không nhận kết nối TCP/IP. Hãy bật TCP/IP cho "
+"instance này trong SQL Server Configuration Manager rồi khởi động lại "
+"instance."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid "libSQL error {code}"
+msgstr "Lỗi libSQL {code}"
+
+#: crates/app/src/ui/error_text/process.rs
+msgid "This engine has no process list."
+msgstr "Hệ quản trị này không có danh sách tiến trình."
+
+#: crates/app/src/ui/error_text/process.rs
+msgid "This engine can’t do that to a session."
+msgstr "Hệ quản trị này không thực hiện được thao tác đó với một phiên."
+
+#: crates/app/src/ui/error_text/process.rs
+msgid "Safe Mode changed after you were asked, so nothing was sent. Try again."
+msgstr ""
+"Chế độ an toàn đã thay đổi sau khi bạn được hỏi, nên chưa có gì được gửi. "
+"Hãy thử lại."
+
+#: crates/app/src/ui/error_text/process.rs
+msgid "The server’s list has no session IDs."
+msgstr "Danh sách của máy chủ không có ID phiên."
+
+#: crates/app/src/ui/error_text/process.rs
+msgid "This was not confirmed, so nothing was sent. Try again."
+msgstr "Thao tác này chưa được xác nhận, nên chưa có gì được gửi. Hãy thử lại."
+
+#: crates/app/src/ui/error_text/process.rs
+msgid ""
+"The connection changed after you were asked, so nothing was sent. Try again."
+msgstr ""
+"Kết nối đã thay đổi sau khi bạn được hỏi, nên chưa có gì được gửi. Hãy thử "
+"lại."
+
+#: crates/app/src/ui/error_text/process.rs
+msgid "The server did not answer in time."
+msgstr "Máy chủ không trả lời kịp thời."
+
 #: crates/app/src/ui/session_window/connections.rs
 msgid "Save this connection to allow file access, then turn it on in Edit Connection."
 msgstr "Lưu kết nối này để cho phép truy cập tệp, rồi bật trong Sửa kết nối."
@@ -15928,6 +16265,10 @@ msgstr "{server}: {title}"
 msgid "SSH Shell"
 msgstr "Shell SSH"
 
+#: crates/app/src/ui/workspace/tab_title.rs
+msgid "Server Processes"
+msgstr "Tiến trình máy chủ"
+
 #: crates/app/src/ui/workspace/terminal.rs
 #, rust-format
 msgid "Run File in {client}?"
@@ -15973,6 +16314,14 @@ msgstr[0] "{n} thay đổi trên {connection} đang chờ lưu"
 msgid "Open SSH She_ll"
 msgstr "Mở she_ll SSH"
 
+#: data/resources/gtk/menus.ui
+msgid "_Restore Database…"
+msgstr "Khôi _phục cơ sở dữ liệu…"
+
+#: data/resources/gtk/menus.ui
+msgid "Server _Processes"
+msgstr "Tiến t_rình máy chủ"
+
 #: data/resources/ui/connect-dialog.ui
 msgid "Allow File Access"
 msgstr "Cho phép truy cập tệp"
@@ -15984,6 +16333,10 @@ msgstr "Cho SQL đọc và ghi tệp bên ngoài cơ sở dữ liệu này"
 #: data/resources/ui/sql-editor.ui
 msgid "Run File in _Client"
 msgstr "Chạy tệp trong _client"
+
+#: data/resources/ui/sql-editor.ui
+msgid "Explain Quer_y"
+msgstr "_Giải thích truy vấn"
 
 #: data/resources/ui/pending-catalog-bar.ui
 msgid "Sa_ve"
@@ -16000,6 +16353,40 @@ msgstr "_Xem trước SQL…"
 #: data/resources/ui/pending-catalog-bar.ui
 msgid "S_top Saving"
 msgstr "_Dừng lưu"
+
+#: data/resources/ui/query-plan-view.ui
+msgid "What the Bars Show"
+msgstr "Giá trị các thanh thể hiện"
+
+#: data/resources/ui/query-plan-view.ui
+msgid "Metric"
+msgstr "Chỉ số"
+
+#: data/resources/ui/query-plan-view.ui
+msgid "Copy Raw Plan"
+msgstr "Sao chép kế hoạch thô"
+
+#: data/resources/ui/query-plan-view.ui
+msgid "Step Details"
+msgstr "Chi tiết bước"
+
+#: data/resources/ui/query-plan-view.ui
+msgid "Couldn’t show the plan as a tree. This is the database’s own output."
+msgstr ""
+"Không hiển thị được kế hoạch dạng cây. Đây là kết quả nguyên gốc từ cơ sở dữ "
+"liệu."
+
+#: data/resources/ui/query-plan-view.ui
+msgid "Tree"
+msgstr "Cây"
+
+#: data/resources/ui/query-plan-view.ui
+msgid "Query Plan"
+msgstr "Kế hoạch truy vấn"
+
+#: data/resources/ui/query-plan-view.ui
+msgid "Raw"
+msgstr "Thô"
 
 #: data/app.tablepro.TablePro.metainfo.xml.in.in
 msgid "Terminal tabs in every package, shells on your SSH servers, and security fixes."
@@ -16020,6 +16407,410 @@ msgstr "Kết nối DuckDB không cho SQL truy cập tệp khác cho tới khi b
 #: data/app.tablepro.TablePro.metainfo.xml.in.in
 msgid "Stricter safety checks on SQL from MCP clients"
 msgstr "Kiểm tra an toàn chặt hơn với SQL từ các client MCP"
+
+#: crates/app/src/ui/editor/query_plan/plan_row.rs
+msgid "Costliest"
+msgstr "Tốn nhất"
+
+#: crates/app/src/ui/editor/query_plan/plan_row.rs
+msgid "Self Cost"
+msgstr "Chi phí riêng"
+
+#: crates/app/src/ui/editor/query_plan/plan_row.rs
+msgid "Estimated Rows"
+msgstr "Số dòng ước tính"
+
+#: crates/app/src/ui/editor/query_plan/plan_row.rs
+#, rust-format
+msgid "{operation} on {table} ({alias})"
+msgstr "{operation} trên {table} ({alias})"
+
+#: crates/app/src/ui/editor/query_plan/plan_row.rs
+#, rust-format
+msgid "{operation} on {table}"
+msgstr "{operation} trên {table}"
+
+#: crates/app/src/ui/editor/query_plan/plan_row.rs
+#, rust-format
+msgid "Cost: {cost}"
+msgstr "Chi phí: {cost}"
+
+#: crates/app/src/ui/editor/query_plan/plan_row.rs
+#, rust-format
+msgid "Rows: {rows}"
+msgstr "Số dòng: {rows}"
+
+#: crates/app/src/ui/editor/query_plan/plan_view.rs
+msgid "Raw Query Plan"
+msgstr "Kế hoạch truy vấn thô"
+
+#: crates/app/src/ui/editor/query_plan/plan_view.rs
+msgid "Cost"
+msgstr "Chi phí"
+
+#: crates/app/src/ui/editor/query_plan/plan_view.rs
+msgid "Width"
+msgstr "Độ rộng"
+
+#: crates/app/src/ui/editor/query_plan/plan_view.rs
+#, rust-format
+msgid "Total Cost {cost}"
+msgstr "Tổng chi phí {cost}"
+
+#: crates/app/src/ui/editor/query_plan/plan_view.rs
+#, rust-format
+msgid "Planning: {ms} ms"
+msgstr "Lập kế hoạch: {ms} ms"
+
+#: crates/app/src/ui/editor/query_plan/plan_view.rs
+#, rust-format
+msgid "Execution: {ms} ms"
+msgstr "Thực thi: {ms} ms"
+
+#: crates/app/src/ui/processes_tab/lock_row.rs
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "ID"
+msgstr "ID"
+
+#: crates/app/src/ui/processes_tab/lock_row.rs
+msgid "Blocked By"
+msgstr "Bị chặn bởi"
+
+#: crates/app/src/ui/processes_tab/lock_row.rs
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "Duration"
+msgstr "Thời lượng"
+
+#: crates/app/src/ui/processes_tab/lock_row.rs
+msgid "Lock Type"
+msgstr "Loại khóa"
+
+#: crates/app/src/ui/processes_tab/lock_row.rs
+msgid "Lock Mode"
+msgstr "Chế độ khóa"
+
+#: crates/app/src/ui/processes_tab/lock_row.rs
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "User"
+msgstr "Người dùng"
+
+#: crates/app/src/ui/processes_tab/lock_row.rs
+#: crates/app/src/ui/processes_tab/mod.rs
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Query"
+msgstr "Truy vấn"
+
+#: crates/app/src/ui/processes_tab/locks.rs
+msgid "Lock Waits"
+msgstr "Chờ khóa"
+
+#: crates/app/src/ui/processes_tab/locks.rs
+msgid "Could Not Read the Lock Waits"
+msgstr "Không đọc được các lượt chờ khóa"
+
+#: crates/app/src/ui/processes_tab/locks.rs
+msgid "No Lock Waits"
+msgstr "Không có lượt chờ khóa"
+
+#: crates/app/src/ui/processes_tab/locks.rs
+msgid "No session is waiting for a lock."
+msgstr "Không có phiên nào đang chờ khóa."
+
+#: crates/app/src/ui/processes_tab/locks.rs
+msgid "Loading Lock Waits"
+msgstr "Đang tải các lượt chờ khóa"
+
+#: crates/app/src/ui/processes_tab/locks.rs
+msgid "The lock waits could not be read again."
+msgstr "Không đọc lại được các lượt chờ khóa."
+
+#: crates/app/src/ui/processes_tab/locks.rs
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Reading…"
+msgstr "Đang đọc…"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "2 s"
+msgstr "2 giây"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "5 s"
+msgstr "5 giây"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "10 s"
+msgstr "10 giây"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "30 s"
+msgstr "30 giây"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "Client"
+msgstr "Client"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "Application"
+msgstr "Ứng dụng"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "Command"
+msgstr "Lệnh"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "State"
+msgstr "Trạng thái"
+
+#: crates/app/src/ui/processes_tab/mod.rs
+msgid "Open Transactions"
+msgstr "Giao dịch đang mở"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "The sessions could not be read again."
+msgstr "Không đọc lại được các phiên."
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Could Not Read the Sessions"
+msgstr "Không đọc được các phiên"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Loading Sessions"
+msgstr "Đang tải các phiên"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "_Processes"
+msgstr "T_iến trình"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "_Locks"
+msgstr "_Khóa"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Auto-Refresh Interval"
+msgstr "Chu kỳ tự động làm mới"
+
+#: crates/app/src/ui/processes_tab/view.rs
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "Stop _Query"
+msgstr "_Dừng truy vấn"
+
+#: crates/app/src/ui/processes_tab/view.rs
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "Terminate _Session"
+msgstr "Kết thúc _phiên"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Sessions"
+msgstr "Phiên"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "No Other Sessions"
+msgstr "Không có phiên nào khác"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "The server lists only the sessions this login is allowed to see."
+msgstr "Máy chủ chỉ liệt kê các phiên mà tài khoản này được phép xem."
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Selected Query"
+msgstr "Truy vấn đã chọn"
+
+#: crates/app/src/ui/processes_tab/view.rs
+msgid "Query copied"
+msgstr "Đã sao chép truy vấn"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "{n} session, read-only connection"
+msgid_plural "{n} sessions, read-only connection"
+msgstr[0] "{n} phiên, kết nối chỉ đọc"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "{n} session"
+msgid_plural "{n} sessions"
+msgstr[0] "{n} phiên"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "{n} lock wait"
+msgid_plural "{n} lock waits"
+msgstr[0] "{n} lượt chờ khóa"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "Up less than a minute"
+msgstr "Đã chạy chưa đến một phút"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Up {n} minute"
+msgid_plural "Up {n} minutes"
+msgstr[0] "Đã chạy {n} phút"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Up {n} hour"
+msgid_plural "Up {n} hours"
+msgstr[0] "Đã chạy {n} giờ"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Up {n} day"
+msgid_plural "Up {n} days"
+msgstr[0] "Đã chạy {n} ngày"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Session {id}"
+msgstr "Phiên {id}"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "blocked by {ids}"
+msgstr "bị chặn bởi {ids}"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "prepared transaction"
+msgstr "giao dịch đã chuẩn bị"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid ""
+"A prepared transaction has no session to terminate. Commit it or roll it "
+"back by its name."
+msgstr ""
+"Giao dịch đã chuẩn bị không có phiên để kết thúc. Hãy commit hoặc rollback "
+"giao dịch theo tên của nó."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "Select a session first."
+msgstr "Hãy chọn một phiên trước."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "This session runs no statement."
+msgstr "Phiên này không chạy câu lệnh nào."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid ""
+"The server doesn’t say enough about this session to tell it from a later one "
+"with the same ID."
+msgstr ""
+"Máy chủ không cho biết đủ thông tin để phân biệt phiên này với một phiên sau "
+"đó có cùng ID."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid ""
+"This login can’t see what other accounts’ sessions do. The pg_read_all_stats "
+"role lets it."
+msgstr ""
+"Tài khoản này không xem được phiên của các tài khoản khác đang làm gì. Vai "
+"trò pg_read_all_stats cho phép xem."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "This login can’t see what other accounts’ sessions do."
+msgstr "Tài khoản này không xem được phiên của các tài khoản khác đang làm gì."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Stop the Query of Session {id}?"
+msgstr "Dừng truy vấn của phiên {id}?"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "The session on “{connection}” stays open."
+msgstr "Phiên trên “{connection}” vẫn mở."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Terminate Session {id}?"
+msgstr "Kết thúc phiên {id}?"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid ""
+"Its connection to “{connection}” closes, and the server rolls back its open "
+"transaction. This can’t be undone."
+msgstr ""
+"Kết nối của phiên tới “{connection}” sẽ đóng và máy chủ rollback giao dịch "
+"đang mở của nó. Không thể hoàn tác thao tác này."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+msgid "Last query"
+msgstr "Truy vấn gần nhất"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "{title}: {value}"
+msgstr "{title}: {value}"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "The query of session {id} has stopped."
+msgstr "Truy vấn của phiên {id} đã dừng."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Session {id} has ended."
+msgstr "Phiên {id} đã kết thúc."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "The server is still stopping the query of session {id}."
+msgstr "Máy chủ vẫn đang dừng truy vấn của phiên {id}."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "The server is still ending session {id}."
+msgstr "Máy chủ vẫn đang kết thúc phiên {id}."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "The query of session {id} had already finished."
+msgstr "Truy vấn của phiên {id} đã chạy xong từ trước."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Session {id} had already ended."
+msgstr "Phiên {id} đã kết thúc từ trước."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Could Not Stop the Query of Session {id}"
+msgstr "Không dừng được truy vấn của phiên {id}"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Could Not Terminate Session {id}"
+msgstr "Không kết thúc được phiên {id}"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Check the list to see whether session {id} still runs it."
+msgstr "Hãy xem trong danh sách phiên {id} có còn chạy truy vấn đó không."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "Check the list to see whether session {id} ended."
+msgstr "Hãy xem trong danh sách phiên {id} đã kết thúc chưa."
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "No Answer About the Query of Session {id}"
+msgstr "Không có phản hồi về truy vấn của phiên {id}"
+
+#: crates/app/src/ui/processes_tab/wording.rs
+#, rust-format
+msgid "No Answer About Session {id}"
+msgstr "Không có phản hồi về phiên {id}"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"TablePro connects to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, "
+"Redis, MongoDB and more. Browse tables, edit rows in place, run SQL with "
+"syntax highlighting, and reach servers behind an SSH bastion."
+msgstr ""
+"TablePro kết nối tới PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, "
+"Redis, MongoDB và nhiều hệ quản trị khác. Duyệt bảng, sửa dòng tại chỗ, chạy "
+"SQL với tô sáng cú pháp, và truy cập các máy chủ phía sau một bastion SSH."
 
 #~ msgid ""
 #~ "The keyring is locked, so the API key cannot be read. Unlock it and try "
