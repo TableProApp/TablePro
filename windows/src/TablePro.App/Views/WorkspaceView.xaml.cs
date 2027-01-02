@@ -1122,7 +1122,14 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        await Sidebar.RefreshAsync().ConfigureAwait(true);
+        // The tree does not wait for the answer about a table's unsaved changes.
+        var tree = Sidebar.RefreshAsync();
+        if (ActiveTab is TableTabView table)
+        {
+            await table.RefreshShownAsync().ConfigureAwait(true);
+        }
+
+        await tree.ConfigureAwait(true);
     }
 
     // Vim's :q closes the tab it was typed in; the tab commands select as VimCommandLine.TargetTab reads them.
@@ -1272,6 +1279,7 @@ public sealed partial class WorkspaceView : UserControl
             query.OpenFilesRequested += OnOpenFilesRequested;
             query.FileSaved += OnFileSaved;
             query.RunEnded += OnRunEnded;
+            query.CatalogChanged += OnCatalogChanged;
             query.TabCount = () => _tabManager.Count;
             query.TabCommandRequested += OnTabCommandRequested;
             AttachAssistant(query);
@@ -1349,6 +1357,7 @@ public sealed partial class WorkspaceView : UserControl
             query.OpenFilesRequested -= OnOpenFilesRequested;
             query.FileSaved -= OnFileSaved;
             query.RunEnded -= OnRunEnded;
+            query.CatalogChanged -= OnCatalogChanged;
             query.TabCount = static () => 0;
             query.TabCommandRequested -= OnTabCommandRequested;
             query.KeepsQuery = null;

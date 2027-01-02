@@ -337,10 +337,14 @@ public sealed class QueryTabScriptTests
                 FakeScriptRun.Batch(2, BatchVerdict.Failed, new ScriptEntry.Failed(Errors.Of("driver.constraint"), ErrorChar: null)),
                 FakeScriptRun.Finished(TransactionState.InTransaction),
             ]);
+        _session.Changes = _ => true;
+        var changes = 0;
         var tab = ComparesTab();
+        tab.CatalogChanged += (_, _) => changes++;
 
         await tab.RunAsync();
 
+        Assert.Equal(0, changes);
         var (script, undo) = _session.Editors.Single().Scripts switch
         {
             [var first, var second] => (first, second),
@@ -394,13 +398,14 @@ public sealed class QueryTabScriptTests
         _session.Scripted = (batches, _) => FakeScriptRun.Commands(batches.Count);
 
         var tab = ComparesTab();
-        RunEnd? ended = null;
-        tab.RunEnded += (_, end) => ended = end;
+        _session.Changes = _ => true;
+        var changes = 0;
+        tab.CatalogChanged += (_, _) => changes++;
         await tab.RunAsync();
 
         Assert.Single(Assert.Single(_session.Editors).Scripts);
         Assert.DoesNotContain("script undone", _view.Shown);
-        Assert.True(ended?.ChangesTables);
+        Assert.Equal(1, changes);
     }
 
     [Theory]

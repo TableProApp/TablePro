@@ -179,6 +179,12 @@ public sealed class TableFilterDraft
         for (var row = 0; row < _rules.Count; row++)
         {
             var rule = _rules[row];
+            // The bar offers a row before one is asked for, and SQL beside it is a filter by itself.
+            if (HasRawSql && IsUntouched(rule))
+            {
+                continue;
+            }
+
             if (ProblemOf(rule) is { } kind)
             {
                 problem = new FilterProblem(row, kind);
@@ -197,6 +203,14 @@ public sealed class TableFilterDraft
 
         return true;
     }
+
+    private bool IsUntouched(FilterDraftRule rule) =>
+        rule.Shape != FilterValueShape.None
+        && rule.Value.Length == 0
+        && rule.SecondValue.Length == 0
+        && Choices.Columns is [{ Operators: [var first, ..] } column, ..]
+        && rule.Column == column.Name
+        && rule.Operator == first;
 
     // As macOS checks a row: a value of spaces is no value.
     private static FilterProblemKind? ProblemOf(FilterDraftRule rule)

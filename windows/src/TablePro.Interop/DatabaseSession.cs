@@ -247,6 +247,13 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
     }
 
+    // Whether running the text can change what the catalog lists; a COMMIT counts, since it may publish DDL run before it.
+    public bool ChangesCatalog(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return _session.ChangesCatalog(sql);
+    }
+
     // The plans the connected server gives, in menu order. Empty for an engine without query-plan support.
     public IReadOnlyList<ExplainVariant> ExplainVariants() => [.. _session.ExplainVariants().Select(QueryPlans.Variant)];
 
