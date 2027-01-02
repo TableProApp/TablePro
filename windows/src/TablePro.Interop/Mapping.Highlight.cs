@@ -73,5 +73,6 @@ internal static partial class Mapping
         cell.Text,
         cell.Float,
         cell.Toggle,
+        Storage(cell.Storage),
         cell.ByteLength is { } length ? checked((ulong)length) : null);
 }

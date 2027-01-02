@@ -27,6 +27,8 @@ public sealed class ForeignKeyPickerTests : IDisposable
     private static TableProException Refused(string code) =>
         new(new CoreError(code, [code], code, null, null));
 
+    private static CellEdit.Stored Plain(string key) => new CellEdit.Stored(key, StorageClass.Declared);
+
     // The debounce never ends by itself, so a test says when a search runs.
     private ForeignKeyPicker Open(string? current = null, IReadOnlyList<string>? labels = null, TimeSpan? debounce = null)
     {
@@ -61,7 +63,7 @@ public sealed class ForeignKeyPickerTests : IDisposable
         var row = Assert.IsType<ForeignKeyPickerEntry.Row>(own.Entries[1]);
         Assert.True(row.IsCurrent);
         Assert.Equal("Grace, Hopper", row.Label);
-        Assert.Equal("2", await own.ChooseAsync());
+        Assert.Equal(Plain("2"), await own.ChooseAsync());
     }
 
     [Fact]
@@ -75,18 +77,44 @@ public sealed class ForeignKeyPickerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("99", true, 0, "99")]
     [InlineData(" 2 ", true, 1, "2")]
     [InlineData("gra", false, 0, "1")]
-    public async Task EnterWritesTheTypedKeyTheRowItNamesOrTheFirstMatch(string term, bool accepts, int selected, string written)
+    [InlineData("99", true, 1, "1")]
+    [InlineData("vn", true, 3, "VN")]
+    [InlineData("us", true, 4, "us")]
+    public async Task EnterWritesTheRowTheTermNamesOrTheFirstMatch(string term, bool accepts, int selected, string written)
     {
-        _answer = (_, _) => Task.FromResult(Ada() with { AcceptsTypedKey = accepts });
+        _answer = (_, _) => Task.FromResult(
+            Found(new("1", ["Ada"]), new("2", []), new("VN", []), new("US", []), new("us", []))
+                with { AcceptsTypedKey = accepts });
         var picker = Open();
         await picker.Start();
         picker.SetSearchText(term);
 
-        Assert.Equal(written, await picker.ChooseAsync());
+        Assert.Equal(Plain(written), await picker.ChooseAsync());
         Assert.Equal(selected, picker.SelectedIndex);
+    }
+
+    [Fact]
+    public async Task EnterWritesTheTermAsTypedOnlyWhenNoRowIsFound()
+    {
+        _answer = (_, _) => Task.FromResult(
+            Found() with { AcceptsTypedKey = true, TypedKeyStorage = StorageClass.Integer });
+        var picker = Open();
+        await picker.Start();
+        picker.SetSearchText("99");
+
+        Assert.Equal(new CellEdit.Stored("99", StorageClass.Integer), await picker.ChooseAsync());
+    }
+
+    [Fact]
+    public async Task APickedRowCarriesWhatItsKeyIsStoredAs()
+    {
+        _answer = (_, _) => Task.FromResult(Found(new ForeignKeyLookupRow("5", ["Ada"], StorageClass.Integer)));
+        var picker = Open(current: "5");
+        await picker.Start();
+
+        Assert.Equal(new CellEdit.Stored("5", StorageClass.Integer), await picker.ChooseAsync());
     }
 
     [Fact]
@@ -109,7 +137,7 @@ public sealed class ForeignKeyPickerTests : IDisposable
         Assert.False(chosen.IsCompleted);
         gate.Open();
 
-        Assert.Equal("7", await chosen);
+        Assert.Equal(Plain("7"), await chosen);
     }
 
     [Fact]
@@ -162,11 +190,11 @@ public sealed class ForeignKeyPickerTests : IDisposable
         await gate.Reached;
         _answer = (_, _) => Task.FromResult(Found(new ForeignKeyLookupRow("new", [])));
         picker.SetSearchText("new");
-        Assert.Equal("new", await picker.ChooseAsync());
+        Assert.Equal(Plain("new"), await picker.ChooseAsync());
         gate.Open();
         await first;
 
-        Assert.Equal("new", Assert.Single(picker.Entries).Value);
+        Assert.Equal("new", Assert.IsType<ForeignKeyPickerEntry.Row>(Assert.Single(picker.Entries)).Key);
     }
 
     [Fact]

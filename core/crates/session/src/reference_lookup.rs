@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use tablepro_core::browse::{
-    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, accepts_typed_key, build_fk_lookup, filter_text, fk_label_columns,
-    supports_pattern_match,
+    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, build_fk_lookup, filter_text, fk_label_columns, supports_pattern_match,
+    typed_key,
 };
 use tablepro_core::export::value_to_text;
-use tablepro_core::{ColumnInfo, QueryResult, RowLimit, TableRef};
+use tablepro_core::{ColumnInfo, QueryResult, RowLimit, TableRef, Value};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
@@ -23,14 +23,14 @@ pub struct ReferenceLookup {
     pub labels: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ReferenceMatches {
     pub rows: Vec<ReferenceMatch>,
     // Every column that can be shown beside the key.
     pub columns: Vec<LabelColumn>,
     pub labels: Vec<String>,
-    // The term could be a value of the key.
-    pub accepts_typed_key: bool,
+    // The term as a value of the key, where it could be one.
+    pub typed_key: Option<Value>,
     // False when no column shown can match the term, which then was not sent.
     pub term_searched: bool,
     pub has_more: bool,
@@ -38,10 +38,12 @@ pub struct ReferenceMatches {
     pub left_out: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ReferenceMatch {
     // The text an edit of the cell takes.
     pub key: String,
+    // The key as read, whose type a cell of any type has to keep.
+    pub value: Value,
     // In the order of `ReferenceMatches::labels`; None is NULL.
     pub labels: Vec<Option<String>>,
 }
@@ -127,7 +129,7 @@ pub async fn look_up_references(
             })
             .collect(),
         labels: labels.iter().map(|column| column.name.clone()).collect(),
-        accepts_typed_key: accepts_typed_key(&lookup.term, key),
+        typed_key: typed_key(&lookup.term, key),
         term_searched,
         has_more,
         left_out,
@@ -163,14 +165,19 @@ fn matches(read: QueryResult, key: &ColumnInfo, labels: usize) -> (Vec<Reference
     let mut left_out = 0;
     let mut rows = Vec::new();
     for row in shown {
-        let Some(text) = row.first().and_then(|value| filter_text(value, &key.column_type)) else {
+        let mut values = row.into_iter();
+        let named = values
+            .next()
+            .and_then(|value| Some((filter_text(&value, &key.column_type)?, value)));
+        let Some((text, value)) = named else {
             left_out += 1;
             continue;
         };
         rows.push(ReferenceMatch {
             key: text,
-            labels: (1..=labels)
-                .map(|index| row.get(index).and_then(value_to_text))
+            value,
+            labels: (0..labels)
+                .map(|_| values.next().as_ref().and_then(value_to_text))
                 .collect(),
         });
     }

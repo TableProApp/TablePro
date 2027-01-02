@@ -11,7 +11,7 @@ use super::find::text;
 use super::held_rows::{HeldRows, Pending};
 use super::value_kind::ValueKind;
 use crate::highlight::{HighlightColorTag, HighlightRuleRecord, rule_of};
-use crate::row_edits::{GridOverlay, PendingCell, PendingKind};
+use crate::row_edits::{GridOverlay, PendingCell, PendingKind, StorageClass};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct CellTint {
@@ -275,6 +275,7 @@ mod tests {
                         text: "error".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -286,6 +287,7 @@ mod tests {
                         text: String::new(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -299,6 +301,7 @@ mod tests {
                         text: "1".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                     PendingCell {
@@ -306,6 +309,7 @@ mod tests {
                         text: "Error".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 ],
@@ -331,6 +335,7 @@ mod tests {
                     text: "0xabab".to_owned(),
                     float: false,
                     toggle: false,
+                    storage: StorageClass::Declared,
                     byte_length,
                 },
             }],

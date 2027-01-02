@@ -12,7 +12,7 @@ use super::{GridDateFormat, ResultSet};
 use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::masking::off_the_caller;
-use crate::row_edits::{GridOverlay, PendingCell, PendingKind};
+use crate::row_edits::{GridOverlay, PendingCell, PendingKind, StorageClass};
 
 // Past this many matches a search stops and says so, so a one-letter search of a million rows stays bounded.
 const MATCH_LIMIT: usize = 1_000_000;
@@ -267,6 +267,7 @@ mod tests {
                         text: "plum".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -278,6 +279,7 @@ mod tests {
                         text: "crab apple".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 },
@@ -291,6 +293,7 @@ mod tests {
                         text: String::new(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                     PendingCell {
@@ -298,6 +301,7 @@ mod tests {
                         text: "apple".to_owned(),
                         float: false,
                         toggle: false,
+                        storage: StorageClass::Declared,
                         byte_length: None,
                     },
                 ],
@@ -323,6 +327,7 @@ mod tests {
                     text: "0xabab".to_owned(),
                     float: false,
                     toggle: false,
+                    storage: StorageClass::Declared,
                     byte_length: Some(2),
                 },
             }],

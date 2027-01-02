@@ -338,7 +338,7 @@ async fn a_reference_is_looked_up_by_its_label_in_any_case() {
                 .into_iter()
                 .filter_map(|row| row.labels.into_iter().next().flatten())
                 .collect();
-            (names, found.accepts_typed_key)
+            (names, found.typed_key.is_some())
         }
     };
 

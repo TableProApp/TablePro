@@ -98,6 +98,34 @@ public sealed class SessionRecoveryTests : IDisposable
         Assert.Equal<CellEdit>([new CellEdit.Toggle(false)], sent);
     }
 
+    // A key picked for a column of any type, whose text alone would come back as the text '5'.
+    [Fact]
+    public void APickedKeyComesBackFromTheSessionFileAsItsRowStoresIt()
+    {
+        var store = new SessionStore(Path.Combine(_directory, "session.json"));
+        var edits = NewEdits(1);
+        edits.SetCell(0, 2, new CellEdit.Stored("5", StorageClass.Integer));
+
+        store.Save(WithTab(new SessionTab
+        {
+            Kind = TabKind.Table, Title = "loose", Table = "loose", Edits = SavedEdits.From(edits, Page("1")),
+        }));
+        var loaded = Assert.Single(store.Load().Connections).Tabs[0].Edits!;
+        var restoring = NewEdits(1);
+        List<CellEdit> sent = [];
+        var (restored, _, waiting) = loaded.RestoreTo(restoring, Page("1"), (row, column, edit) =>
+        {
+            sent.Add(edit);
+            return Typed(restoring)(row, column, edit);
+        });
+
+        Assert.Equal(
+            new SavedCell { Kind = "Text", Text = "5", Storage = "Integer" }, Assert.Single(loaded.Rows).Cells["note"]);
+        Assert.Equal(1, restored);
+        Assert.Null(waiting);
+        Assert.Equal<CellEdit>([new CellEdit.Stored("5", StorageClass.Integer)], sent);
+    }
+
     // A file from before the float kind holds only text cells, which still go back as typed.
     [Fact]
     public void ASessionFileWithoutTheFloatKindStillRestoresItsText()

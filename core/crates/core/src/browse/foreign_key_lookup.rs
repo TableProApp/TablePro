@@ -4,6 +4,7 @@ use crate::edit::parse_filter_text;
 use crate::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter, contains_ignoring_case};
 use crate::meta::TableRef;
 use crate::statement::{Statement, StatementBuilder};
+use crate::value::Value;
 
 use super::BrowseSqlError;
 use super::select_parts::{projection_list, where_clause};
@@ -24,11 +25,15 @@ pub fn supports_pattern_match(column: &ColumnInfo) -> bool {
         || (matches!(column.column_type.kind, ColumnKind::Other) && column.column_type.name.trim().is_empty())
 }
 
-/// Whether the key could hold the term, so a word searched for among the
-/// labels is never offered as the value of a number or a UUID.
-pub fn accepts_typed_key(term: &str, key: &ColumnInfo) -> bool {
+/// The term as a value of the key, or None where the key could not hold
+/// it, so a word searched for among the labels is never offered as the
+/// value of a number or a UUID.
+pub fn typed_key(term: &str, key: &ColumnInfo) -> Option<Value> {
     let trimmed = term.trim();
-    !trimmed.is_empty() && parse_filter_text(trimmed, &key.column_type).is_ok()
+    if trimmed.is_empty() {
+        return None;
+    }
+    parse_filter_text(trimmed, &key.column_type).ok()
 }
 
 // Kinds whose text is checked before it is bound, so a word the key cannot hold never reaches the server.
@@ -128,7 +133,7 @@ pub fn build_fk_lookup(
             matches.extend(contains_ignoring_case(&mut builder, dialect, column, term)?);
         }
         if compares_typed_key(key)
-            && accepts_typed_key(term, key)
+            && typed_key(term, key).is_some()
             && dialect.filter_operators(key).contains(&FilterOp::Eq)
         {
             matches.push(key_condition(&mut builder, dialect, key, FilterOp::Eq, Some(term))?);
@@ -173,7 +178,6 @@ fn key_condition(
 mod tests {
     use crate::column::{ColumnDefault, ColumnType, IntegerKind, IntegerWidth, ReadForm, TextLength};
     use crate::dialect::TestDialect;
-    use crate::value::Value;
 
     use super::*;
 
@@ -254,22 +258,22 @@ mod tests {
     }
 
     #[test]
-    fn accepts_typed_key_blocks_non_numeric_words_for_numeric_keys() {
+    fn a_word_is_no_value_for_a_numeric_key() {
         let id = int_col("id");
         let slug = text_col("slug");
 
-        assert!(accepts_typed_key("42", &id));
-        assert!(!accepts_typed_key("Big", &id));
-        assert!(!accepts_typed_key("   ", &slug));
-        assert!(accepts_typed_key("Big", &slug));
+        assert_eq!(typed_key("42", &id), Some(Value::Int(42)));
+        assert_eq!(typed_key("Big", &id), None);
+        assert_eq!(typed_key("   ", &slug), None);
+        assert!(typed_key("Big", &slug).is_some());
     }
 
     #[test]
     fn a_word_is_no_value_for_a_uuid_key() {
         let id = column("id", ColumnKind::Uuid, "uuid");
 
-        assert!(!accepts_typed_key("ada", &id));
-        assert!(accepts_typed_key(" 6f9619ff-8b86-d011-b42d-00c04fc964ff ", &id));
+        assert_eq!(typed_key("ada", &id), None);
+        assert!(typed_key(" 6f9619ff-8b86-d011-b42d-00c04fc964ff ", &id).is_some());
     }
 
     fn lookup(key: &ColumnInfo, labels: &[&ColumnInfo], term: &str) -> Option<(String, Vec<Value>)> {

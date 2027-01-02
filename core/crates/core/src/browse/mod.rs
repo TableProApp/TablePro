@@ -34,7 +34,7 @@ pub use declared_precision::DeclaredPrecisionSink;
 pub use exact_key::exact_key_position;
 pub use export_request::{ExportFields, ExportRequest};
 pub use foreign_key_lookup::{
-    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, accepts_typed_key, build_fk_lookup, fk_label_columns, supports_pattern_match,
+    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, build_fk_lookup, fk_label_columns, supports_pattern_match, typed_key,
 };
 pub use page_layout::PageLayout;
 pub use page_request::PageRequest;

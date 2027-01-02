@@ -6,6 +6,7 @@ use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::references::TableKeys;
 use crate::results::one_line;
+use crate::row_edits::StorageClass;
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
 
@@ -22,6 +23,8 @@ pub struct ForeignKeyLookupColumnInfo {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ForeignKeyLookupRow {
     pub key: String,
+    // What `CellEdit::Stored` takes with the key.
+    pub storage: StorageClass,
     pub labels: Vec<Option<String>>,
 }
 
@@ -31,6 +34,8 @@ pub struct ForeignKeyLookupResult {
     pub columns: Vec<ForeignKeyLookupColumnInfo>,
     pub selected_labels: Vec<String>,
     pub accepts_typed_key: bool,
+    // What `CellEdit::Stored` takes with the term.
+    pub typed_key_storage: StorageClass,
     // False when no column shown can match the term.
     pub term_searched: bool,
     pub has_more: bool,
@@ -74,6 +79,7 @@ impl From<ReferenceMatches> for ForeignKeyLookupResult {
                 .into_iter()
                 .map(|row| ForeignKeyLookupRow {
                     key: row.key,
+                    storage: StorageClass::of(&row.value),
                     labels: row
                         .labels
                         .into_iter()
@@ -91,7 +97,11 @@ impl From<ReferenceMatches> for ForeignKeyLookupResult {
                 })
                 .collect(),
             selected_labels: found.labels,
-            accepts_typed_key: found.accepts_typed_key,
+            accepts_typed_key: found.typed_key.is_some(),
+            typed_key_storage: found
+                .typed_key
+                .as_ref()
+                .map_or(StorageClass::Declared, StorageClass::of),
             term_searched: found.term_searched,
             has_more: found.has_more,
             left_out: u32::try_from(found.left_out).unwrap_or(u32::MAX),

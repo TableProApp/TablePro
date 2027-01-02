@@ -44,7 +44,9 @@ public sealed record ForeignKeyTarget(string KeyName, TableName RefTable, string
 
 public sealed record ForeignKeyLookupColumn(string Name, string TypeName, bool Searchable);
 
-public sealed record ForeignKeyLookupRow(string Key, IReadOnlyList<string?> Labels);
+// Storage: what CellEdit.Stored takes with the key, as a column of any type would keep a typed number as text.
+public sealed record ForeignKeyLookupRow(
+    string Key, IReadOnlyList<string?> Labels, StorageClass Storage = StorageClass.Declared);
 
 // ShownLabels: the columns read beside each key. TermSearched is false when none of them can match the term. LeftOut
 // counts the rows not listed because no text names their key exactly.
@@ -55,4 +57,5 @@ public sealed record ForeignKeyLookupResult(
     bool AcceptsTypedKey,
     bool TermSearched,
     bool HasMore,
-    int LeftOut);
+    int LeftOut,
+    StorageClass TypedKeyStorage = StorageClass.Declared);

@@ -152,6 +152,48 @@ public sealed class RowReferenceTests
         Assert.False(unsearchable.AcceptsTypedKey);
     }
 
+    // `REFERENCES a(id)` with no type keeps what it is given, and the text '5' is not the key 5.
+    [Fact]
+    public async Task AKeyPickedForAColumnOfNoDeclaredTypeIsSavedAsTheParentStoresIt()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("""
+            CREATE TABLE a (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE codes (code TEXT PRIMARY KEY);
+            CREATE TABLE b (id INTEGER PRIMARY KEY, a_id REFERENCES a(id), code REFERENCES codes(code));
+            INSERT INTO a VALUES (5, 'Ada');
+            INSERT INTO codes VALUES ('7');
+            INSERT INTO b VALUES (1, NULL, 7), (2, NULL, NULL);
+            CREATE VIEW kept AS SELECT typeof(a_id) || ':' || a_id AS a_id, typeof(code) AS code FROM b ORDER BY id;
+            """);
+        var child = new TableName(null, "b");
+        using var keys = await database.Session.ReadTableKeysAsync(child, cancel);
+        using var editor = await database.Session.OpenTableEditorAsync(child, refresh: false, cancel);
+        using var page = await ReadAsync(database.Session, child, null, cancel);
+        var number = Assert.Single(
+            (await database.Session.LookupForeignKeyAsync(keys, "a_id", "ada", null, cancel)).Rows);
+        var text = Assert.Single(
+            (await database.Session.LookupForeignKeyAsync(keys, "code", string.Empty, null, cancel)).Rows);
+        var typed = await database.Session.LookupForeignKeyAsync(keys, "a_id", "9", null, cancel);
+
+        editor.SetCell(page, 0, 1, new CellEdit.Stored(number.Key, number.Storage));
+        editor.SetCell(page, 0, 2, new CellEdit.Stored(text.Key, text.Storage));
+        editor.SetCell(page, 1, 1, new CellEdit.Stored("9", typed.TypedKeyStorage));
+        editor.InsertRow();
+        editor.SetCell(page, 2, 1, new CellEdit.Stored(number.Key, number.Storage));
+        var added = editor.Overlay(page).Drafts[0][1];
+        await database.ExecuteAsync("INSERT INTO a VALUES (9, 'Grace')");
+        var outcome = await editor.SaveAsync(page, confirmed: false, cancel);
+        using var kept = await ReadAsync(database.Session, new TableName(null, "kept"), null, cancel);
+
+        Assert.Equal(new PendingCell(PendingKind.Value, "5", Storage: StorageClass.Integer), added);
+        Assert.Equal(new RowSaveOutcome.Saved(3), outcome);
+        Assert.Equal(
+            ["integer:5", "integer:9", "integer:5"], Enumerable.Range(0, 3).Select(row => kept.GetCellText(row, 0)));
+        Assert.Equal("text", kept.GetCellText(0, 1));
+    }
+
     private static async Task<ResultSet> ReadAsync(
         DatabaseSession session, TableName table, TableFilter? filter, CancellationToken cancel)
     {

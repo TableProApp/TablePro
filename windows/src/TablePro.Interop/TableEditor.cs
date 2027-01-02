@@ -252,7 +252,13 @@ public sealed class TableEditor : IDisposable
         [.. overlay.Drafts.Select(draft => (IReadOnlyList<PendingCell>)[.. draft.Cells.Select(CellOf)])]);
 
     private static PendingCell CellOf(Native.PendingCell cell) =>
-        new(PendingKindOf(cell.Kind), cell.Text, cell.Float, cell.Toggle, cell.ByteLength is { } length ? Mapping.Count(length) : null);
+        new(
+            PendingKindOf(cell.Kind),
+            cell.Text,
+            cell.Float,
+            cell.Toggle,
+            Mapping.Storage(cell.Storage),
+            cell.ByteLength is { } length ? Mapping.Count(length) : null);
 
     private static PendingKind PendingKindOf(Native.PendingKind kind) => kind switch
     {

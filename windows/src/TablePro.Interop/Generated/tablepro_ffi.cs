@@ -54620,6 +54620,7 @@ internal record ForeignKeyLookupResult (
     ForeignKeyLookupColumnInfo[] Columns, 
     string[] SelectedLabels, 
     bool AcceptsTypedKey, 
+    StorageClass TypedKeyStorage, 
     bool TermSearched, 
     bool HasMore, 
     uint LeftOut
@@ -54635,6 +54636,7 @@ class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyL
             Columns: FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Read(stream),
             SelectedLabels: FfiConverterSequenceString.INSTANCE.Read(stream),
             AcceptsTypedKey: FfiConverterBoolean.INSTANCE.Read(stream),
+            TypedKeyStorage: FfiConverterTypeStorageClass.INSTANCE.Read(stream),
             TermSearched: FfiConverterBoolean.INSTANCE.Read(stream),
             HasMore: FfiConverterBoolean.INSTANCE.Read(stream),
             LeftOut: FfiConverterUInt32.INSTANCE.Read(stream)
@@ -54647,6 +54649,7 @@ class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyL
             + FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize(value.Columns)
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.SelectedLabels)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.AcceptsTypedKey)
+            + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(value.TypedKeyStorage)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TermSearched)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasMore)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.LeftOut);
@@ -54657,6 +54660,7 @@ class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyL
             FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Write(value.Columns, stream);
             FfiConverterSequenceString.INSTANCE.Write(value.SelectedLabels, stream);
             FfiConverterBoolean.INSTANCE.Write(value.AcceptsTypedKey, stream);
+            FfiConverterTypeStorageClass.INSTANCE.Write(value.TypedKeyStorage, stream);
             FfiConverterBoolean.INSTANCE.Write(value.TermSearched, stream);
             FfiConverterBoolean.INSTANCE.Write(value.HasMore, stream);
             FfiConverterUInt32.INSTANCE.Write(value.LeftOut, stream);
@@ -54667,6 +54671,7 @@ class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyL
 
 internal record ForeignKeyLookupRow (
     string Key, 
+    StorageClass Storage, 
     string?[] Labels
 ) {
 }
@@ -54677,6 +54682,7 @@ class FfiConverterTypeForeignKeyLookupRow: FfiConverterRustBuffer<ForeignKeyLook
     public override ForeignKeyLookupRow Read(BigEndianStream stream) {
         return new ForeignKeyLookupRow(
             Key: FfiConverterString.INSTANCE.Read(stream),
+            Storage: FfiConverterTypeStorageClass.INSTANCE.Read(stream),
             Labels: FfiConverterSequenceOptionalString.INSTANCE.Read(stream)
         );
     }
@@ -54684,11 +54690,13 @@ class FfiConverterTypeForeignKeyLookupRow: FfiConverterRustBuffer<ForeignKeyLook
     public override int AllocationSize(ForeignKeyLookupRow value) {
         return 0
             + FfiConverterString.INSTANCE.AllocationSize(value.Key)
+            + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(value.Storage)
             + FfiConverterSequenceOptionalString.INSTANCE.AllocationSize(value.Labels);
     }
 
     public override void Write(ForeignKeyLookupRow value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Key, stream);
+            FfiConverterTypeStorageClass.INSTANCE.Write(value.Storage, stream);
             FfiConverterSequenceOptionalString.INSTANCE.Write(value.Labels, stream);
     }
 }
@@ -57807,6 +57815,7 @@ internal record PendingCell (
     string Text, 
     bool Float, 
     bool Toggle, 
+    StorageClass Storage, 
     ulong? ByteLength
 ) {
 }
@@ -57820,6 +57829,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             Text: FfiConverterString.INSTANCE.Read(stream),
             Float: FfiConverterBoolean.INSTANCE.Read(stream),
             Toggle: FfiConverterBoolean.INSTANCE.Read(stream),
+            Storage: FfiConverterTypeStorageClass.INSTANCE.Read(stream),
             ByteLength: FfiConverterOptionalUInt64.INSTANCE.Read(stream)
         );
     }
@@ -57830,6 +57840,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             + FfiConverterString.INSTANCE.AllocationSize(value.Text)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Float)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Toggle)
+            + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(value.Storage)
             + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.ByteLength);
     }
 
@@ -57838,6 +57849,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             FfiConverterString.INSTANCE.Write(value.Text, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Float, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Toggle, stream);
+            FfiConverterTypeStorageClass.INSTANCE.Write(value.Storage, stream);
             FfiConverterOptionalUInt64.INSTANCE.Write(value.ByteLength, stream);
     }
 }
@@ -67327,6 +67339,11 @@ internal record CellEdit {
         string Value
     ) : CellEdit {}
     
+    public record Stored (
+        string Value, 
+        StorageClass Storage
+    ) : CellEdit {}
+    
     public record Toggle (
         bool Value
     ) : CellEdit {}
@@ -67360,10 +67377,15 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 5:
+                return new CellEdit.Stored(
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterTypeStorageClass.INSTANCE.Read(stream)
+                );
+            case 6:
                 return new CellEdit.Toggle(
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
-            case 6:
+            case 7:
                 return new CellEdit.Bytes(
                     FfiConverterByteArray.INSTANCE.Read(stream)
                 );
@@ -67384,6 +67406,10 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
             case CellEdit.Float variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
+            case CellEdit.Stored variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value)
+                    + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(variant_value.Storage);
             case CellEdit.Toggle variant_value:
                 return 4
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Value);
@@ -67411,12 +67437,17 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                 stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
                 break;
-            case CellEdit.Toggle variant_value:
+            case CellEdit.Stored variant_value:
                 stream.WriteInt(5);
+                FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
+                FfiConverterTypeStorageClass.INSTANCE.Write(variant_value.Storage, stream);
+                break;
+            case CellEdit.Toggle variant_value:
+                stream.WriteInt(6);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Value, stream);
                 break;
             case CellEdit.Bytes variant_value:
-                stream.WriteInt(6);
+                stream.WriteInt(7);
                 FfiConverterByteArray.INSTANCE.Write(variant_value.BytesValue, stream);
                 break;
             default:
@@ -84401,6 +84432,48 @@ class FfiConverterTypeStopCauseTag: FfiConverterRustBuffer<StopCauseTag> {
             case StopCauseTag.RestoreWait: stream.WriteInt(2); break;
             case StopCauseTag.RestartHeld: stream.WriteInt(3); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeStopCauseTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum StorageClass: int {
+    Declared,
+    Integer,
+    Real,
+    Text
+}
+
+class FfiConverterTypeStorageClass: FfiConverterRustBuffer<StorageClass> {
+    public static FfiConverterTypeStorageClass INSTANCE = new FfiConverterTypeStorageClass();
+
+    public override StorageClass Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return StorageClass.Declared;
+            case 2: return StorageClass.Integer;
+            case 3: return StorageClass.Real;
+            case 4: return StorageClass.Text;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeStorageClass.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(StorageClass value) {
+        return 4;
+    }
+
+    public override void Write(StorageClass value, BigEndianStream stream) {
+        switch (value) {
+            case StorageClass.Declared: stream.WriteInt(1); break;
+            case StorageClass.Integer: stream.WriteInt(2); break;
+            case StorageClass.Real: stream.WriteInt(3); break;
+            case StorageClass.Text: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeStorageClass.Write()", value));
         }
     }
 }

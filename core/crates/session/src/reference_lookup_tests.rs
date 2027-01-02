@@ -116,10 +116,12 @@ async fn rows_come_back_with_a_key_an_edit_takes_and_their_label() {
         [
             ReferenceMatch {
                 key: "1".to_owned(),
+                value: Value::Int(1),
                 labels: vec![Some("Ada".to_owned())],
             },
             ReferenceMatch {
                 key: "2".to_owned(),
+                value: Value::Int(2),
                 labels: vec![None],
             },
         ]
@@ -133,7 +135,7 @@ async fn rows_come_back_with_a_key_an_edit_takes_and_their_label() {
             .collect::<Vec<_>>(),
         [("name", true), ("age", false)]
     );
-    assert!(found.term_searched && !found.has_more && !found.accepts_typed_key);
+    assert!(found.term_searched && !found.has_more && found.typed_key.is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -192,7 +194,7 @@ async fn a_term_no_shown_column_can_match_is_not_sent() {
 
     let found = read(&session, &only_keys).await.unwrap();
 
-    assert!(!found.term_searched && found.rows.is_empty() && !found.accepts_typed_key);
+    assert!(!found.term_searched && found.rows.is_empty() && found.typed_key.is_none());
     assert!(connection.observed_sql("query_bound").is_empty());
 }
 

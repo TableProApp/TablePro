@@ -8,18 +8,19 @@ public abstract record ForeignKeyPickerEntry
     {
     }
 
-    // The text a pick writes to the cell.
-    public abstract string Value { get; }
+    // What a pick writes to the cell.
+    public abstract CellEdit Edit { get; }
 
     // The term as typed, for a key the list does not show.
-    public sealed record Typed(string Text) : ForeignKeyPickerEntry
+    public sealed record Typed(string Text, StorageClass Storage = StorageClass.Declared) : ForeignKeyPickerEntry
     {
-        public override string Value => Text;
+        public override CellEdit Edit => new CellEdit.Stored(Text, Storage);
     }
 
-    public sealed record Row(string Key, string? Label, bool IsCurrent) : ForeignKeyPickerEntry
+    public sealed record Row(string Key, string? Label, bool IsCurrent, StorageClass Storage = StorageClass.Declared)
+        : ForeignKeyPickerEntry
     {
-        public override string Value => Key;
+        public override CellEdit Edit => new CellEdit.Stored(Key, Storage);
     }
 }
 
@@ -164,7 +165,7 @@ public sealed class ForeignKeyPicker : IDisposable
 
     // What Enter writes, once the search for the text on screen has answered; null writes nothing. Typing on or closing
     // the picker meanwhile takes the Enter back.
-    public async Task<string?> ChooseAsync()
+    public async Task<CellEdit?> ChooseAsync()
     {
         if (_choosing)
         {
@@ -178,7 +179,7 @@ public sealed class ForeignKeyPicker : IDisposable
             search.Hurry();
             await search.Ended.ConfigureAwait(true);
             return !_disposed && ReferenceEquals(search, _search) && SelectedIndex >= 0
-                ? Entries[SelectedIndex].Value
+                ? Entries[SelectedIndex].Edit
                 : null;
         }
         finally
@@ -286,11 +287,12 @@ public sealed class ForeignKeyPicker : IDisposable
     {
         List<ForeignKeyPickerEntry> entries =
         [
-            .. found.Rows.Select(row => new ForeignKeyPickerEntry.Row(row.Key, Joined(row.Labels), row.Key == _current)),
+            .. found.Rows.Select(row =>
+                new ForeignKeyPickerEntry.Row(row.Key, Joined(row.Labels), row.Key == _current, row.Storage)),
         ];
         if (term.Length > 0 && found.AcceptsTypedKey && found.Rows.All(row => row.Key != term))
         {
-            entries.Insert(0, new ForeignKeyPickerEntry.Typed(term));
+            entries.Insert(0, new ForeignKeyPickerEntry.Typed(term, found.TypedKeyStorage));
         }
 
         return entries;
@@ -309,7 +311,14 @@ public sealed class ForeignKeyPicker : IDisposable
             return IndexOf(row => row.IsCurrent);
         }
 
-        return Entries[0] is ForeignKeyPickerEntry.Typed ? 0 : Math.Max(0, IndexOf(row => row.Key == term));
+        // A row found goes before the term as typed: MySQL and SQL Server match "vn" to VN but would store it as vn.
+        Func<ForeignKeyPickerEntry.Row, bool>[] wanted =
+        [
+            row => row.Key == term,
+            row => string.Equals(row.Key, term, StringComparison.OrdinalIgnoreCase),
+            _ => true,
+        ];
+        return wanted.Select(IndexOf).FirstOrDefault(index => index >= 0, 0);
     }
 
     private int IndexOf(Func<ForeignKeyPickerEntry.Row, bool> wanted)

@@ -181,9 +181,9 @@ public sealed partial class ForeignKeyPickerView : UserControl
 
     private async void ChooseSelected()
     {
-        if (await _picker.ChooseAsync() is { } value)
+        if (await _picker.ChooseAsync() is { } edit)
         {
-            _pick(new CellEdit.Text(value));
+            _pick(edit);
         }
     }
 
@@ -191,7 +191,7 @@ public sealed partial class ForeignKeyPickerView : UserControl
     {
         if (e.ClickedItem is ForeignKeyRowView row)
         {
-            _pick(new CellEdit.Text(row.Entry.Value));
+            _pick(row.Entry.Edit);
         }
     }
 
