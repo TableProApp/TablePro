@@ -179,8 +179,8 @@ impl SqlGrammar {
                 || (self == Self::Oracle && c == '#')
         };
         let folds = match self.lexes_like() {
+            _ if self.folds_to_upper_case() => name.chars().any(char::is_lowercase),
             Self::PostgreSql | Self::Cql => name.chars().any(char::is_uppercase),
-            Self::Oracle => name.chars().any(char::is_lowercase),
             _ => false,
         };
         start && chars.all(part) && !folds && !self.is_reserved(name)
@@ -302,10 +302,9 @@ mod tests {
     #[test]
     fn plain_names_stay_bare() {
         for grammar in SqlGrammar::SQL {
-            // Oracle stores a bare name in upper case.
-            let stored = |name: &str| match grammar {
-                SqlGrammar::Oracle => name.to_uppercase(),
-                _ => name.to_owned(),
+            let stored = |name: &str| match grammar.folds_to_upper_case() {
+                true => name.to_uppercase(),
+                false => name.to_owned(),
             };
             assert!(grammar.is_bare_identifier(&stored("users")), "{grammar:?}");
             assert!(grammar.is_bare_identifier(&stored("order_items_2")), "{grammar:?}");

@@ -273,6 +273,14 @@ fn snowflake_reads_double_slashes_as_a_comment_and_an_arrow_as_a_chain() {
         .map(|plan| plan.statements().len())
         .collect();
     assert_eq!(counts, BTreeSet::from([1, 2]));
+    let ends = |sql: &str| -> BTreeSet<usize> {
+        ScriptPlan::server_readings(sql, SqlGrammar::Snowflake)
+            .expect("few readings")
+            .map(|plan| plan.batches().iter().filter(|batch| !plan.chains_on(batch)).count())
+            .collect()
+    };
+    assert_eq!(ends(chain), BTreeSet::from([1]));
+    assert_eq!(ends("SHOW TABLES ->> SELECT 1; SELECT 2"), BTreeSet::from([2]));
     assert_eq!(access(chain, SqlGrammar::Snowflake), StatementAccess::Read);
     assert_eq!(
         access("SHOW TABLES ->> INSERT INTO t VALUES (1)", SqlGrammar::Snowflake),

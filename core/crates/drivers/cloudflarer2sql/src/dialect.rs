@@ -5,6 +5,9 @@
 //! `LIMIT`/`OFFSET` paging. There is no dedicated grammar variant yet, so
 //! it reuses the PostgreSQL grammar for lexing and history. The API takes
 //! no bound parameters, so every value is written inline as a literal.
+//!
+//! How it reads comments is not documented and was not measured. Nothing
+//! it runs writes, whatever a comment holds.
 
 use tablepro_core::column::{ColumnType, SqlExpression};
 use tablepro_core::dialect::{

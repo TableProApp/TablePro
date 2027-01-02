@@ -279,9 +279,9 @@ fn names_the_table(parts: &[&Ident], qualifiers: &[&Ident], schema: Option<&Iden
 }
 
 fn resolved_name(ident: &Ident, grammar: SqlGrammar) -> String {
-    match (ident.quote_style, grammar) {
+    match (ident.quote_style, grammar.lexes_like()) {
+        (None, _) if grammar.folds_to_upper_case() => ident.value.to_uppercase(),
         (None, SqlGrammar::PostgreSql | SqlGrammar::Cql) => ident.value.to_ascii_lowercase(),
-        (None, SqlGrammar::Oracle) => ident.value.to_uppercase(),
         _ => ident.value.clone(),
     }
 }
@@ -475,6 +475,31 @@ mod tests {
                 grammar: SqlGrammar::PostgreSql,
             })
         );
+    }
+
+    #[test]
+    fn a_bare_name_folds_as_the_engine_folds_it_and_a_quoted_one_stays() {
+        for (grammar, folded) in [
+            (SqlGrammar::PostgreSql, "users"),
+            (SqlGrammar::CockroachDb, "users"),
+            (SqlGrammar::KingbaseEs, "users"),
+            (SqlGrammar::Trino, "users"),
+            (SqlGrammar::Snowflake, "USERS"),
+            (SqlGrammar::Hana, "USERS"),
+            (SqlGrammar::Oracle, "USERS"),
+        ] {
+            let table = |sql| source_table(sql, grammar).map(|found| found.table).ok();
+            assert_eq!(
+                table("SELECT * FROM Users"),
+                Some(TableRef::unqualified(folded)),
+                "{grammar:?}"
+            );
+            assert_eq!(
+                table("SELECT * FROM \"Users\""),
+                Some(TableRef::unqualified("Users")),
+                "{grammar:?}"
+            );
+        }
     }
 
     #[test]

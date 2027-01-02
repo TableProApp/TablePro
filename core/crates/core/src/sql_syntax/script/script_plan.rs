@@ -19,6 +19,7 @@ pub struct ScriptPlan {
     batches: Vec<ScriptBatch>,
     diagnostics: Vec<ScriptDiagnostic>,
     batch_error: BatchErrorPolicy,
+    pipe_chains: bool,
 }
 
 impl ScriptPlan {
@@ -68,6 +69,7 @@ impl ScriptPlan {
             batches,
             diagnostics,
             batch_error,
+            pipe_chains: false,
         }
     }
 
@@ -135,6 +137,15 @@ impl ScriptPlan {
 
     pub fn batches(&self) -> &[ScriptBatch] {
         &self.batches
+    }
+
+    // Whether Snowflake's `->>` ends `batch`: a statement of its own to a gate, sent in one text with the next.
+    pub fn chains_on(&self, batch: &ScriptBatch) -> bool {
+        self.pipe_chains
+            && self
+                .tokens(batch.range.end..usize::MAX)
+                .find(|token| !token.kind.is_trivia())
+                .is_some_and(|token| token.kind == ScriptTokenKind::Semicolon && token.range.len() == "->>".len())
     }
 
     pub fn statements(&self) -> &[ScriptStatement] {
@@ -250,6 +261,7 @@ impl<'a> Builder<'a> {
             batches: self.batches,
             diagnostics: self.diagnostics,
             batch_error: self.rules.batch_error,
+            pipe_chains: self.rules.syntax.pipe_chains,
         };
         (plan, settled)
     }

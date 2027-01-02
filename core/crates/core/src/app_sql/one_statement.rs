@@ -1,6 +1,6 @@
 use super::AppSqlError;
 use crate::sql_syntax::SqlGrammar;
-use crate::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind, mysql_statements};
+use crate::sql_syntax::script::{ScriptPlan, ScriptTokenKind, mysql_statements};
 
 // What a statement of MySQL's that holds other statements opens with. Only the server knows where such a one ends.
 const MYSQL_BODY_OPENERS: [&str; 9] = [
@@ -8,30 +8,41 @@ const MYSQL_BODY_OPENERS: [&str; 9] = [
 ];
 
 // An app asks its own lexer what a text does before it sends it. Text the engine reads as more statements than the app
-// did would run ones nobody was asked about.
+// did would run ones nobody was asked about, so it is one statement only when every way a server may read it says so.
 pub fn one_statement(sql: &str, grammar: SqlGrammar) -> Result<(), AppSqlError> {
-    let plan = plan(sql, grammar);
-    let runs: u64 = plan.batches().iter().map(|batch| u64::from(batch.repeat.get())).sum();
-    let ends_on_the_server = || grammar.lexes_like() == SqlGrammar::MySql && mysql_statements(sql, &plan).is_none();
-    if runs <= 1 || (ends_on_the_server() && opens_mysql_body(sql, &plan)) {
-        return Ok(());
+    let one = |plan: ScriptPlan| {
+        let runs: u64 = plan
+            .batches()
+            .iter()
+            .filter(|batch| !plan.chains_on(batch))
+            .map(|batch| u64::from(batch.repeat.get()))
+            .sum();
+        let ends_on_the_server = || grammar.lexes_like() == SqlGrammar::MySql && mysql_statements(sql, &plan).is_none();
+        runs <= 1 || (ends_on_the_server() && opens_mysql_body(sql, &plan))
+    };
+    match ScriptPlan::server_readings(sql, grammar).is_some_and(|mut plans| plans.all(one)) {
+        true => Ok(()),
+        false => Err(AppSqlError::SeveralStatements),
     }
-    Err(AppSqlError::SeveralStatements)
 }
 
 // `condition` where it will stand, since what a text is hangs on what comes before it.
 pub(super) fn goes_on_after(condition: &str, grammar: SqlGrammar) -> Result<(), AppSqlError> {
     let ends = |kind| matches!(kind, ScriptTokenKind::Semicolon | ScriptTokenKind::Directive);
     let sql = format!("SELECT * FROM t WHERE {condition}");
-    match plan(&sql, grammar).tokens(0..sql.len()).any(|token| ends(token.kind)) {
-        true => Err(AppSqlError::ConditionEndsStatement),
-        false => Ok(()),
+    let goes_on = |plan: ScriptPlan| !plan.tokens(0..sql.len()).any(|token| ends(token.kind));
+    match ScriptPlan::server_readings(&sql, grammar).is_some_and(|mut plans| plans.all(goes_on)) {
+        true => Ok(()),
+        false => Err(AppSqlError::ConditionEndsStatement),
     }
 }
 
 pub(crate) fn ends_in_line_comment(sql: &str, grammar: SqlGrammar) -> bool {
-    let last = plan(sql, grammar).tokens(0..sql.len()).last();
-    last.is_some_and(|token| token.kind == ScriptTokenKind::LineComment)
+    let ends = |plan: ScriptPlan| {
+        let last = plan.tokens(0..sql.len()).last();
+        last.is_some_and(|token| token.kind == ScriptTokenKind::LineComment)
+    };
+    ScriptPlan::server_readings(sql, grammar).is_none_or(|mut plans| plans.any(ends))
 }
 
 fn opens_mysql_body(sql: &str, plan: &ScriptPlan) -> bool {
@@ -44,24 +55,9 @@ fn opens_mysql_body(sql: &str, plan: &ScriptPlan) -> bool {
         .any(|opener| word.eq_ignore_ascii_case(opener))
 }
 
-fn plan(sql: &str, grammar: SqlGrammar) -> ScriptPlan {
-    ScriptPlan::build(sql, grammar, LexicalSettings::default_for(grammar))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ALL: [SqlGrammar; 8] = [
-        SqlGrammar::PostgreSql,
-        SqlGrammar::MySql,
-        SqlGrammar::Sqlite,
-        SqlGrammar::MsSql,
-        SqlGrammar::ClickHouse,
-        SqlGrammar::DuckDb,
-        SqlGrammar::Cql,
-        SqlGrammar::Oracle,
-    ];
 
     fn refused(sql: &str, grammar: SqlGrammar) -> bool {
         one_statement(sql, grammar) == Err(AppSqlError::SeveralStatements)
@@ -82,8 +78,8 @@ mod tests {
 
     #[test]
     fn a_second_statement_is_refused_on_every_engine() {
-        for grammar in ALL {
-            let sql = match grammar {
+        for grammar in SqlGrammar::SQL {
+            let sql = match grammar.lexes_like() {
                 SqlGrammar::MsSql => "SELECT 1\nGO\nDROP TABLE t",
                 _ => "SELECT 1; DROP TABLE t",
             };
@@ -96,7 +92,7 @@ mod tests {
 
     #[test]
     fn one_statement_runs_with_what_stands_around_it() {
-        for grammar in ALL {
+        for grammar in SqlGrammar::SQL {
             for sql in [
                 "",
                 "SELECT 1",
@@ -136,6 +132,29 @@ mod tests {
             Ok(())
         );
         assert_eq!(one_statement("SELECT 1 -- ; SELECT 2\n", SqlGrammar::StarRocks), Ok(()));
+    }
+
+    #[test]
+    fn a_text_one_server_reads_as_two_statements_is_refused() {
+        for (sql, grammar) in [
+            (r"SELECT 'a\'; SELECT 2; -- '", SqlGrammar::MySql),
+            (r"SELECT 'a\'; SELECT 2; -- '", SqlGrammar::PostgreSql),
+            ("SELECT 1 -- one\r; SELECT 2", SqlGrammar::MySql),
+            ("SELECT 1 /* /* */ ; SELECT 2 -- */", SqlGrammar::Snowflake),
+        ] {
+            assert!(refused(sql, grammar), "{grammar:?} {sql:?}");
+        }
+        assert_eq!(
+            goes_on_after(r"a = 'a\'; SELECT 2; -- '", SqlGrammar::MySql),
+            Err(AppSqlError::ConditionEndsStatement)
+        );
+        assert_eq!(goes_on_after("a = ';'", SqlGrammar::MySql), Ok(()));
+    }
+
+    #[test]
+    fn a_snowflake_chain_is_one_statement() {
+        assert_eq!(one_statement("SHOW TABLES ->> SELECT 1", SqlGrammar::Snowflake), Ok(()));
+        assert!(refused("SHOW TABLES ->> SELECT 1; SELECT 2", SqlGrammar::Snowflake));
     }
 
     // The mysql client's split is not the server's here, so the driver sends the text whole and the server splits it.

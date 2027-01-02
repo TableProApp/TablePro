@@ -141,9 +141,8 @@ fn single_batch(query: &str, grammar: SqlGrammar) -> Result<String, ToolError> {
                 .batches()
                 .iter()
                 .filter(|batch| {
-                    query
-                        .get(batch.range.clone())
-                        .is_some_and(|text| !text.trim().is_empty())
+                    let text = query.get(batch.range.clone()).unwrap_or_default();
+                    !text.trim().is_empty() && !reading.chains_on(batch)
                 })
                 .count();
             batches <= 1
@@ -515,6 +514,9 @@ mod tests {
         assert!(single_batch(r"SELECT 'a\'; DELETE FROM orders; -- '", SqlGrammar::MySql).is_err());
         assert!(single_batch(r"SELECT 'a\'; DELETE FROM orders; -- '", SqlGrammar::PostgreSql).is_err());
         assert!(single_batch("SELECT 1 /*!50000 ; DELETE FROM orders */", SqlGrammar::MySql).is_err());
+        let chain = "SHOW TABLES ->> SELECT 1";
+        assert_eq!(single_batch(chain, SqlGrammar::Snowflake).ok().as_deref(), Some(chain));
+        assert!(single_batch("SHOW TABLES ->> SELECT 1; SELECT 2", SqlGrammar::Snowflake).is_err());
         assert_eq!(
             single_batch(r"SELECT 'C:\'", SqlGrammar::PostgreSql).ok().as_deref(),
             Some(r"SELECT 'C:\'")

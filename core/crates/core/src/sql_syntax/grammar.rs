@@ -117,6 +117,11 @@ impl SqlGrammar {
             other => other,
         }
     }
+
+    // What the engine makes of a name written without quotes, from its reference for Snowflake and SAP HANA.
+    pub(crate) const fn folds_to_upper_case(self) -> bool {
+        matches!(self, Self::Oracle | Self::Snowflake | Self::Hana)
+    }
 }
 
 #[cfg(test)]

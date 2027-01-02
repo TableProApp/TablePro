@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::RangeInclusive;
 
 use crate::sql_syntax::SqlGrammar;
@@ -131,23 +132,56 @@ pub(crate) enum Server {
     /// Cluster, which otherwise reads as the MySQL it is built on.
     MySql80Galera,
     MySql81Galera,
-    /// Runs every `/*! */` whatever version it names, and `/*T! */`. This
-    /// one knows the features a `/*T![feature] */` names, the next does not
-    /// and skips it.
-    TiDb,
-    TiDbWithoutFeatures,
+    /// Runs every `/*! */` whatever version it names, and `/*T! */`. It
+    /// skips a `/*T![feature] */` that names a feature it lacks.
+    TiDb(LackedFeatures),
+    /// Reads a statement that fails again with every `/*! */` a plain
+    /// comment (`ob_parser.cpp`, not measured).
+    OceanBase,
+}
+
+/// The features a TiDB server lacks of those a text names, each by its
+/// hash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(crate) struct LackedFeatures([Option<u64>; MAX_FEATURES]);
+
+impl LackedFeatures {
+    // One set for each mix of `features` a server can lack, the empty one first. `None` when that is too many.
+    fn every_mix(features: &BTreeSet<&[u8]>) -> Option<Vec<LackedFeatures>> {
+        if features.len() > MAX_FEATURES {
+            return None;
+        }
+        let mut mixes = vec![Self::default()];
+        for (slot, feature) in features.iter().enumerate() {
+            mixes.extend(mixes.clone().into_iter().map(|mut mix| {
+                mix.0[slot] = Some(feature_id(feature));
+                mix
+            }));
+        }
+        Some(mixes)
+    }
+
+    fn holds(&self, feature: &[u8]) -> bool {
+        self.0.contains(&Some(feature_id(feature)))
+    }
+}
+
+fn feature_id(feature: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    feature.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Server {
-    const ALL: [Server; 8] = [
+    // Every one but TiDB, which a text's own features make several of.
+    const ALL_BUT_TIDB: [Server; 7] = [
         Self::MySql80,
         Self::MySql81,
         Self::MariaDb,
         Self::MariaDbGalera,
         Self::MySql80Galera,
         Self::MySql81Galera,
-        Self::TiDb,
-        Self::TiDbWithoutFeatures,
+        Self::OceanBase,
     ];
 
     fn mariadb(self) -> bool {
@@ -155,7 +189,7 @@ impl Server {
     }
 
     fn tidb(self) -> bool {
-        matches!(self, Self::TiDb | Self::TiDbWithoutFeatures)
+        matches!(self, Self::TiDb(_))
     }
 
     fn galera(self) -> bool {
@@ -175,6 +209,10 @@ pub(crate) enum CommentRead {
 /// More versions than this in one text are more readings than worth
 /// trying, so the text counts as unreadable.
 const MAX_VERSIONS: usize = 16;
+
+/// A text that names more TiDB features counts as unreadable too: n of
+/// them are 2^n servers.
+const MAX_FEATURES: usize = 6;
 
 /// The bytes all readings of one text may lex between them, about a
 /// second's work, since Safe Mode reads a statement before it runs.
@@ -214,7 +252,7 @@ pub(crate) fn read_at(bytes: &[u8], reading: ServerReading) -> Option<CommentRea
         });
     };
     // MySQL knows no `/*M!`.
-    if mariadb_marker && !server.mariadb() {
+    if server == Server::OceanBase || (mariadb_marker && !server.mariadb()) {
         return None;
     }
     let Some((gate, digits)) = version_gate(after, server) else {
@@ -244,23 +282,24 @@ pub(crate) fn read_at(bytes: &[u8], reading: ServerReading) -> Option<CommentRea
 // `after` follows a `/*T!`. Digits there are code, unlike after `/*!`.
 fn tidb_comment(after: &[u8], server: Server) -> Option<CommentRead> {
     const MARKER_LEN: usize = 4;
-    if !server.tidb() {
+    let Server::TiDb(lacked) = server else {
         return None;
-    }
-    let features = after.first() == Some(&b'[');
-    if features && server == Server::TiDbWithoutFeatures {
-        return None;
-    }
-    let named = after
-        .iter()
-        .skip(1)
-        .take_while(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b','))
-        .count();
-    let content_start = match features && after.get(named + 1) == Some(&b']') {
-        true => MARKER_LEN + named + 2,
-        false => MARKER_LEN,
     };
-    Some(CommentRead::Runs { content_start })
+    let (features, list_len) = tidb_features(after).unwrap_or_default();
+    let known = !features.into_iter().any(|feature| lacked.holds(feature));
+    known.then_some(CommentRead::Runs {
+        content_start: MARKER_LEN + list_len,
+    })
+}
+
+// The names in the `[a,b]` that `after` opens with, and the list's length. TiDB takes any other list as code.
+fn tidb_features(after: &[u8]) -> Option<(Vec<&[u8]>, usize)> {
+    let list = after.strip_prefix(b"[")?;
+    let part = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$' | b',') || *b >= 0x80;
+    let len = list.iter().position(|b| !part(b))?;
+    let features: Vec<&[u8]> = list[..len].split(|b| *b == b',').collect();
+    let whole = list[len] == b']' && !features.iter().any(|feature| feature.is_empty());
+    whole.then_some((features, len + 2))
 }
 
 /// The version `after`'s leading digits gate the comment on, and how many
@@ -273,11 +312,11 @@ fn version_gate(after: &[u8], server: Server) -> Option<(u32, usize)> {
     }
     let six = digit(5)
         && match server {
-            Server::MySql80 | Server::MySql80Galera => false,
+            Server::MySql80 | Server::MySql80Galera | Server::TiDb(_) | Server::OceanBase => false,
             Server::MySql81 | Server::MySql81Galera => after
                 .get(6)
                 .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)),
-            Server::MariaDb | Server::MariaDbGalera | Server::TiDb | Server::TiDbWithoutFeatures => true,
+            Server::MariaDb | Server::MariaDbGalera => true,
         };
     let len = if six { 6 } else { 5 };
     let version = after[..len]
@@ -349,19 +388,30 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
         return Some(readings);
     }
     // A marker's reading turns on its opener, six digits and the byte
-    // after them, so markers alike there read alike.
-    let shapes: BTreeSet<&[u8]> = markers
-        .iter()
-        .filter_map(|&at| bytes.get(at..(at + 11).min(bytes.len())))
+    // after them, or its TiDB features, so markers alike there read alike.
+    let mut features = BTreeSet::new();
+    let mut shapes = BTreeSet::new();
+    for &at in &markers {
+        let named = bytes
+            .get(at..)
+            .and_then(|marker| tidb_features(marker.strip_prefix(b"/*T!")?));
+        let list_len = named.as_ref().map_or(0, |(_, len)| *len);
+        features.extend(named.into_iter().flat_map(|(names, _)| names));
+        shapes.extend(bytes.get(at..(at + 4 + list_len).max(at + 11).min(bytes.len())));
+    }
+    let tidb = LackedFeatures::every_mix(&features)?;
+    let servers: Vec<Server> = Server::ALL_BUT_TIDB
+        .into_iter()
+        .chain(tidb.into_iter().map(Server::TiDb))
         .collect();
     let mut versions = BTreeSet::from([0]);
     for shape in shapes.iter().filter(|shape| shape.get(2) != Some(&b'T')) {
         let marker_len = if shape.get(2) == Some(&b'M') { 4 } else { 3 };
         let after = shape.get(marker_len..).unwrap_or_default();
         versions.extend(
-            Server::ALL
-                .into_iter()
-                .filter_map(|server| version_gate(after, server).map(|(version, _)| version)),
+            servers
+                .iter()
+                .filter_map(|&server| version_gate(after, server).map(|(version, _)| version)),
         );
         if versions.len() > MAX_VERSIONS {
             return None;
@@ -370,7 +420,7 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
     // Two readings that read every marker, `$tag$`, name quote and empty
     // exponent alike lex the text alike.
     let mut seen = HashSet::new();
-    for server in Server::ALL {
+    for server in servers {
         for &version in &versions {
             for &quotes in &quotes {
                 if quotes == NameQuotes::Brackets && !server.mariadb() {
@@ -461,6 +511,8 @@ fn empty_exponents(bytes: &[u8], markers: &[usize]) -> Option<Vec<EmptyExponents
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TIDB: Server = Server::TiDb(LackedFeatures([None; MAX_FEATURES]));
 
     fn read(comment: &str, server: Server, version: u32) -> Option<CommentRead> {
         read_at(
@@ -569,26 +621,67 @@ mod tests {
             ("/*T!50000 x */", 4),
             ("/*T![ttl] x */", 9),
             ("/*T![ttl,auto_rand] x */", 19),
+            ("/*T![TTL$1] x */", 11),
+            // TiDB takes no blank and no empty name in the list, so the bracket is code.
+            ("/*T![ttl, auto_rand] x */", 4),
+            ("/*T![ttl,] x */", 4),
+            ("/*T![] x */", 4),
+            ("/*T![ttl", 4),
         ] {
             assert_eq!(
-                read(comment, Server::TiDb, 0),
+                read(comment, TIDB, 0),
                 Some(CommentRead::Runs { content_start }),
                 "{comment}"
             );
-            for server in [Server::MySql80, Server::MySql81, Server::MariaDb] {
+            for server in [Server::MySql80, Server::MySql81, Server::MariaDb, Server::OceanBase] {
                 assert_eq!(read(comment, server, 0), None, "{comment}");
             }
         }
-        assert_eq!(read("/*T![ttl] x */", Server::TiDbWithoutFeatures, 0), None);
+        assert_eq!(read("/*M! x */", TIDB, 0), None);
+        for comment in ["/*!99999 x */", "/*!999991 x */"] {
+            assert_eq!(
+                read(comment, TIDB, 0),
+                Some(CommentRead::Runs { content_start: 8 }),
+                "{comment}"
+            );
+        }
+    }
+
+    #[test]
+    fn tidb_runs_a_comment_when_it_has_every_feature_the_comment_names() {
+        let features = BTreeSet::from([b"auto_rand".as_slice(), b"ttl"]);
+        let mixes = LackedFeatures::every_mix(&features).unwrap_or_default();
+        let runs: Vec<[bool; 3]> = mixes
+            .into_iter()
+            .map(|lacked| {
+                ["/*T![ttl] x */", "/*T![auto_rand] x */", "/*T![auto_rand,ttl] x */"]
+                    .map(|comment| read(comment, Server::TiDb(lacked), 0).is_some())
+            })
+            .collect();
         assert_eq!(
-            read("/*T! x */", Server::TiDbWithoutFeatures, 0),
-            Some(CommentRead::Runs { content_start: 4 })
+            runs,
+            [
+                [true, true, true],
+                [true, false, false],
+                [false, true, false],
+                [false, false, false],
+            ]
         );
-        assert_eq!(read("/*M! x */", Server::TiDb, 0), None);
-        assert_eq!(
-            read("/*!99999 x */", Server::TiDb, 0),
-            Some(CommentRead::Runs { content_start: 8 })
-        );
+
+        let text = "SELECT 1 /*T![ttl] , 2 */ /*T![unknown_feature] , 3 */";
+        let readings = server_readings(text, SqlGrammar::MySql).unwrap_or_default();
+        let decided: HashSet<[bool; 2]> = readings
+            .iter()
+            .map(|&reading| [9, 26].map(|at| read_at(&text.as_bytes()[at..], reading).is_some()))
+            .collect();
+        assert_eq!(decided.len(), 4);
+    }
+
+    #[test]
+    fn oceanbase_may_take_every_executable_comment_for_a_plain_one() {
+        for comment in ["/*! x */", "/*!40101 x */", "/*M! x */", "/*T! x */"] {
+            assert_eq!(read(comment, Server::OceanBase, 0), None, "{comment}");
+        }
     }
 
     #[test]
@@ -615,6 +708,7 @@ mod tests {
                 vec![runs(8), runs(8)],
                 vec![runs(8), skipped],
                 vec![runs(8), runs(9)],
+                vec![None, None],
             ]
         );
         assert_eq!(
@@ -747,9 +841,11 @@ mod tests {
     #[test]
     fn too_many_readings_are_unreadable() {
         let versions: String = (0..20).map(|n| format!("/*!{} x */", 40_000 + n)).collect();
+        let features: String = (0..7).map(|n| format!("/*T![f{n}] x */")).collect();
         let long = format!("/*!40000 x */ /*M!40001 y */ '\"\\[' {}", "x".repeat(2 * 1024 * 1024));
 
         assert_eq!(server_readings(&versions, SqlGrammar::MySql), None);
+        assert_eq!(server_readings(&features, SqlGrammar::MySql), None);
         assert_eq!(server_readings(&long, SqlGrammar::MySql), None);
         assert!(server_readings(&"x".repeat(64 * 1024 * 1024), SqlGrammar::MySql).is_some());
     }
