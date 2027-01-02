@@ -94,7 +94,7 @@ nonisolated enum MySQLCommentRules: Sendable {
     }
 
     static func areAsked(of flavor: MySQLServerFlavor) -> Bool {
-        flavor == .mysql || flavor.isTiDB
+        flavor == .mysql || flavor.isTiDB || flavor.isStarRocks
     }
 
     var features: SQLLexicalFeatures {

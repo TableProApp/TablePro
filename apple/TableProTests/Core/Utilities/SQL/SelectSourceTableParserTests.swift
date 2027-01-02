@@ -265,6 +265,31 @@ struct SelectSourceTableParserTests {
         #expect(table("SELECT data #> '{a}' FROM events e WHERE 1") == "events")
     }
 
+    @Test("A comment the server runs as code blocks editing, and a plain one on StarRocks doesn't", arguments: [
+        "SELECT * FROM users /*! JOIN orders */",
+        "SELECT * FROM users /*!80000 JOIN orders */",
+        "SELECT * FROM users /*M! JOIN orders */",
+        "SELECT * FROM users /*T! JOIN orders */",
+        "SELECT /*! a.* FROM orders a, */ * FROM users",
+    ])
+    func executableComments(sql: String) {
+        func readings(_ type: DatabaseType, _ server: PluginSessionLexicalState) -> SQLLexicalReadings {
+            SQLLexicalResolver.readings(for: type, session: server)
+        }
+        #expect(table(sql, .mysql, readings: readings(.mysql, ServerLexicalFactsTests.mySQL)) == nil)
+        #expect(table(sql, .mysql, readings: readings(.starrocks, ServerLexicalFactsTests.starRocks)) == "users")
+    }
+
+    @Test("Dashes without a blank keep a result editable once StarRocks or OceanBase answered")
+    func dashesOnKnownServers() {
+        let sql = "SELECT * FROM users --all of them"
+        let starRocks = SQLLexicalResolver.readings(for: .starrocks, session: ServerLexicalFactsTests.starRocks)
+        #expect(table(sql, .mysql, readings: starRocks) == "users")
+        #expect(table(sql, .mysql, readings: SQLLexicalResolver.readings(for: .starrocks)) == nil)
+        let oceanBase = SQLLexicalResolver.readings(for: .oceanbase, session: ServerLexicalFactsTests.mySQL)
+        #expect(table("SELECT a--1 FROM users", .mysql, readings: oceanBase) == "users")
+    }
+
     /// ClickHouse spells line comments `#` and `//` and lands in `.generic`, which it shares with
     /// dialects that read both as operators. Guessing wrong would hide the real `FROM`.
     @Test("A generic-dialect # or // blocks editing rather than being guessed")

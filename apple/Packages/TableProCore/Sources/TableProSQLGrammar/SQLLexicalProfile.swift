@@ -327,7 +327,8 @@ public struct SQLLexicalProfile: Sendable, Hashable {
             undetermined: mySQLEmptyExponents.union([
                 .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .dashCommentsNeedWhitespace,
                 .executableComments, .carriageReturnEndsLineComments,
-            ])
+            ]),
+            decidedByServer: mySQLServerFacts
         )
         let sqliteFamily = SQLLexicalProfile(grammar: sqlite)
         let cqlFamily = SQLLexicalProfile(grammar: cql, undetermined: [.carriageReturnEndsLineComments])
@@ -379,7 +380,8 @@ public struct SQLLexicalProfile: Sendable, Hashable {
                 alternatives: [mySQL, doris],
                 undetermined: mySQLEmptyExponents.union([
                     .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .carriageReturnEndsLineComments,
-                ])
+                ]),
+                decidedByServer: mySQLServerFacts
             ),
             "Databend": SQLLexicalProfile(
                 grammar: databend,

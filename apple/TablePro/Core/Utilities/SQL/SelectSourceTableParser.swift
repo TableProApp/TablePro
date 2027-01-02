@@ -82,7 +82,7 @@ enum SelectSourceTableParser {
         private let hashCommentsAreAmbiguous: Bool
         private let slashCommentsAreAmbiguous: Bool
         private let dashCommentsAreAmbiguous: Bool
-        private let executableCommentsAreAmbiguous: Bool
+        private let runsExecutableComments: Bool
         private let nestedCommentsAreAmbiguous: Bool
         private let carriageReturnsAreAmbiguous: Bool
         private var index = 0
@@ -97,7 +97,7 @@ enum SelectSourceTableParser {
             hashCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .hashLineComments)
             slashCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .doubleSlashLineComments)
             dashCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .dashCommentsNeedWhitespace)
-            executableCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .executableComments)
+            runsExecutableComments = readings.all.contains { $0.contains(.executableComments) }
             nestedCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .nestedBlockComments)
             carriageReturnsAreAmbiguous = Self.readingsDisagree(readings, on: .carriageReturnEndsLineComments)
         }
@@ -261,7 +261,8 @@ enum SelectSourceTableParser {
         }
 
         // Reading a comment where the engine reads code, or the other way round, hides the real `FROM`, so the parse
-        // gives up. `#` is a comment on MySQL and an operator on PostgreSQL.
+        // gives up. `#` is a comment on MySQL and an operator on PostgreSQL, and the server's version decides whether
+        // it runs an executable comment.
         private func startsAmbiguousComment(at position: Int) -> Bool {
             switch units[position] {
             case 0x23:
@@ -273,12 +274,17 @@ enum SelectSourceTableParser {
             case 0x2F where unit(at: position + 1) == 0x2F:
                 return slashCommentsAreAmbiguous || lineCommentEndsAmbiguously(at: position)
             case 0x2F where unit(at: position + 1) == 0x2A:
-                return executableCommentsAreAmbiguous
-                    && SqlLexer.executableCommentOpenerLength(text, at: position, length: length) != nil
+                return runsExecutableComments && startsExecutableComment(at: position)
                     || nestedCommentsAreAmbiguous && blockCommentHoldsAnother(at: position)
             default:
                 return false
             }
+        }
+
+        // TiDB's own opener is `/*T!`.
+        private func startsExecutableComment(at position: Int) -> Bool {
+            SqlLexer.executableCommentOpenerLength(text, at: position, length: length) != nil
+                || unit(at: position + 2) == 0x54 && unit(at: position + 3) == 0x21
         }
 
         private func lineCommentEndsAmbiguously(at position: Int) -> Bool {

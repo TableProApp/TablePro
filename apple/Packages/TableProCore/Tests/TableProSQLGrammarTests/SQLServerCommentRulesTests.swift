@@ -43,6 +43,17 @@ struct SQLServerCommentRulesTests {
         #expect(try Self.statementCounts("SELECT 1 --1; SELECT 3", starRocks) == [1])
     }
 
+    @Test("StarRocks and OceanBase connections read comments their own way alone once the server answered")
+    func otherTypesOnceKnown() throws {
+        let starRocks = Self.readings("StarRocks", Self.starRocksServer)
+        #expect(try Self.statementCounts("SELECT 1 --1; SELECT 3", Self.readings("StarRocks", nil)) == [1, 2])
+        #expect(try Self.statementCounts("SELECT 1 --1; SELECT 3", starRocks) == [1])
+        #expect(try Self.statementCounts("SELECT 1 # 2; SELECT 3", starRocks) == [2])
+        let oceanBase = Self.readings("OceanBase", Self.mySQLServer)
+        #expect(try Self.statementCounts("SELECT 1 --1; SELECT 3", Self.readings("OceanBase", nil)) == [1, 2])
+        #expect(try Self.statementCounts("SELECT 1 --1; SELECT 3", oceanBase) == [2])
+    }
+
     @Test("Block comments nest on Doris, so they are read both ways until the server answers")
     func nestedBlockComments() throws {
         let sql = "SELECT 1 /* /* */; SELECT 2 -- */"

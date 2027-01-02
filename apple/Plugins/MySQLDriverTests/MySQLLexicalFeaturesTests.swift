@@ -27,9 +27,9 @@ struct MySQLCommentRulesTests {
         #expect(MySQLCommentRules(probeAnswer: answer) == nil)
     }
 
-    @Test("MySQL and TiDB are asked, and no rules are taken for granted before they answer")
+    @Test("MySQL, TiDB and StarRocks are asked, and no rules are taken for granted before they answer")
     func askedServers() {
-        for flavor in [MySQLServerFlavor.mysql, .tidb(version: nil)] {
+        for flavor in [MySQLServerFlavor.mysql, .tidb(version: nil), .starrocks] {
             #expect(MySQLCommentRules.areAsked(of: flavor))
             #expect(MySQLCommentRules.known(for: flavor) == nil)
         }
