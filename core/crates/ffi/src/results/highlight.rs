@@ -11,7 +11,7 @@ use super::find::text;
 use super::held_rows::{HeldRows, Pending};
 use super::value_kind::ValueKind;
 use crate::highlight::{HighlightColorTag, HighlightRuleRecord, rule_of};
-use crate::row_edits::{GridOverlay, PendingCell, PendingKind, StorageClass};
+use crate::row_edits::{GridOverlay, PendingCell, PendingKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct CellTint {
@@ -173,7 +173,7 @@ mod tests {
     use crate::filter::{FilterOpTag, FilterValueArg};
     use crate::highlight::{HighlightTargetTag, highlight_rule_new};
     use crate::results::ResultStore;
-    use crate::row_edits::{OverlayCell, OverlayRow};
+    use crate::row_edits::{OverlayCell, OverlayRow, StorageClass};
 
     fn set() -> Arc<ResultSet> {
         let columns: Arc<[ResultColumn]> = vec![

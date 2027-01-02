@@ -12,7 +12,7 @@ use super::{GridDateFormat, ResultSet};
 use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::masking::off_the_caller;
-use crate::row_edits::{GridOverlay, PendingCell, PendingKind, StorageClass};
+use crate::row_edits::{GridOverlay, PendingCell, PendingKind};
 
 // Past this many matches a search stops and says so, so a one-letter search of a million rows stays bounded.
 const MATCH_LIMIT: usize = 1_000_000;
@@ -169,7 +169,7 @@ mod tests {
 
     use super::*;
     use crate::results::ResultStore;
-    use crate::row_edits::{OverlayCell, OverlayRow};
+    use crate::row_edits::{OverlayCell, OverlayRow, StorageClass};
 
     fn set(rows: Vec<Vec<Value>>) -> Arc<ResultSet> {
         let columns: Arc<[ResultColumn]> = vec![

@@ -4,7 +4,7 @@ use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::document::OBJECT_ID_TYPE;
 use tablepro_core::edit::{
     CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, array_from_json, edit_text_with, parse_edit_text,
-    parse_edit_text_with, read_only_reason, read_only_reason_for, value_for_column,
+    parse_edit_text_with, parse_untyped_number, read_only_reason, read_only_reason_for, value_for_column,
 };
 use tablepro_core::export::value_to_text;
 use tablepro_core::hex::encode_lower;
@@ -111,6 +111,10 @@ impl StorageClass {
             Value::Int32(_) | Value::Int(_) | Value::UInt(_) => Self::Integer,
             Value::Float32(_) | Value::Float64(_) => Self::Real,
             Value::Text(_) => Self::Text,
+            // A DECIMAL column of SQLite keeps a number as one of the two above.
+            Value::Decimal(decimal) => {
+                parse_untyped_number(&decimal.to_string()).map_or(Self::Declared, |number| Self::of(&number))
+            }
             _ => Self::Declared,
         }
     }
@@ -124,7 +128,10 @@ fn kept_as(column: &ColumnInfo, text: &str, storage: StorageClass) -> Option<Val
     match storage {
         StorageClass::Declared => None,
         StorageClass::Integer => text.parse().ok().map(Value::Int),
-        StorageClass::Real => exact_float(text).map(Value::Float64),
+        // A key can be typed in another form than the double prints, such as 1.50.
+        StorageClass::Real => exact_float(text)
+            .or_else(|| text.parse().ok().filter(|real: &f64| real.is_finite()))
+            .map(Value::Float64),
         StorageClass::Text => Some(Value::Text(text.to_owned())),
     }
 }
@@ -554,6 +561,7 @@ mod tests {
             "a text key became a number"
         );
         assert_eq!(real, CellInput::Value(Value::Float64(1.5)));
+        assert_eq!(put(&loose, &stored("1.50", StorageClass::Real), None), real);
         for input in [&number, &text] {
             let pending = pending_cell(input, Some(&loose), None);
             assert_eq!(
@@ -574,6 +582,15 @@ mod tests {
             "the column's own type decides"
         );
         assert_eq!(pending_cell(&number, Some(&name), None).storage, StorageClass::Declared);
+    }
+
+    #[test]
+    fn a_decimal_key_is_stored_as_the_number_sqlite_keeps() {
+        let class = |text: &str| StorageClass::of(&Value::Decimal(text.parse().unwrap()));
+
+        assert_eq!(class("7"), StorageClass::Integer);
+        assert_eq!(class("7.50"), StorageClass::Real);
+        assert_eq!(class("NaN"), StorageClass::Declared);
     }
 
     #[test]

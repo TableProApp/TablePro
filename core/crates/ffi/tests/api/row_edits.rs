@@ -899,6 +899,8 @@ async fn a_picked_key_keeps_its_storage_class_in_a_column_of_no_declared_type() 
         &path,
         "CREATE TABLE a (id INTEGER PRIMARY KEY, name TEXT); \
          CREATE TABLE b (id INTEGER PRIMARY KEY, a_id REFERENCES a(id)); \
+         CREATE TABLE p (price DECIMAL(10, 2) PRIMARY KEY); \
+         CREATE TABLE q (id INTEGER PRIMARY KEY, price REFERENCES p(price)); \
          INSERT INTO a VALUES (5, 'Ada'); INSERT INTO b VALUES (1, NULL)",
         "b",
     )
@@ -916,6 +918,15 @@ async fn a_picked_key_keeps_its_storage_class_in_a_column_of_no_declared_type() 
         value: found.rows[0].key.clone(),
         storage: found.rows[0].storage,
     };
+    let prices = TableName {
+        schema: None,
+        name: "q".to_owned(),
+    };
+    let keys = session.table_keys(prices, None).await.unwrap();
+    let price = session
+        .foreign_key_lookup(keys, "price".to_owned(), "7".to_owned(), None, None)
+        .await
+        .unwrap();
 
     set(&editor, &shown, 0, 1, picked.clone());
     editor.insert_row().unwrap();
@@ -930,6 +941,8 @@ async fn a_picked_key_keeps_its_storage_class_in_a_column_of_no_declared_type() 
     session.close().await.unwrap();
 
     assert_eq!(found.typed_key_storage, StorageClass::Integer);
+    assert!(price.rows.is_empty() && price.accepts_typed_key);
+    assert_eq!(price.typed_key_storage, StorageClass::Integer);
     assert_eq!(classes, ["integer", "integer"]);
 }
 
