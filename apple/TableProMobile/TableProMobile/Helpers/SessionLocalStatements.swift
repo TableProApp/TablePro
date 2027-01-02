@@ -60,9 +60,13 @@ nonisolated enum SessionLocalStatements {
 
     // A statement that leaves the session as a fresh connection would not have it: a write (the classifier counts SET,
     // USE, CREATE TEMPORARY, CALL and DECLARE as writes), a transaction statement, or anything `effect` sees.
-    static func changesSession(_ statements: [String], databaseType: DatabaseType) -> Bool {
+    static func changesSession(
+        _ statements: [String],
+        databaseType: DatabaseType,
+        session: SQLSessionLexicalFacts? = nil
+    ) -> Bool {
         statements.contains { statement in
-            SQLWriteClassifier.isWriteQuery(statement, databaseType: databaseType)
+            SQLWriteClassifier.isWriteQuery(statement, databaseType: databaseType, session: session)
                 || sessionKeywords.contains(ExportSnapshotStatements.leadingKeyword(of: statement))
                 || effect(of: [statement], databaseType: databaseType) != Effect()
                 || assignsSessionState(statement, databaseType: databaseType)

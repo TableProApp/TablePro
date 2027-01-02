@@ -15,18 +15,40 @@ public struct SQLLexicalProfile: Sendable, Hashable {
 
     public let undetermined: SQLLexicalGrammar
 
+    // The facts that tell ``grammar`` and ``alternatives`` apart and never change while a connection lasts: StarRocks
+    // and Doris answer a connection whose type is MySQL. Until the driver settles all of them a gate reads every one.
+    public let decidedByServer: SQLLexicalGrammar
+
+    private let readingsByServer: [SQLLexicalGrammar: [SQLLexicalGrammar]]
+
     /// Every combination of the undetermined facts over ``grammar`` and each alternative, ``grammar`` first.
     public let readings: [SQLLexicalGrammar]
 
     public init(
         grammar: SQLLexicalGrammar,
         alternatives: [SQLLexicalGrammar] = [],
-        undetermined: SQLLexicalGrammar = []
+        undetermined: SQLLexicalGrammar = [],
+        decidedByServer: SQLLexicalGrammar = []
     ) {
         self.grammar = grammar
         self.alternatives = alternatives
         self.undetermined = undetermined
+        self.decidedByServer = decidedByServer
         self.readings = Self.readings(of: grammar, alternatives: alternatives, undetermined: undetermined)
+        let open = undetermined.subtracting(decidedByServer)
+        let bases = decidedByServer.isEmpty ? [] : [grammar] + alternatives
+        self.readingsByServer = Dictionary(
+            bases.map { ($0.intersection(decidedByServer), Self.readings(of: $0, alternatives: [], undetermined: open)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    // Narrower than ``readings`` only once `session` settled every fact in ``decidedByServer`` as a known server does.
+    public func readings(for session: SQLSessionLexicalFacts?) -> [SQLLexicalGrammar] {
+        guard !decidedByServer.isEmpty, let session, session.determined.isSuperset(of: decidedByServer) else {
+            return readings
+        }
+        return readingsByServer[session.enabled.intersection(decidedByServer)] ?? readings
     }
 
     private static func readings(
@@ -127,6 +149,15 @@ public struct SQLLexicalProfile: Sendable, Hashable {
         .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .backtickQuotes, .hashLineComments,
         .executableComments, .dashCommentsNeedWhitespace, .delimiterDirective, .compoundStatementBodies,
     ]
+
+    // StarRocks 3.5.21 and 4.1.10, measured: `#` starts no comment, `--` needs no whitespace after it, `/*! */` is a
+    // plain comment and a carriage return ends `--`. The rest is MySQL's.
+    static let starRocks: SQLLexicalGrammar = mySQL
+        .subtracting([.hashLineComments, .executableComments, .dashCommentsNeedWhitespace])
+        .union(.carriageReturnEndsLineComments)
+
+    // Doris 2.1.7 and 4.1.6, measured: as StarRocks, but block comments nest and `#` is an error.
+    static let doris: SQLLexicalGrammar = starRocks.union(.nestedBlockComments)
 
     /// SQLite 3.54, measured: brackets and backticks quote identifiers, `]]` does not escape, a backslash is literal,
     /// a Tcl-style `$name(...)` parameter swallows quotes and semicolons, and only a line feed ends `--`. From its
@@ -243,6 +274,10 @@ public struct SQLLexicalProfile: Sendable, Hashable {
         .pointedExponentSignsNeedNoDigits, .emptyExponentsEndInOneCharacterTokens,
     ]
 
+    static let mySQLServerFacts: SQLLexicalGrammar = [
+        .hashLineComments, .dashCommentsNeedWhitespace, .executableComments, .nestedBlockComments,
+    ]
+
     /// DynamoDB, from the driver's statement forms: a request is `<Action> {JSON}`, and a backslash escapes inside a
     /// JSON string. PartiQL, the other form, documents only a doubled quote, so plain ANSI is kept as an alternative
     /// and a gate reads both. Not measured.
@@ -269,7 +304,8 @@ public struct SQLLexicalProfile: Sendable, Hashable {
             let folded = SQLLexicalProfile(
                 grammar: profile.grammar,
                 alternatives: profile.alternatives,
-                undetermined: profile.undetermined.union(keywordFolds)
+                undetermined: profile.undetermined.union(keywordFolds),
+                decidedByServer: profile.decidedByServer
             )
             return (typeId, folded)
         })
@@ -277,9 +313,14 @@ public struct SQLLexicalProfile: Sendable, Hashable {
 
     private static let measuredProfiles: [String: SQLLexicalProfile] = {
         let postgreSQLFamily = SQLLexicalProfile(grammar: postgreSQL, undetermined: [.backslashEscapesInSingleQuotes])
+        // OceanBase 4.3.5 answers a MySQL connection too and ends `--` at a carriage return, measured.
         let mySQLFamily = SQLLexicalProfile(
             grammar: mySQL,
-            undetermined: mySQLEmptyExponents.union([.backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes])
+            alternatives: [starRocks, doris],
+            undetermined: mySQLEmptyExponents.union([
+                .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .carriageReturnEndsLineComments,
+            ]),
+            decidedByServer: mySQLServerFacts
         )
         let mySQLCompatible = SQLLexicalProfile(
             grammar: mySQL,
@@ -318,14 +359,28 @@ public struct SQLLexicalProfile: Sendable, Hashable {
             ),
             "MySQL": SQLLexicalProfile(
                 grammar: mySQL,
+                alternatives: [starRocks, doris],
                 undetermined: mySQLEmptyExponents.union([
                     .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .taggedDollarQuotes,
-                ])
+                    .carriageReturnEndsLineComments,
+                ]),
+                decidedByServer: mySQLServerFacts
             ),
             "MariaDB": mySQLFamily,
-            "TiDB": mySQLCompatible,
+            "TiDB": SQLLexicalProfile(
+                grammar: mySQL,
+                alternatives: [starRocks, doris],
+                undetermined: mySQLCompatible.undetermined,
+                decidedByServer: mySQLServerFacts
+            ),
             "OceanBase": mySQLCompatible,
-            "StarRocks": mySQLCompatible,
+            "StarRocks": SQLLexicalProfile(
+                grammar: starRocks,
+                alternatives: [mySQL, doris],
+                undetermined: mySQLEmptyExponents.union([
+                    .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .carriageReturnEndsLineComments,
+                ])
+            ),
             "Databend": SQLLexicalProfile(
                 grammar: databend,
                 undetermined: [

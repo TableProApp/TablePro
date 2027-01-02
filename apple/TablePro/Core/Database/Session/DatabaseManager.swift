@@ -36,6 +36,7 @@ final class DatabaseManager: ObservableObject {
     /// All active connection sessions
     internal(set) var activeSessions: [UUID: ConnectionSession] = [:] {
         didSet {
+            ServerLexicalFacts.shared.follow(activeSessions, after: oldValue)
             if Set(oldValue.keys) != Set(activeSessions.keys) {
                 connectionListVersion &+= 1
             }

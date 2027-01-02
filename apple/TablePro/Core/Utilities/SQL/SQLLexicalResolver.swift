@@ -1,11 +1,12 @@
 import Foundation
+import os
 import TableProPluginKit
 import TableProSQLGrammar
 import TableProSQLQuoting
 
 // The one place a connection is matched to its grammar: the curated table, which wins for every engine TablePro ships;
 // else what the plugin declares; then what the driver read from its session, which only chooses how a script is split
-// for execution. The gates read every reading whatever the session says.
+// for execution. The gates read every reading whatever the session says, but for what its server decides for good.
 enum SQLLexicalResolver {
     static func readings(
         for databaseType: DatabaseType,
@@ -17,6 +18,35 @@ enum SQLLexicalResolver {
             declared: declaredGrammar(for: databaseType),
             session: session.map(SQLSessionLexicalFacts.init(pluginState:))
         )
+    }
+
+    // What every gate reads text with: the facts the server behind this connection settled, every reading until it did.
+    static func readings(
+        for databaseType: DatabaseType,
+        connectionId: UUID,
+        servers: ServerLexicalFacts = .shared
+    ) -> SQLLexicalReadings {
+        guard decidesByServer(databaseType) else { return readings(for: databaseType) }
+        return readings(for: databaseType, session: servers.state(of: connectionId))
+    }
+
+    // For a caller that names no connection: what any server this type is connected to now may read.
+    static func readings(
+        inUseFor databaseType: DatabaseType,
+        servers: ServerLexicalFacts = .shared
+    ) -> SQLLexicalReadings {
+        let unsettled = readings(for: databaseType)
+        guard decidesByServer(databaseType) else { return unsettled }
+        let states = servers.states(of: databaseType)
+        guard !states.isEmpty else { return unsettled }
+        return SQLLexicalReadings(
+            execution: unsettled.execution,
+            all: states.flatMap { readings(for: databaseType, session: $0).all }
+        )
+    }
+
+    static func decidesByServer(_ databaseType: DatabaseType) -> Bool {
+        SQLLexicalProfile.curated(forDatabaseTypeId: databaseType.rawValue)?.decidedByServer.isEmpty == false
     }
 
     // The grammar a script is split with for execution on `connectionId`, with the driver's session facts applied.
@@ -109,11 +139,56 @@ enum SQLLexicalResolver {
 
 extension DatabaseType {
     var lexicalReadings: SQLLexicalReadings {
-        SQLLexicalResolver.readings(for: self)
+        SQLLexicalResolver.readings(inUseFor: self)
     }
 
     // The grammar this engine is split with when no session says otherwise.
     var lexicalGrammar: SQLLexicalGrammar {
-        lexicalReadings.execution
+        SQLLexicalResolver.readings(for: self).execution
+    }
+}
+
+// The session driver of each open connection, for a gate that runs off the main actor. It is asked each time, since a
+// driver that reconnects on its own may reach another server.
+final class ServerLexicalFacts: Sendable {
+    private struct Entry: Sendable {
+        let databaseType: DatabaseType
+        let driver: any DatabaseDriver
+    }
+
+    static let shared = ServerLexicalFacts()
+
+    private let entries = OSAllocatedUnfairLock<[UUID: Entry]>(initialState: [:])
+
+    func follow(_ sessions: [UUID: ConnectionSession], after previous: [UUID: ConnectionSession]) {
+        for connectionId in Set(previous.keys).union(sessions.keys)
+        where sessions[connectionId]?.driver !== previous[connectionId]?.driver {
+            let session = sessions[connectionId]
+            follow(session?.driver, databaseType: session?.connection.type, connectionId: connectionId)
+        }
+    }
+
+    func follow(_ driver: (any DatabaseDriver)?, databaseType: DatabaseType?, connectionId: UUID) {
+        var entry: Entry?
+        if let driver, let databaseType, SQLLexicalResolver.decidesByServer(databaseType) {
+            entry = Entry(databaseType: databaseType, driver: driver)
+        }
+        // The old entry leaves the lock with this value, since releasing it may free the driver.
+        let released = entries.withLock { [entry] entries -> Entry? in
+            let old = entries[connectionId]
+            entries[connectionId] = entry
+            return old
+        }
+        withExtendedLifetime(released) {}
+    }
+
+    func state(of connectionId: UUID) -> PluginSessionLexicalState? {
+        entries.withLock { $0[connectionId]?.driver }?.sessionLexicalState
+    }
+
+    func states(of databaseType: DatabaseType) -> [PluginSessionLexicalState?] {
+        entries.withLock { entries in
+            entries.values.filter { $0.databaseType == databaseType }.map(\.driver)
+        }.map(\.sessionLexicalState)
     }
 }

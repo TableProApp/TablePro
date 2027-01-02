@@ -383,6 +383,17 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     private var _noBackslashEscapes: Bool?
 
+    // Nil until the server behind this connection answered how it reads comments, and where it would not say.
+    var commentRules: MySQLCommentRules? {
+        stateLock.withLock { _commentRules }
+    }
+
+    private var _commentRules: MySQLCommentRules?
+
+    func adopt(commentRules: MySQLCommentRules?) {
+        stateLock.withLock { _commentRules = commentRules }
+    }
+
     private func recordTransactionState(on mysql: UnsafeMutablePointer<MYSQL>) {
         var serverStatus: UInt32 = 0
         guard mariadb_get_info(mysql, MARIADB_CONNECTION_SERVER_STATUS, &serverStatus) == 0 else { return }
@@ -1578,7 +1589,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             logger.warning("Result set truncated at \(outcome.keptRows) rows")
             rows.removeLast(rows.count - outcome.keptRows)
         }
-        let endsAtCap = stoppedEarly && mysqlMayStopAtRowCap(query, flavor: sessionFlavor)
+        let endsAtCap = stoppedEarly && mysqlMayStopAtRowCap(query, flavor: sessionFlavor, comments: commentRules)
         if stoppedEarly {
             if endsAtCap, !sessionFlavor.dropsIdleSessionOnKillQuery {
                 killStatementOnServer(on: mysql, generation: generation)
@@ -1756,7 +1767,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         if truncated {
             logger.warning("Result set truncated at \(outcome.keptRows) rows")
         }
-        let endsAtCap = stoppedEarly && mysqlMayStopAtRowCap(query, flavor: sessionFlavor)
+        let endsAtCap = stoppedEarly && mysqlMayStopAtRowCap(query, flavor: sessionFlavor, comments: commentRules)
         if stoppedEarly {
             if endsAtCap, !sessionFlavor.dropsIdleSessionOnKillQuery {
                 killStatementOnServer(on: mysql, generation: generation)
