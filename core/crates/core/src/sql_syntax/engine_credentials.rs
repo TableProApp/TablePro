@@ -147,8 +147,9 @@ const MYSQL: CredentialRules = CredentialRules {
 };
 
 // StarRocks speaks MySQL, so it keeps the user and password statements, and adds its own: the external catalogs,
-// resources, repositories, storage volumes and routine loads that hold cloud or broker credentials in their
-// properties, and the FILES() table function, broker LOAD and EXPORT that reach external storage with an access key.
+// resources, external tables, repositories, storage volumes, routine loads, security integrations, group providers
+// and AI providers that hold cloud, broker or provider credentials in their properties, and the FILES() table
+// function, broker LOAD and EXPORT that reach external storage with an access key.
 const STARROCKS: CredentialRules = CredentialRules {
     statement_prefixes: &[
         &["CREATE", "USER"],
@@ -158,13 +159,21 @@ const STARROCKS: CredentialRules = CredentialRules {
         &["CREATE", "EXTERNAL", "CATALOG"],
         &["ALTER", "CATALOG"],
         &["CREATE", "RESOURCE"],
+        &["CREATE", "EXTERNAL", "RESOURCE"],
         &["ALTER", "RESOURCE"],
+        &["CREATE", "EXTERNAL", "TABLE"],
         &["CREATE", "REPOSITORY"],
         &["CREATE", "READ", "ONLY", "REPOSITORY"],
         &["CREATE", "STORAGE", "VOLUME"],
         &["ALTER", "STORAGE", "VOLUME"],
         &["CREATE", "ROUTINE", "LOAD"],
         &["ALTER", "ROUTINE", "LOAD"],
+        &["CREATE", "SECURITY", "INTEGRATION"],
+        &["ALTER", "SECURITY", "INTEGRATION"],
+        &["CREATE", "GROUP", "PROVIDER"],
+        &["ALTER", "GROUP", "PROVIDER"],
+        &["CREATE", "AI", "PROVIDER"],
+        &["ALTER", "AI", "PROVIDER"],
         &["LOAD", "LABEL"],
         &["EXPORT"],
     ],
