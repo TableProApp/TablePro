@@ -7351,6 +7351,15 @@ New fingerprint: {2}</value>
   <data name="PlanTreeMode" xml:space="preserve">
     <value>Tree</value>
   </data>
+  <data name="PlanDiagramMode" xml:space="preserve">
+    <value>Diagram</value>
+  </data>
+  <data name="PlanDiagramName" xml:space="preserve">
+    <value>Query plan diagram</value>
+  </data>
+  <data name="PlanNodeActualTime" xml:space="preserve">
+    <value>{0:N2} ms</value>
+  </data>
   <data name="PlanRawMode" xml:space="preserve">
     <value>Raw</value>
   </data>
