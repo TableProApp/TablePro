@@ -3559,6 +3559,54 @@ New fingerprint: {2}</value>
   <data name="ApplyFilterButton.Content" xml:space="preserve">
     <value>Apply</value>
   </data>
+  <data name="FilterPresetsButton.Content" xml:space="preserve">
+    <value>Presets</value>
+  </data>
+  <data name="FilterPresetDefaultLabel" xml:space="preserve">
+    <value>{0} (default)</value>
+  </data>
+  <data name="FilterPresetDefault" xml:space="preserve">
+    <value>Default filter</value>
+  </data>
+  <data name="FilterIsDefault.Text" xml:space="preserve">
+    <value>Default filter</value>
+  </data>
+  <data name="FilterPresetsUnchanged" xml:space="preserve">
+    <value>Your presets weren't changed. {0}</value>
+  </data>
+  <data name="FilterPresetSaveCurrent" xml:space="preserve">
+    <value>Save filter as preset...</value>
+  </data>
+  <data name="FilterPresetSetDefault" xml:space="preserve">
+    <value>Open this table with the applied filter</value>
+  </data>
+  <data name="FilterPresetClearDefault" xml:space="preserve">
+    <value>Remove default filter</value>
+  </data>
+  <data name="FilterPresetManage" xml:space="preserve">
+    <value>Manage presets</value>
+  </data>
+  <data name="FilterPresetRename" xml:space="preserve">
+    <value>Rename...</value>
+  </data>
+  <data name="FilterPresetDelete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="FilterPresetSaveTitle" xml:space="preserve">
+    <value>Save filter preset</value>
+  </data>
+  <data name="FilterPresetSaveAction" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="FilterPresetRenameTitle" xml:space="preserve">
+    <value>Rename filter preset</value>
+  </data>
+  <data name="FilterPresetRenameAction" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="FilterPresetNamePlaceholder" xml:space="preserve">
+    <value>Preset name</value>
+  </data>
   <data name="FilterOp_Equal" xml:space="preserve">
     <value>equals</value>
   </data>

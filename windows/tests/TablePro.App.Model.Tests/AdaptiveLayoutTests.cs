@@ -45,6 +45,12 @@ public sealed class AdaptiveLayoutTests
         Assert.Equal(beside, AdaptiveLayout.FormStatusBeside(width));
 
     [Theory]
+    [InlineData(444, true)]
+    [InlineData(443, false)]
+    public void TheFilterCommandsTakeTheirOwnLineWhereTheyDoNotFit(double width, bool beside) =>
+        Assert.Equal(beside, AdaptiveLayout.FilterCommandsBeside(width, 8, [120, 100, 110, 90]));
+
+    [Theory]
     [InlineData(600, 100, 200, 60, 100, 200, 60)]
     [InlineData(330, 50, 400, 60, 50, 220, 60)]
     [InlineData(330, 400, 400, 60, 135, 135, 60)]

@@ -146,7 +146,7 @@ public sealed class GridFindTests
             var read = Assert.Single(again.Rules("id:a.main.", "public", "orders"));
             Assert.True(read.SameAs(rule));
             Assert.Equal([null, "public"], again.Schemas("id:a.main."));
-            again.KeepTables("id:a.main.", "public", []);
+            again.SetRules("id:a.main.", "public", "orders", []);
             Assert.Empty(again.Rules("id:a.main.", "public", "orders"));
             again.ForgetScopes("id:a.");
             Assert.Empty(again.Rules("id:a.main.", null, "users"));

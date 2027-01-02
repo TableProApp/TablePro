@@ -81,38 +81,76 @@
             </Button>
         </Grid>
 
-        <Grid x:Name="Footer" Grid.Row="3" ColumnSpacing="8" Visibility="Collapsed">
+        <Grid
+            x:Name="Footer"
+            Grid.Row="3"
+            ColumnSpacing="8"
+            RowSpacing="4"
+            SizeChanged="OnFooterSizeChanged"
+            Visibility="Collapsed">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="MatchColumn" Width="Auto" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="CommandsColumn" Width="*" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <!-- Shown once two conditions meet, and only where the engine has OR. -->
             <ComboBox
                 x:Uid="FilterMatch"
                 x:Name="MatchBox"
                 AutomationProperties.AutomationId="FilterMatch"
                 SelectionChanged="OnMatchChanged"
+                SizeChanged="OnFooterSizeChanged"
                 Visibility="Collapsed">
                 <ComboBoxItem x:Uid="FilterMatchAll" AutomationProperties.AutomationId="FilterMatchAll" />
                 <ComboBoxItem x:Uid="FilterMatchAny" AutomationProperties.AutomationId="FilterMatchAny" />
             </ComboBox>
-            <Button
-                x:Uid="ApplyFilterButton"
-                x:Name="ApplyButton"
-                Grid.Column="2"
-                AutomationProperties.AutomationId="ApplyFilterButton"
-                Click="OnApply"
-                IsEnabled="False"
-                Style="{StaticResource AccentButtonStyle}" />
-            <Button
-                x:Uid="ClearFilterButton"
-                x:Name="ClearButton"
-                Grid.Column="3"
-                AutomationProperties.AutomationId="ClearFilterButton"
-                Click="OnClear"
-                IsEnabled="False" />
+            <DropDownButton
+                x:Uid="FilterPresetsButton"
+                x:Name="PresetsButton"
+                Grid.Column="1"
+                AutomationProperties.AutomationId="FilterPresetsButton"
+                SizeChanged="OnFooterSizeChanged"
+                Visibility="Collapsed">
+                <DropDownButton.Flyout>
+                    <MenuFlyout x:Name="PresetsMenu" Opening="OnPresetsMenuOpening" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
+            <Grid x:Name="Commands" Grid.Column="2" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Uid="FilterIsDefault"
+                    x:Name="IsDefaultText"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="FilterIsDefault"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Uid="ApplyFilterButton"
+                    x:Name="ApplyButton"
+                    Grid.Column="1"
+                    AutomationProperties.AutomationId="ApplyFilterButton"
+                    Click="OnApply"
+                    IsEnabled="False"
+                    SizeChanged="OnFooterSizeChanged"
+                    Style="{StaticResource AccentButtonStyle}" />
+                <Button
+                    x:Uid="ClearFilterButton"
+                    x:Name="ClearButton"
+                    Grid.Column="2"
+                    AutomationProperties.AutomationId="ClearFilterButton"
+                    Click="OnClear"
+                    IsEnabled="False"
+                    SizeChanged="OnFooterSizeChanged" />
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>
