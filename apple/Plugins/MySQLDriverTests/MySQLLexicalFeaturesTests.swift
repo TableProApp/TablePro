@@ -27,10 +27,15 @@ struct MySQLCommentRulesTests {
         #expect(MySQLCommentRules(probeAnswer: answer) == nil)
     }
 
-    @Test("A server that only says it is MySQL has to be asked")
+    @Test("MySQL and TiDB are asked, and no rules are taken for granted before they answer")
     func askedServers() {
-        #expect(MySQLCommentRules.known(for: .mysql) == nil)
+        for flavor in [MySQLServerFlavor.mysql, .tidb(version: nil)] {
+            #expect(MySQLCommentRules.areAsked(of: flavor))
+            #expect(MySQLCommentRules.known(for: flavor) == nil)
+        }
+        #expect(!MySQLCommentRules.areAsked(of: .mariadb))
         #expect(MySQLCommentRules.known(for: .mariadb) == .mySQL)
+        #expect(MySQLCommentRules.known(for: .oceanbase(version: nil)) == .mySQL)
     }
 
     @Test("The session reports the comment rules only once they are known")

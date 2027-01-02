@@ -84,12 +84,17 @@ nonisolated enum MySQLCommentRules: Sendable {
         }
     }
 
-    // Nil where the server has to be asked: a banner that names no fork is what StarRocks and Doris send too.
+    // Nil where the server has to be asked: a banner that names no fork is what StarRocks and Doris send too, and iOS
+    // takes TiDB from the connection's type.
     static func known(for flavor: MySQLServerFlavor) -> MySQLCommentRules? {
         switch flavor {
-        case .mariadb, .tidb, .oceanbase: .mySQL
-        case .mysql, .databend, .starrocks: nil
+        case .mariadb, .oceanbase: .mySQL
+        case .mysql, .tidb, .databend, .starrocks: nil
         }
+    }
+
+    static func areAsked(of flavor: MySQLServerFlavor) -> Bool {
+        flavor == .mysql || flavor.isTiDB
     }
 
     var features: SQLLexicalFeatures {

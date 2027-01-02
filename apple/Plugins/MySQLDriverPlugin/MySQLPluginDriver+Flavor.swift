@@ -123,7 +123,7 @@ extension MySQLPluginDriver {
         on connection: MariaDBPluginConnection,
         deadline: MySQLConnectDeadline
     ) async throws -> MySQLCommentRules? {
-        guard flavor == .mysql else { return MySQLCommentRules.known(for: flavor) }
+        guard MySQLCommentRules.areAsked(of: flavor) else { return MySQLCommentRules.known(for: flavor) }
         return MySQLCommentRules(
             probeAnswer: try await probeRows(MySQLCommentRules.probe, on: connection, deadline: deadline)?
                 .first?.first?.asText

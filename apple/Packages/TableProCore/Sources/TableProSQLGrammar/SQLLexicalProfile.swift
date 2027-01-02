@@ -16,7 +16,7 @@ public struct SQLLexicalProfile: Sendable, Hashable {
     public let undetermined: SQLLexicalGrammar
 
     // The facts that tell ``grammar`` and ``alternatives`` apart and never change while a connection lasts: StarRocks
-    // and Doris answer a connection whose type is MySQL. Until the driver settles all of them a gate reads every one.
+    // and Doris answer a connection whose type is MySQL.
     public let decidedByServer: SQLLexicalGrammar
 
     private let readingsByServer: [SQLLexicalGrammar: [SQLLexicalGrammar]]

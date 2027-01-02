@@ -120,6 +120,16 @@ nonisolated final class MySQLDriver: DatabaseDriver, SessionDatabaseReporting, C
         }
     }
 
+    // The connection's type alone names OceanBase, and its comment rules are taken from that, so another server is refused.
+    static func isOceanBase(identity: [String?]) -> Bool {
+        guard identity.count == 2 else { return false }
+        return MySQLFlavorResolution.oceanbaseFlavor(versionComment: identity[0], serverVersion: identity[1]) != nil
+    }
+
+    static var notOceanBaseMessage: String {
+        String(localized: "This server did not identify as OceanBase. Check the host and port of its MySQL mode tenant.")
+    }
+
     // A database names another one's tables, as `otherdb.` in the editor does; nil reads the session's.
     static func tableListStatement(for databaseType: DatabaseType, banner: String?, database: String? = nil) -> String {
         let flavor = serverFlavor(for: databaseType, banner: banner)
@@ -925,6 +935,14 @@ private actor MySQLActor {
             Self.clientCharacterSet(on: handle) ?? mysql_character_set_name(handle).map { String(cString: $0) }
         )
 
+        if databaseType == .oceanbase {
+            let identity = firstRow(of: MySQLFlavorResolution.oceanbaseProbe, on: handle)
+            guard MySQLDriver.isOceanBase(identity: identity) else {
+                mysql_close(handle)
+                throw MySQLError.connectionFailed(MySQLDriver.notOceanBaseMessage)
+            }
+        }
+
         let banner = mysql_get_server_info(handle).map { String(cString: $0) }
         let sessionFlavor = MySQLDriver.serverFlavor(for: databaseType, banner: banner)
         // TiDB's handshake carries only the low 32 bits of its connection id.
@@ -934,7 +952,7 @@ private actor MySQLActor {
         errorLanguage = MariaDBCharacterSet.errorLanguage(on: handle)
         tlsServerName = serverName
         flavor = sessionFlavor
-        commentRules = sessionFlavor == .mysql
+        commentRules = MySQLCommentRules.areAsked(of: sessionFlavor)
             ? MySQLCommentRules(probeAnswer: firstValue(of: MySQLCommentRules.probe, on: handle))
             : MySQLCommentRules.known(for: sessionFlavor)
         self.mysql = handle
@@ -973,11 +991,15 @@ private actor MySQLActor {
     }
 
     private func firstValue(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) -> String? {
+        firstRow(of: probe, on: handle).first ?? nil
+    }
+
+    private func firstRow(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) -> [String?] {
         guard mysql_real_query(handle, probe, UInt(probe.utf8.count)) == 0,
-              let result = mysql_store_result(handle) else { return nil }
+              let result = mysql_store_result(handle) else { return [] }
         defer { mysql_free_result(result) }
-        guard let row = mysql_fetch_row(result), let value = row[0] else { return nil }
-        return String(cString: value)
+        guard let row = mysql_fetch_row(result) else { return [] }
+        return (0..<Int(mysql_num_fields(result))).map { column in row[column].map { String(cString: $0) } }
     }
 
     private struct Endpoint: Sendable {
