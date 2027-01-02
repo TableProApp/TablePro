@@ -81,6 +81,7 @@ public sealed partial class ObjectSidebar
             if (entry.Kind is ObjectKind.Table or ObjectKind.PartitionedTable)
             {
                 menu.Items.Add(ObjectMenuItem("ObjectMenuImportCsv", Symbol.Import, async () => await _commands.ImportCsvAsync(entry).ConfigureAwait(true)));
+                menu.Items.Add(ObjectMenuItem("ObjectMenuImportXlsx", Symbol.Import, async () => await _commands.ImportXlsxAsync(entry).ConfigureAwait(true)));
                 if (_commands.Abilities.CreateTable)
                 {
                     menu.Items.Add(ObjectMenuItem("ObjectMenuNewTable", Symbol.Add, () => _commands.NewTable(entry.Schema)));
