@@ -5,6 +5,7 @@
 
 import AppKit
 @testable import TablePro
+import TableProTextEngine
 import Testing
 
 @MainActor
@@ -289,5 +290,157 @@ struct AIEditorContextMenuTests {
         try perform("Share Query…", in: menu)
 
         #expect(shared == ["SELECT id"])
+    }
+
+    private struct RenderedMenuRow {
+        let isSeparator: Bool
+        let label: String
+    }
+
+    private static func renderedMenuRows() -> [RenderedMenuRow] {
+        let popupWindows = NSApp.windows.filter { window in
+            window.isVisible && String(describing: type(of: window)).contains("PopupMenu")
+        }
+        guard let popupWindow = popupWindows.last, let contentView = popupWindow.contentView else {
+            return []
+        }
+        var rows: [RenderedMenuRow] = []
+        collectMenuRows(in: contentView, into: &rows)
+        return rows
+    }
+
+    private static func collectMenuRows(in view: NSView, into rows: inout [RenderedMenuRow]) {
+        if String(describing: type(of: view)) == "NSContextMenuItemView" {
+            let labels = collectTextLabels(in: view)
+            rows.append(RenderedMenuRow(isSeparator: labels.isEmpty, label: labels.joined(separator: " / ")))
+            return
+        }
+        for subview in view.subviews {
+            collectMenuRows(in: subview, into: &rows)
+        }
+    }
+
+    private static func collectTextLabels(in view: NSView) -> [String] {
+        var labels: [String] = []
+        if let field = view as? NSTextField, !field.stringValue.isEmpty {
+            labels.append(field.stringValue)
+        }
+        for subview in view.subviews {
+            labels.append(contentsOf: collectTextLabels(in: subview))
+        }
+        return labels
+    }
+
+    @MainActor
+    private final class PopupMenuCapture: NSObject {
+        weak var menu: NSMenu?
+        let deadline: TimeInterval
+        var rows: [RenderedMenuRow] = []
+
+        init(menu: NSMenu, timeout: TimeInterval = 2.0) {
+            self.menu = menu
+            self.deadline = ProcessInfo.processInfo.systemUptime + timeout
+        }
+
+        @objc func poll(_ timer: Timer) {
+            let captured = AIEditorContextMenuTests.renderedMenuRows()
+            guard !captured.isEmpty || ProcessInfo.processInfo.systemUptime >= deadline else { return }
+            rows = captured
+            timer.invalidate()
+            menu?.cancelTrackingWithoutAnimation()
+        }
+    }
+
+    private func openContextMenuAndCaptureRows(
+        _ menu: AIEditorContextMenu,
+        on textView: TextView,
+        in window: NSWindow
+    ) throws -> [RenderedMenuRow] {
+        textView.menu = menu
+        let point = NSPoint(x: 40, y: 40)
+        let event = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        ))
+        let resolved = try #require(textView.menu(for: event))
+        #expect(resolved === menu)
+
+        let capture = PopupMenuCapture(menu: resolved)
+        let timer = Timer(
+            timeInterval: 0.02,
+            target: capture,
+            selector: #selector(PopupMenuCapture.poll(_:)),
+            userInfo: nil,
+            repeats: true
+        )
+        RunLoop.main.add(timer, forMode: .common)
+        defer { timer.invalidate() }
+        // Call popUpContextMenu directly so the menu tracks even when the test host app is inactive.
+        NSMenu.popUpContextMenu(resolved, with: event, for: textView)
+        return capture.rows
+    }
+
+    @Test("Rendered context menu on TextView has no doubled, leading, or trailing separator")
+    func renderedPopupSeparatorsStayWellFormed() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 400, height: 300),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let textView = TextView(string: "SELECT id FROM users")
+        textView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        window.contentView = textView
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(textView)
+        defer {
+            textView.menu = nil
+            window.orderOut(nil)
+        }
+
+        let scenarios: [(String, String, Bool, AIQueryActionAvailability)] = [
+            ("default", "SELECT id FROM users", true, .hidden),
+            ("with AI", "SELECT id FROM users", true, available()),
+            ("blocked run", "SELECT id FROM users", false, .hidden),
+            ("empty editor", "", false, .hidden)
+        ]
+
+        // Reuse one menu instance across opens, matching how SQLEditorCoordinator installs AIEditorContextMenu.
+        let menu = AIEditorContextMenu(title: "")
+        menu.selection = { EditorContextSelection(selectedRange: NSRange(location: 0, length: 0), contextClickWord: nil) }
+        menu.onRun = {}
+        menu.supportsExplain = { true }
+        menu.onExplain = {}
+        menu.onAIAction = { _ in }
+        menu.onFormatSQL = { _ in }
+        menu.onSaveAsFavorite = { _ in }
+        menu.onShareQuery = { _ in }
+        menu.foldStateAtCursor = { false }
+        menu.onToggleFold = {}
+
+        for (label, text, canRun, ai) in scenarios {
+            textView.string = text
+            menu.fullText = { text }
+            menu.canRun = { canRun }
+            menu.aiAvailability = { ai }
+            menu.foldStateAtCursor = { text.isEmpty ? nil : false }
+
+            let rows = try openContextMenuAndCaptureRows(menu, on: textView, in: window)
+            let summary = rows.map { $0.isSeparator ? "---" : $0.label }.joined(separator: " | ")
+
+            #expect(!rows.isEmpty, "\(label): expected AppKit popup menu rows")
+            #expect(rows.first?.isSeparator == false, "\(label): leading separator in [\(summary)]")
+            #expect(rows.last?.isSeparator == false, "\(label): trailing separator in [\(summary)]")
+            let hasDoubledSeparator = zip(rows, rows.dropFirst()).contains { $0.isSeparator && $1.isSeparator }
+            #expect(!hasDoubledSeparator, "\(label): doubled separator in [\(summary)]")
+        }
     }
 }
