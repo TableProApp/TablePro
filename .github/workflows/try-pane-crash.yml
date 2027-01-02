@@ -1,0 +1,125 @@
+name: Try the pane crash
+
+on:
+  push:
+    branches: ['try/win-pane-crash-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  loop:
+    name: Pane loop (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, rid: win-arm64, platform: ARM64, arch: arm64 }
+          - { name: x64, runner: windows-2025, target: x86_64-pc-windows-msvc, rid: win-x64, platform: x64, arch: x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      RUSTFLAGS: -D warnings
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-${{ matrix.target }}
+          save-if: false
+      - name: Drop the emptied DuckDB sources
+        run: rm -rf "target/${{ matrix.target }}/duckdb-sources" target/duckdb-sources
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: ${{ matrix.target }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish the app with Native AOT
+        working-directory: windows
+        run: |
+          dotnet publish src/TablePro.App -c Release -r "${{ matrix.rid }}" -p:Platform="${{ matrix.platform }}" \
+            -p:CargoProfile=dev -o "$RUNNER_TEMP/app"
+          cp "$(find src/TablePro.App/bin -path '*native*' -name TablePro.pdb | head -1)" "$RUNNER_TEMP/app/"
+      - name: Build the UI tests
+        working-directory: windows
+        run: dotnet build tests/TablePro.App.UITests
+      - name: Prepare the desktop
+        shell: pwsh
+        run: |
+          . windows/ci/desktop.ps1
+          Clear-FirstLogon
+          Block-Wsl
+          Set-Display 1920 1080
+          Set-DragFullWindows
+      - name: Keep full crash dumps
+        shell: pwsh
+        run: |
+          $folder = "$env:RUNNER_TEMP/crash-dumps"
+          New-Item -ItemType Directory -Path $folder -Force | Out-Null
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\TablePro.exe'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -Value $folder -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -Value 6 -PropertyType DWord -Force | Out-Null
+      # Names only. A full dump holds the values of the app's own environment.
+      - name: Variables the app would inherit
+        run: env | cut -d= -f1 | sort | tr '\n' ' '
+      - name: Loop
+        id: loop
+        working-directory: windows
+        run: |
+          export TABLEPRO_APP="$RUNNER_TEMP/app/TablePro.exe"
+          unset ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN GITHUB_TOKEN GH_TOKEN
+          end=$((SECONDS + 80 * 60)); runs=0; failed=0
+          count() { ls "$RUNNER_TEMP"/crash-dumps/TablePro.exe.*.dmp 2>/dev/null | wc -l; }
+          while [ $SECONDS -lt $end ] && [ "$(count)" -lt 3 ]; do
+            runs=$((runs + 1)); before=$(count)
+            dotnet test --no-build --project tests/TablePro.App.UITests \
+              --filter-method "*InANarrowWindowTheObjectPaneOpensOverTheTabsAndClosesOnAPick" > "$RUNNER_TEMP/one.log" 2>&1 \
+              || { failed=$((failed + 1)); echo "run $runs: a test failed"; tail -30 "$RUNNER_TEMP/one.log"; }
+            [ $runs = 1 ] && tail -8 "$RUNNER_TEMP/one.log"
+            [ "$(count)" -gt "$before" ] && echo "run $runs: crash at $(date -u +%T)"
+            [ $((runs % 10)) = 0 ] && echo "$runs runs, $(count) dumps, $failed failed"
+          done
+          echo "TOTAL $runs runs (light and dark each), $(count) dumps, $failed failed"
+          echo "dumps=$(count)" >> "$GITHUB_OUTPUT"
+      - name: Read the dumps
+        if: ${{ !cancelled() && steps.loop.outputs.dumps != '0' }}
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\${{ matrix.arch }}\cdb.exe"
+          if (-not (Test-Path $cdb)) { Write-Output "no cdb at $cdb"; exit 0 }
+          $symbols = "$env:RUNNER_TEMP\app;srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols"
+          foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP/crash-dumps" -Filter '*.dmp') {
+            Write-Output "==== $($dump.Name)"
+            & $cdb -z $dump.FullName -y $symbols -c '.lines -e; !analyze -v; .ecxr; kn 80; ~*kn 40; q' |
+              Out-File "$($dump.FullName).txt" -Encoding utf8
+            Get-Content "$($dump.FullName).txt" -TotalCount 400
+          }
+          exit 0
+      - name: Keep the dumps
+        if: ${{ !cancelled() && steps.loop.outputs.dumps != '0' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pane-crash-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/crash-dumps
+            ${{ runner.temp }}/app/TablePro.exe
+            ${{ runner.temp }}/app/TablePro.pdb
+          retention-days: 3
