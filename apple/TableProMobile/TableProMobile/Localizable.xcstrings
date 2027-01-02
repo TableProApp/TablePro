@@ -77515,6 +77515,46 @@
         }
       }
     },
+    "This server did not identify as OceanBase. Check the host and port of its MySQL mode tenant." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur ne s’est pas identifié comme OceanBase. Vérifiez l’hôte et le port de son locataire en mode MySQL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 서버가 OceanBase로 식별되지 않았습니다. MySQL 모드 테넌트의 호스트와 포트를 확인하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sunucu kendini OceanBase olarak tanıtmadı. MySQL modundaki kiracısının sunucusunu ve portunu kontrol edin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ này không tự nhận là OceanBase. Hãy kiểm tra máy chủ và cổng của tenant ở chế độ MySQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器未表明自己是 OceanBase。请检查其 MySQL 模式租户的主机和端口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此伺服器未表明為 OceanBase。請檢查其 MySQL 模式租用戶的主機和連接埠。"
+          }
+        }
+      }
+    },
     "This server has no password set for the default user. Clear the Password field." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

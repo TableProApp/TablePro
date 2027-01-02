@@ -61,11 +61,13 @@ internal actor DefaultExecutionGate: ExecutionGate {
         let level = await safeModeLevelResolver(request.connectionId)
         let caps = request.capabilities
 
-        let tier = request.sql.map { QueryClassifier.classifyTier($0, databaseType: request.databaseType) }
+        let databaseType = request.databaseType
+        let readings = SQLLexicalResolver.readings(for: databaseType, connectionId: request.connectionId)
+        let tier = request.sql.map { QueryClassifier.classifyTier($0, databaseType: databaseType, readings: readings) }
         let isDestructive = request.kind.declaresDestructive
-            || request.sql.map { ExternalStatementGate.isDestructive($0, databaseType: request.databaseType) } == true
+            || request.sql.map { QueryClassifier.isDangerousQuery($0, databaseType: databaseType, readings: readings) } == true
         let isMultiStatement = request.sql.map {
-            QueryClassifier.isMultiStatement($0, databaseType: request.databaseType)
+            QueryClassifier.isMultiStatement($0, databaseType: databaseType, readings: readings)
         } ?? false
         let effectiveWrite = await resolveEffectiveWrite(request, tier: tier)
 
@@ -157,8 +159,11 @@ internal actor DefaultExecutionGate: ExecutionGate {
     private func readOnlyFunctionRefusal(_ request: OperationRequest, sql: String) async -> OperationDecision? {
         let policy = await readOnlyFunctionPolicyResolver(request.connectionId, request.databaseType)
         guard policy.functionsCanWrite else { return nil }
-        var callsFunction = ReadOnlyFunctionCalls.callsUnlistedFunction(sql, databaseType: request.databaseType)
-        if !callsFunction, let reading = ReadOnlyFunctionCalls.bareNameReading(sql, databaseType: request.databaseType),
+        let databaseType = request.databaseType
+        let readings = SQLLexicalResolver.readings(for: databaseType, connectionId: request.connectionId)
+        var callsFunction = ReadOnlyFunctionCalls.callsUnlistedFunction(sql, databaseType: databaseType, readings: readings)
+        if !callsFunction,
+           let reading = ReadOnlyFunctionCalls.bareNameReading(sql, databaseType: databaseType, readings: readings),
            !reading.namesNothing {
             callsFunction = await bareNameCallResolver(request, reading)
         }

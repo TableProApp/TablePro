@@ -491,7 +491,9 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
         guard holdsOwnTransaction || joinsUserTransaction else { return }
         let endedBefore = lock.withLock { fileEndedTransaction }
         let mayEnd = Self.transactionEndKeywords.contains(keyword) || Self.ddlKeywords.contains(keyword)
-        let writes = endedBefore && SQLWriteClassifier.isWriteQuery(statement, databaseType: databaseType)
+        let writes = endedBefore && SQLWriteClassifier.isWriteQuery(
+            statement, databaseType: databaseType, session: driver.settledLexicalFacts
+        )
         guard mayEnd || writes, await driver.sessionTransactionState() == .idle else { return }
         lock.withLock {
             if endedBefore {

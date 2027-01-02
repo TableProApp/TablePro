@@ -404,7 +404,7 @@ struct ExternalStatementGateTests {
     func filteredWriteIsNotDestructive(sql: String) {
         #expect(refusal(statement(sql, allowsDestructive: false)) == nil)
         #expect(throws: ExternalStatementGateError.invalidArgument(ExternalStatementGate.notDestructiveRefusal)) {
-            try ExternalStatementGate.requireDestructive(sql, databaseType: .postgresql)
+            try ExternalStatementGate.requireDestructive(sql, databaseType: .postgresql, connectionId: UUID())
         }
     }
 
@@ -425,7 +425,7 @@ struct ExternalStatementGateTests {
         let classification = try ExternalStatementGate.classify(statement("DROP TABLE users"))
         #expect(classification.tier == .destructive)
         #expect(refusal(statement("DELETE FROM users")) == nil)
-        try ExternalStatementGate.requireDestructive("DELETE FROM users", databaseType: .postgresql)
+        try ExternalStatementGate.requireDestructive("DELETE FROM users", databaseType: .postgresql, connectionId: UUID())
     }
 
     // MARK: - Consent
@@ -436,13 +436,16 @@ struct ExternalStatementGateTests {
         let write = QueryClassifier.classify("UPDATE users SET a = 1", databaseType: .postgresql)
 
         #expect(!ExternalStatementGate.requiresUserConsent(
-            classification: read, sql: "SELECT 1", databaseType: .postgresql, safeModeLevel: .silent
+            classification: read, sql: "SELECT 1", databaseType: .postgresql, connectionId: UUID(),
+            safeModeLevel: .silent
         ))
         #expect(ExternalStatementGate.requiresUserConsent(
-            classification: write, sql: "UPDATE users SET a = 1", databaseType: .postgresql, safeModeLevel: .alert
+            classification: write, sql: "UPDATE users SET a = 1", databaseType: .postgresql, connectionId: UUID(),
+            safeModeLevel: .alert
         ))
         #expect(ExternalStatementGate.requiresUserConsent(
-            classification: read, sql: "SELECT 1", databaseType: .postgresql, safeModeLevel: .alertFull
+            classification: read, sql: "SELECT 1", databaseType: .postgresql, connectionId: UUID(),
+            safeModeLevel: .alertFull
         ))
     }
 
@@ -481,7 +484,8 @@ struct ExternalStatementGateTests {
     func destructiveAlwaysAsks(sql: String) {
         let classification = QueryClassifier.classify(sql, databaseType: .postgresql)
         #expect(ExternalStatementGate.requiresUserConsent(
-            classification: classification, sql: sql, databaseType: .postgresql, safeModeLevel: .silent
+            classification: classification, sql: sql, databaseType: .postgresql, connectionId: UUID(),
+            safeModeLevel: .silent
         ))
     }
 }

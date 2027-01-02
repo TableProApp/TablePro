@@ -20,8 +20,12 @@ enum DataCommand: Equatable, Sendable {
 // release adds commands: a schema, privilege, session, transaction or server command, and any command a reader cannot
 // name, is refused.
 extension QueryClassifier {
-    static func isDataStatement(_ sql: String, databaseType: DatabaseType) -> Bool {
-        if let answer = isSQLDataStatement(sql, databaseType: databaseType) { return answer }
+    static func isDataStatement(
+        _ sql: String,
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> Bool {
+        if let answer = isSQLDataStatement(sql, databaseType: databaseType, readings: readings) { return answer }
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: databaseType)
         let listed = snapshot?.capabilities.dataCommands ?? []
         if databaseType == .surrealdb {
