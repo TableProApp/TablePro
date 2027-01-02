@@ -64,8 +64,12 @@ enum QueryClassifier {
 
     // Nil on an engine with a query language of its own, Cypher, KafkaQL or a shell: which of its commands define,
     // grant or set the session is not a SQL question.
-    static func isSQLDataStatement(_ sql: String, databaseType: DatabaseType) -> Bool? {
-        let readings = databaseType.lexicalReadings
+    static func isSQLDataStatement(
+        _ sql: String,
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> Bool? {
+        let readings = readings ?? databaseType.lexicalReadings
         guard (PluginMetadataRegistry.shared.snapshot(for: databaseType)?.editorLanguage ?? .sql) == .sql,
               documentStoreClassification(sql, databaseType: databaseType, readings: readings) == nil,
               redisClassification(sql, databaseType: databaseType) == nil
@@ -92,8 +96,8 @@ enum QueryClassifier {
         }
     }
 
-    static func isWriteQuery(_ sql: String, databaseType: DatabaseType) -> Bool {
-        let readings = databaseType.lexicalReadings
+    static func isWriteQuery(_ sql: String, databaseType: DatabaseType, readings: SQLLexicalReadings? = nil) -> Bool {
+        let readings = readings ?? databaseType.lexicalReadings
         return classify(sql, databaseType: databaseType, readings: readings) { $0.tier != .safe }.tier != .safe
     }
 
@@ -119,8 +123,8 @@ enum QueryClassifier {
         )
     }
 
-    static func classifyTier(_ sql: String, databaseType: DatabaseType) -> QueryTier {
-        let readings = databaseType.lexicalReadings
+    static func classifyTier(_ sql: String, databaseType: DatabaseType, readings: SQLLexicalReadings? = nil) -> QueryTier {
+        let readings = readings ?? databaseType.lexicalReadings
         return classify(sql, databaseType: databaseType, readings: readings) { $0.tier == .destructive }.tier
     }
 

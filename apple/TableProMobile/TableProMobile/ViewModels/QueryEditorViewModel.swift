@@ -3,6 +3,7 @@ import os
 import TableProDatabase
 import TableProModels
 import TableProQuery
+import TableProSQLGrammar
 
 @MainActor
 @Observable
@@ -166,10 +167,13 @@ final class QueryEditorViewModel {
     func resultsExportSource(
         databaseType: DatabaseType,
         runsReadOnly: Bool,
-        reproducible: Bool
+        reproducible: Bool,
+        session: SQLSessionLexicalFacts? = nil
     ) throws(ClipboardExporter.IncompleteValues) -> ResultsExportSource {
         if reproducible,
-           let statement = Self.rerunnableStatement(sentStatements, databaseType: databaseType, runsReadOnly: runsReadOnly) {
+           let statement = Self.rerunnableStatement(
+               sentStatements, databaseType: databaseType, runsReadOnly: runsReadOnly, session: session
+           ) {
             return .rerun(statement)
         }
         return .buffered(try ExportRowSet(columns: buffer.columns, cells: buffer.window.rows.map(\.cells)))
@@ -177,10 +181,15 @@ final class QueryEditorViewModel {
 
     // `runsReadOnly`: the driver runs the statement in the engine's read-only mode. The classifier alone is not enough,
     // since `SELECT post_payment(42)` reads as a read and its function writes, so without that mode nothing runs twice.
-    nonisolated static func rerunnableStatement(_ sent: [String], databaseType: DatabaseType, runsReadOnly: Bool) -> String? {
+    nonisolated static func rerunnableStatement(
+        _ sent: [String],
+        databaseType: DatabaseType,
+        runsReadOnly: Bool,
+        session: SQLSessionLexicalFacts? = nil
+    ) -> String? {
         guard runsReadOnly, sent.count == 1, let statement = sent.first,
               !statement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !SQLWriteClassifier.isWriteQuery(statement, databaseType: databaseType) else { return nil }
+              !SQLWriteClassifier.isWriteQuery(statement, databaseType: databaseType, session: session) else { return nil }
         return statement
     }
 

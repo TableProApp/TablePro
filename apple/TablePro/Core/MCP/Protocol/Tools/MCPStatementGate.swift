@@ -16,7 +16,8 @@ enum MCPStatementGate {
         context: MCPRequestContext
     ) throws -> QueryClassification {
         // The caller lowering its own reach, so its refusal names the request rather than the connection.
-        if readOnly, QueryClassifier.classify(sql, databaseType: meta.databaseType).tier != .safe {
+        let readings = SQLLexicalResolver.readings(for: meta.databaseType, connectionId: meta.connectionId)
+        if readOnly, QueryClassifier.classify(sql, databaseType: meta.databaseType, readings: readings).tier != .safe {
             throw MCPToolExecutionError.denied(Self.readOnlyRefusal)
         }
 
@@ -58,7 +59,11 @@ enum MCPStatementGate {
 
     // confirm_destructive_operation runs only what `classify` refuses to every other tool.
     static func requireDestructive(sql: String, meta: ToolConnectionMetadata) throws {
-        try translating { try ExternalStatementGate.requireDestructive(sql, databaseType: meta.databaseType) }
+        try translating {
+            try ExternalStatementGate.requireDestructive(
+                sql, databaseType: meta.databaseType, connectionId: meta.connectionId
+            )
+        }
     }
 
     static let confirmToolAlternative = String(localized: "Use confirm_destructive_operation for it.")
@@ -189,6 +194,7 @@ enum MCPStatementGate {
             kind: pending.kind,
             sql: pending.gradedSQL,
             databaseType: meta.databaseType,
+            connectionId: meta.connectionId,
             safeModeLevel: meta.safeModeLevel
         )
     }
@@ -204,6 +210,7 @@ enum MCPStatementGate {
             classification: classification,
             sql: sql,
             databaseType: meta.databaseType,
+            connectionId: meta.connectionId,
             safeModeLevel: meta.safeModeLevel
         )
     }

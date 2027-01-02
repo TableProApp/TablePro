@@ -74,7 +74,9 @@ struct ConfirmDestructiveOperationChatTool: ChatTool {
                     allowsMultiStatement: capabilities.contains(.mayRunMultiStatement)
                 )
             )
-            try ExternalStatementGate.requireDestructive(query, databaseType: meta.databaseType)
+            try ExternalStatementGate.requireDestructive(
+                query, databaseType: meta.databaseType, connectionId: connectionId
+            )
         } catch let refusal as ExternalStatementGateError {
             return ChatToolResult(content: refusal.errorDescription ?? "", isError: true)
         }

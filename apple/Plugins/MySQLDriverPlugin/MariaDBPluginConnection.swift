@@ -379,6 +379,17 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     private var _noBackslashEscapes: Bool?
 
+    // Nil until the server behind this connection answered how it reads comments, and where it would not say.
+    var commentRules: MySQLCommentRules? {
+        stateLock.withLock { _commentRules }
+    }
+
+    private var _commentRules: MySQLCommentRules?
+
+    func adopt(commentRules: MySQLCommentRules?) {
+        stateLock.withLock { _commentRules = commentRules }
+    }
+
     private func recordTransactionState(on mysql: UnsafeMutablePointer<MYSQL>) {
         var serverStatus: UInt32 = 0
         guard mariadb_get_info(mysql, MARIADB_CONNECTION_SERVER_STATUS, &serverStatus) == 0 else { return }

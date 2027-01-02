@@ -25,19 +25,29 @@ internal enum ReadOnlyFunctionCalls {
         SQLReadOnlyFunctionCalls.builtins(forDatabaseTypeId: databaseType.rawValue)
     }
 
-    static func callsUnlistedFunction(_ sql: String, databaseType: DatabaseType) -> Bool {
+    static func callsUnlistedFunction(
+        _ sql: String,
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> Bool {
         SQLReadOnlyFunctionCalls.callsUnlistedFunction(
             sql,
             databaseTypeId: databaseType.rawValue,
-            readings: databaseType.lexicalReadings,
+            readings: readings ?? databaseType.lexicalReadings,
             typeNames: Set(PluginMetadataRegistry.shared.snapshot(for: databaseType)?.editor.sqlDialect?.dataTypes ?? [])
         )
     }
 
     // Nil on an engine that calls a function only with parentheses.
-    static func bareNameReading(_ sql: String, databaseType: DatabaseType) -> SQLBareNameReading? {
+    static func bareNameReading(
+        _ sql: String,
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> SQLBareNameReading? {
         guard SQLBareNameCalls.engines.contains(databaseType.rawValue) else { return nil }
-        return SQLBareNameCalls.read(sql, databaseTypeId: databaseType.rawValue, readings: databaseType.lexicalReadings)
+        return SQLBareNameCalls.read(
+            sql, databaseTypeId: databaseType.rawValue, readings: readings ?? databaseType.lexicalReadings
+        )
     }
 }
 
