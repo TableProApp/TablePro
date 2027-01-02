@@ -7,6 +7,7 @@
 //! fine: the bar is that nothing raw reaches a screen.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use secrecy::SecretString;
 use tablepro_core::admin::ProcessList;
@@ -18,15 +19,15 @@ use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_
 use tablepro_core::meta::{ObjectScope, RowIdentity};
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
-    Connection, Credentials, DatabaseDriver, DriverError, ForeignKeyMode, ReadStatement, RowLimit, RunEnd, TableRef,
-    TlsConfig, UserSql, Value, WorkspaceSettings, WriteBatch, WriteKind,
+    Connection, Credentials, DatabaseDriver, DriverError, ForeignKeyMode, ReadStatement, RowLimit, RunEnd, RunOptions,
+    TableRef, TlsConfig, UserSql, Value, WorkspaceSettings, WriteBatch, WriteKind,
 };
 use tablepro_driver_mysql::StarRocksDriver;
 use tablepro_test_support::conformance::test_liveness;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, EventSink, Events, count, direct, options_over, rows, run, run_ok, session, statement, text, within,
+    CALL, EventSink, Events, count, direct, options_over, rows, run, run_ok, run_with, session, statement, text, within,
 };
 
 const DB: &str = "tablepro_smoke";
@@ -1112,4 +1113,222 @@ async fn starrocks_pages_and_reads_each_value_kind() {
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {PDB}")).await;
     connection.close().await.expect("close");
+}
+
+// The sessions the server is running a statement whose text holds `needle`, the reading session left out.
+async fn running_like(connection: &dyn Connection, needle: &str) -> usize {
+    let dialect = connection.dialect();
+    let Some(activity) = dialect.activity() else {
+        return 0;
+    };
+    let result = connection
+        .query_bound(&statement(&activity.processes_sql()), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("a process list read");
+    ProcessList::read(activity, &result)
+        .map(|list| {
+            list.processes
+                .iter()
+                .filter(|process| {
+                    process
+                        .query
+                        .as_deref()
+                        .is_some_and(|query| query.to_ascii_lowercase().contains(needle))
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+// A 128-bit key edits and deletes: the value is past what an i64 or a u64 param can hold, so the sent statement
+// inlines its digits and the recorded form binds NULL where the value would go. A broken record path used to fail
+// the save before it reached the server.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_edits_by_a_largeint_key_above_u64() {
+    const LDB: &str = "tablepro_largeint";
+    // 2^127 - 1, the largest LARGEINT, well past u64::MAX.
+    const BIG: &str = "170141183460469231731687303715884105727";
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+    let dialect_arc = connection.dialect();
+    let dialect = dialect_arc.as_ref();
+
+    for sql in [
+        format!("DROP DATABASE IF EXISTS {LDB}"),
+        format!("CREATE DATABASE {LDB}"),
+        format!(
+            "CREATE TABLE {LDB}.k (big LARGEINT NOT NULL, v VARCHAR(50)) \
+             PRIMARY KEY(big) DISTRIBUTED BY HASH(big) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+    ] {
+        let (summary, _) = run(editor.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
+    }
+    run_ok(editor.as_ref(), &format!("INSERT INTO {LDB}.k VALUES ({BIG}, 'start')")).await;
+
+    let k = TableRef::new(Some(LDB.to_owned()), "k");
+    let columns = connection.fetch_columns(&k, within(CALL)).await.expect("k columns");
+    assert!(
+        columns.iter().any(|column| column.name == "big" && column.primary_key),
+        "big is the key"
+    );
+    let id = RowIdentity::UniqueKey {
+        columns: vec!["big".to_owned()],
+    };
+    assert_eq!(connection.row_identity(&k, within(CALL)).await.expect("identity"), id);
+
+    // Read the key back as the grid decodes it, then send it back as the row identity, the way an edit does.
+    let seeded = rows(connection.as_ref(), &format!("SELECT big FROM {LDB}.k")).await;
+    assert_eq!(seeded.len(), 1, "one seeded row");
+    assert_eq!(text(&seeded[0][0]), BIG, "the 128-bit key reads back whole");
+    let key = vec![seeded[0][0].clone()];
+
+    let update = build_update(
+        dialect,
+        &k,
+        &columns,
+        &id,
+        &key,
+        &[(1, CellInput::Value(Value::Text("changed".to_owned())))],
+        &[],
+    )
+    .expect("build update");
+    save(connection.as_ref(), &k, update).await.expect("update by the largeint key");
+    let got = rows(connection.as_ref(), &format!("SELECT v FROM {LDB}.k WHERE big = {BIG}")).await;
+    assert_eq!(text(&got[0][0]), "changed", "update read back");
+
+    let delete = build_delete(dialect, &k, &columns, &id, &key).expect("build delete");
+    save(connection.as_ref(), &k, delete).await.expect("delete by the largeint key");
+    assert_eq!(
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {LDB}.k WHERE big = {BIG}")
+        )
+        .await,
+        0,
+        "row deleted by its 128-bit key"
+    );
+
+    run_ok(editor.as_ref(), &format!("DROP DATABASE {LDB}")).await;
+    connection.close().await.expect("close");
+}
+
+// A read-only editor session runs reads, a USE and a session SET, and refuses every write on our side, since
+// StarRocks opens no read-only transaction. A writable session runs the same write.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_read_only_editor_refuses_writes_but_runs_use_and_set() {
+    const RDB: &str = "tablepro_readonly";
+    let writable = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a writable connection");
+    let setup = session(writable.as_ref()).await;
+    for sql in [
+        format!("DROP DATABASE IF EXISTS {RDB}"),
+        format!("CREATE DATABASE {RDB}"),
+        format!(
+            "CREATE TABLE {RDB}.t (id INT NOT NULL, v VARCHAR(50)) \
+             PRIMARY KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!("INSERT INTO {RDB}.t VALUES (1, 'a')"),
+    ] {
+        let (summary, _) = run(setup.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
+    }
+
+    let read_only = connect(TlsConfig::disabled(), true)
+        .await
+        .expect("a read-only connection");
+    let reader = session(read_only.as_ref()).await;
+
+    for sql in [
+        format!("SELECT count(*) FROM {RDB}.t"),
+        format!("USE {RDB}"),
+        "SET query_timeout = 5".to_owned(),
+    ] {
+        let (summary, _) = run(reader.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "{sql} runs read-only");
+    }
+
+    for write in [
+        format!("INSERT INTO {RDB}.t VALUES (2, 'b')"),
+        format!("UPDATE {RDB}.t SET v = 'x' WHERE id = 1"),
+        format!("DELETE FROM {RDB}.t WHERE id = 1"),
+        format!("DROP TABLE {RDB}.t"),
+        "SET GLOBAL query_timeout = 5".to_owned(),
+    ] {
+        let (summary, _) = run(reader.as_ref(), &write).await;
+        assert!(
+            matches!(summary.end, RunEnd::Failed(_)),
+            "{write} is refused read-only, got {:?}",
+            summary.end
+        );
+    }
+    assert_eq!(
+        count(read_only.as_ref(), &format!("SELECT count(*) FROM {RDB}.t")).await,
+        1,
+        "the refused writes changed nothing"
+    );
+
+    // The same write runs on a writable session.
+    let (written, _) = run(setup.as_ref(), &format!("INSERT INTO {RDB}.t VALUES (2, 'b')")).await;
+    assert_eq!(written.end, RunEnd::Completed, "a writable session inserts");
+    assert_eq!(count(writable.as_ref(), &format!("SELECT count(*) FROM {RDB}.t")).await, 2, "row written");
+
+    run_ok(setup.as_ref(), &format!("DROP DATABASE {RDB}")).await;
+    read_only.close().await.expect("close read-only");
+    writable.close().await.expect("close writable");
+}
+
+// Cancelling a long read returns to us at once and stops the statement on the server. A second connection watches
+// the process list: the sleeping query is gone soon after our side returns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_cancel_returns_and_ends_the_server_query() {
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let probe = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a second connection");
+    let editor = session(connection.as_ref()).await;
+
+    let token = CancellationToken::new();
+    let stopper = {
+        let token = token.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            token.cancel();
+        })
+    };
+    let started = Instant::now();
+    let (summary, _) = run_with(editor.as_ref(), "SELECT SLEEP(30)", RunOptions::new(token)).await;
+    let elapsed = started.elapsed();
+    stopper.await.expect("stopper");
+
+    assert!(
+        matches!(summary.end, RunEnd::Cancelled | RunEnd::TimedOut { .. }),
+        "the cancel returns, got {:?}",
+        summary.end
+    );
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "our side returned without waiting out the sleep: {elapsed:?}"
+    );
+
+    let mut cleared = false;
+    for _ in 0..20 {
+        if running_like(probe.as_ref(), "sleep").await == 0 {
+            cleared = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(cleared, "the server ended the cancelled sleep");
+
+    connection.close().await.expect("close");
+    probe.close().await.expect("close probe");
 }
