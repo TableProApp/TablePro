@@ -207,6 +207,7 @@ internal static class CellEditorFlyouts
         var closed = false;
         var generation = 0;
         var acceptsTypedKey = true;
+        string? renderedTerm = null;
         List<string>? chosenLabels = null;
         IReadOnlyList<ForeignKeyLookupColumn> availableColumns = [];
         IReadOnlyList<string> selectedLabels = [];
@@ -286,7 +287,6 @@ internal static class CellEditorFlyouts
         void CancelPending()
         {
             pending?.Cancel();
-            pending?.Dispose();
             pending = null;
         }
 
@@ -309,6 +309,7 @@ internal static class CellEditorFlyouts
 
         void RenderEntries(IReadOnlyList<ForeignKeyLookupRow> rows, string term)
         {
+            renderedTerm = term;
             entries = ForeignKeyPicker.BuildEntries(rows, term, acceptsTypedKey);
             list.Items.Clear();
             foreach (var entry in entries)
@@ -519,7 +520,7 @@ internal static class CellEditorFlyouts
                 CommitEntry(tagged);
             }
         };
-        search.KeyDown += (_, args) =>
+        search.KeyDown += async (_, args) =>
         {
             if (args.Key == Windows.System.VirtualKey.Down && entries.Count > 0)
             {
@@ -542,6 +543,18 @@ internal static class CellEditorFlyouts
             else if (args.Key == Windows.System.VirtualKey.Enter)
             {
                 args.Handled = true;
+                if (debounce.IsRunning || !string.Equals(renderedTerm, search.Text, StringComparison.Ordinal))
+                {
+                    debounce.Stop();
+                    await RunLookupAsync().ConfigureAwait(true);
+                    return;
+                }
+
+                if (pending is not null)
+                {
+                    return;
+                }
+
                 if (list.SelectedItem is ListViewItem selectedItem && selectedItem.Tag is ForeignKeyPickerEntry selectedEntry)
                 {
                     CommitEntry(selectedEntry);

@@ -198,7 +198,8 @@ impl DatabaseSession {
                             OperationError::Driver(tablepro_core::DriverError::server("invalid lookup limit"))
                         })?;
                         let result = lease.query_bound(&statement, limit, options).await?;
-                        let mut rows = Vec::with_capacity(result.rows.len());
+                        let fetched = result.rows.len();
+                        let mut rows = Vec::with_capacity(fetched);
                         for row in result.rows {
                             let Some(key_value) = row.first() else {
                                 continue;
@@ -216,7 +217,7 @@ impl DatabaseSession {
                                 .collect();
                             rows.push(ForeignKeyLookupRow { key: key_text, labels });
                         }
-                        let limited = rows.len() as u64 >= FK_LOOKUP_LIMIT;
+                        let limited = fetched as u64 >= FK_LOOKUP_LIMIT;
                         Ok(ForeignKeyLookupResult::Rows {
                             rows,
                             columns: lookup_columns,
