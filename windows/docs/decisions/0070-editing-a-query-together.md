@@ -10,7 +10,7 @@ The core merges the text of a vault's query that several people edit at once, an
 ## Decision
 
 - **Only after a click.** A tab joins when the person chooses Edit together, in the bar under the editor or in the Query menu. Before that the app opens nothing. Leave, or closing the tab, ends it. A restored tab doesn't join by itself.
-- **The bar shows only where it works**: for a tab on a team's query whose vault the core says can be edited together.
+- **The bar shows only where it works**: for a tab on a team's query whose vault the core says can be edited together. F6 reaches it between the editor and the results.
 - **One session per tab.** `LiveQuerySession` is the only way a change passes between the editor and the core. What the person types is told at once, through the editor's undo history. What others typed is taken on the UI thread, between two key presses.
 - **One session per query.** The same query can have a tab in two connections' workspaces. Edit together in the second one brings the first to the front, in whichever window it is.
 - **The core keeps the undo history** of a text that is edited together. Undo takes back only the person's own typing. The editor's own history starts empty again when the tab leaves.

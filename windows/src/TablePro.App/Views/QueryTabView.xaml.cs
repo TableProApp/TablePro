@@ -319,7 +319,10 @@ public sealed partial class QueryTabView
 
     public void FocusContent() => SqlText.Focus(FocusState.Programmatic);
 
-    IReadOnlyList<WindowPane> ITabContent.MorePanes => [new WindowPane(ResultsPart, Results.FocusContent)];
+    IReadOnlyList<WindowPane> ITabContent.MorePanes =>
+        [.. _model.PartsAfterTheEditor.Select(part => part == QueryTabPart.LiveBar
+            ? new WindowPane(LiveBar)
+            : new WindowPane(ResultsPart, Results.FocusContent))];
 
     public void Rename(string name) => _model.Rename(name);
 

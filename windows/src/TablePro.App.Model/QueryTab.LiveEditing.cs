@@ -8,6 +8,14 @@ public sealed partial class QueryTab
 
     public bool CanEditTogether => LiveOrigin is not null;
 
+    public bool IsEditingTogether => Live is { Session: not null } or { IsJoining: true };
+
+    public bool ShowsLiveBar => CanEditTogether || IsEditingTogether;
+
+    // For F6, as they show from the top.
+    public IReadOnlyList<QueryTabPart> PartsAfterTheEditor =>
+        ShowsLiveBar ? [QueryTabPart.LiveBar, QueryTabPart.Results] : [QueryTabPart.Results];
+
     private LiveOrigin? LiveOrigin => Live is not null && TeamQuery is { } origin && !_work.IsClosed
         && _teams?.CanEditTogether(origin.TeamId) == true
             ? new LiveOrigin(origin.TeamId, origin.Id, _teams.Query(origin.TeamId, origin.Id)?.Sql ?? origin.Query)
@@ -36,4 +44,10 @@ public sealed partial class QueryTab
             _confirming = false;
         }
     }
+}
+
+public enum QueryTabPart
+{
+    LiveBar,
+    Results,
 }

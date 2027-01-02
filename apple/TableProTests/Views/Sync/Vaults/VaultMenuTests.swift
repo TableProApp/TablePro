@@ -80,6 +80,23 @@ struct VaultMenuTests {
         #expect(MainSplitViewController.isEnabled(#selector(MainSplitViewController.toggleEditTogether(_:)), context: context))
     }
 
+    @Test("Everyone who edits the query too has their cursor in the menu, so the bar isn't the only way to it")
+    func cursors() async throws {
+        let vaults = try await vaults([TeamVaultFixtures.first()], canMake: true)
+        let ana = LiveCursorTarget(person: FakeLiveEditing.person("ana"), name: "Ana")
+        let bo = LiveCursorTarget(person: FakeLiveEditing.person("bo", session: "s2", at: nil), name: "Bo")
+        let menu = NSMenu()
+        VaultMenuDelegate(vaults: { vaults }, offersEditTogether: { true }, cursors: { [ana, bo] }).menuNeedsUpdate(menu)
+        #expect(menu.items.prefix(4).map(\.title) == ["New Vault…", "Edit Together", "Go to Cursor of Ana", "Go to Cursor of Bo"])
+        let action = #selector(MainSplitViewController.goToLiveCursor(_:))
+        #expect(menu.items[2].action == action)
+        #expect(menu.items[2].representedObject as? LiveCursorTarget == ana)
+        var context = MenuValidationContext()
+        #expect(!MainSplitViewController.isEnabled(action, context: context))
+        context.canGoToLiveCursor = true
+        #expect(MainSplitViewController.isEnabled(action, context: context))
+    }
+
     @Test("A team at its limit says so, and one that can make another doesn't")
     func limit() {
         let twenty = (0..<20).map { _ in TeamVaultFixtures.production() }

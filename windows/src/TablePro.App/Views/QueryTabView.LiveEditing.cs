@@ -27,9 +27,9 @@ public sealed partial class QueryTabView
     // Set by the workspace: brings the tab that edits this query together already to the front, in any window.
     internal Func<QueryTabView, bool>? ShowsShared { get; set; }
 
-    internal bool CanEditTogether => _model.CanEditTogether || IsEditingTogether;
+    internal bool CanEditTogether => _model.ShowsLiveBar;
 
-    internal bool IsEditingTogether => _model.Live is { Session: not null } or { IsJoining: true };
+    internal bool IsEditingTogether => _model.IsEditingTogether;
 
     internal bool Shares(QueryTabView other) =>
         !ReferenceEquals(this, other) && IsEditingTogether && _model.TeamQuery is { } mine && other._model.TeamQuery is { } theirs

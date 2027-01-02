@@ -106,6 +106,23 @@ public sealed class QueryTabLiveTests
     }
 
     [Fact]
+    public async Task F6ReachesTheBarBetweenTheEditorAndTheResultsWhileItShows()
+    {
+        _teams.Calls.LiveVaults.Clear();
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        Assert.Equal([QueryTabPart.Results], tab.PartsAfterTheEditor);
+
+        _teams.Calls.LiveVaults.Add(QueryMoveFixture.Acme);
+        await _teams.Library.RefreshAsync();
+        Assert.Equal([QueryTabPart.LiveBar, QueryTabPart.Results], tab.PartsAfterTheEditor);
+
+        await tab.EditTogetherAsync();
+        Settle();
+        Assert.Equal([QueryTabPart.LiveBar, QueryTabPart.Results], tab.PartsAfterTheEditor);
+    }
+
+    [Fact]
     public async Task WhatIsTypedGoesToTheCoreAndWhatOthersTypeToTheEditor()
     {
         var tab = await JoinedAsync();

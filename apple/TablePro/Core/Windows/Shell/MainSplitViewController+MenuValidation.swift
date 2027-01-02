@@ -50,6 +50,7 @@ struct MenuValidationContext: Equatable {
     var canToggleWrapText = false
     var isQueryTab = false
     var canEditTogether = false
+    var canGoToLiveCursor = false
     // A tab showing read-only code (object source, DDL, a trigger, a type's definition) exports it with Save As.
     var hasShownCode = false
     var hasResultRows = false
@@ -678,6 +679,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         // Offline too: leaving needs no connection, to the database or to anyone.
         case #selector(toggleEditTogether(_:)):
             return context.canEditTogether
+        case #selector(goToLiveCursor(_:)):
+            return context.canGoToLiveCursor
         default:
             return nil
         }
@@ -891,6 +894,9 @@ extension MainSplitViewController: NSMenuItemValidation {
         }
         if action == #selector(toggleEditTogether(_:)) {
             context.canEditTogether = canEditTogether
+        }
+        if action == #selector(goToLiveCursor(_:)) {
+            context.canGoToLiveCursor = (menuItem.representedObject as? LiveCursorTarget)?.person.selections.isEmpty == false
         }
         if action == #selector(openLiveMessages(_:)) {
             context.canOpenLiveMessages = canOpenLiveMessages
