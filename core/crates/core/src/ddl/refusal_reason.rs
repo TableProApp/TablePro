@@ -24,6 +24,9 @@ pub enum RefusalReason {
     /// The column carries an attribute this build does not model, which a
     /// restated definition would drop.
     UnmodeledAttribute(String),
+    /// The login may not read the column's default, so a restated
+    /// definition would drop it.
+    UnseenDefault,
     /// Indexes or foreign keys still use the column.
     ColumnInUse(Vec<String>),
     /// Foreign keys on other tables point at the column or at the primary
@@ -56,6 +59,7 @@ impl fmt::Display for RefusalReason {
             Self::NotAnInteger => f.write_str("only an integer column can number itself"),
             Self::AlwaysNumbered => f.write_str("the engine numbers the column while it is the table's integer key"),
             Self::UnmodeledAttribute(name) => write!(f, "the column has an attribute this app cannot restate: {name}"),
+            Self::UnseenDefault => f.write_str("this login may not read the column's default"),
             Self::ColumnInUse(users) => write!(f, "still used by {}", users.join(", ")),
             Self::ReferencedByForeignKeys(keys) => write!(f, "referenced by foreign keys {}", keys.join(", ")),
             Self::UnreadableDefinition => f.write_str("the catalogue gave no definition to restate"),

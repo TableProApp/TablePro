@@ -170,6 +170,8 @@ pub enum RefusalTag {
     ColumnInUse { users: Vec<String> },
     ReferencedByForeignKeys { keys: Vec<String> },
     UnreadableDefinition,
+    // The login may not read the column's default, which restating the column would drop.
+    UnseenDefault,
     ConflictingAttribute { attribute: String },
     NamesRenamedColumn { column: String },
     InsertedByPosition { triggers: Vec<String> },
@@ -1039,6 +1041,7 @@ fn refusal_tag(reason: &RefusalReason) -> RefusalTag {
         RefusalReason::ColumnInUse(users) => RefusalTag::ColumnInUse { users: users.clone() },
         RefusalReason::ReferencedByForeignKeys(keys) => RefusalTag::ReferencedByForeignKeys { keys: keys.clone() },
         RefusalReason::UnreadableDefinition => RefusalTag::UnreadableDefinition,
+        RefusalReason::UnseenDefault => RefusalTag::UnseenDefault,
         RefusalReason::ConflictingAttribute(attribute) => RefusalTag::ConflictingAttribute {
             attribute: attribute.clone(),
         },

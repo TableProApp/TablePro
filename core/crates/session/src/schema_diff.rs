@@ -217,7 +217,8 @@ async fn read_table(
                 if !complete && lease.hides_parts_of(&wanted, options.clone()).await? {
                     return Ok(None);
                 }
-                Ok(Some(lease.fetch_table_definition(&wanted, options).await?))
+                let definition = lease.fetch_table_definition(&wanted, options).await?;
+                Ok(definition.unseen.is_empty().then_some(definition))
             }
         })
         .await;

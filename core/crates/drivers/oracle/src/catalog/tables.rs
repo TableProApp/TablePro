@@ -2,7 +2,7 @@ use tablepro_core::DriverError;
 use tablepro_core::ddl::{PrimaryKeyConstraint, TableDefinition, TablePartitioning};
 use tablepro_core::meta::{EngineRowId, RowCountEstimate, RowIdentity, TableEstimate, TableInfo, TableRef};
 
-use super::{Cells, column_definitions, foreign_keys, inbound_foreign_keys, indexes, relation_rows};
+use super::{Cells, column_definitions, foreign_keys, inbound_foreign_keys, indexes, relation_rows, unseen_parts};
 use crate::dialect::quote;
 use crate::errors::oracle_number;
 use crate::server::{Relation, Server};
@@ -66,6 +66,7 @@ pub(crate) fn table_definition(
         source: None,
         options: None,
         partitioning: partitioning(session, &relation)?,
+        unseen: unseen_parts(session, &relation)?,
     })
 }
 

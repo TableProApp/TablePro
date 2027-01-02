@@ -62160,6 +62160,36 @@ class FfiConverterTypeStructureIndex: FfiConverterRustBuffer<StructureIndex> {
 
 
 
+internal record StructureUnseenPart (
+    UnseenPartTag Kind, 
+    string Name
+) {
+}
+
+class FfiConverterTypeStructureUnseenPart: FfiConverterRustBuffer<StructureUnseenPart> {
+    public static FfiConverterTypeStructureUnseenPart INSTANCE = new FfiConverterTypeStructureUnseenPart();
+
+    public override StructureUnseenPart Read(BigEndianStream stream) {
+        return new StructureUnseenPart(
+            Kind: FfiConverterTypeUnseenPartTag.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(StructureUnseenPart value) {
+        return 0
+            + FfiConverterTypeUnseenPartTag.INSTANCE.AllocationSize(value.Kind)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name);
+    }
+
+    public override void Write(StructureUnseenPart value, BigEndianStream stream) {
+            FfiConverterTypeUnseenPartTag.INSTANCE.Write(value.Kind, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+    }
+}
+
+
+
 internal record SupportAskStateInfo (
     uint UsageDays, 
     CalendarDay? LastUsageDay, 
@@ -63144,7 +63174,8 @@ internal record TableStructure (
     StructureColumn[] Columns, 
     StructureIndex[] Indexes, 
     StructureForeignKey[] ForeignKeys, 
-    string? Ddl
+    string? Ddl, 
+    StructureUnseenPart[] Unseen
 ) {
 }
 
@@ -63156,7 +63187,8 @@ class FfiConverterTypeTableStructure: FfiConverterRustBuffer<TableStructure> {
             Columns: FfiConverterSequenceTypeStructureColumn.INSTANCE.Read(stream),
             Indexes: FfiConverterSequenceTypeStructureIndex.INSTANCE.Read(stream),
             ForeignKeys: FfiConverterSequenceTypeStructureForeignKey.INSTANCE.Read(stream),
-            Ddl: FfiConverterOptionalString.INSTANCE.Read(stream)
+            Ddl: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Unseen: FfiConverterSequenceTypeStructureUnseenPart.INSTANCE.Read(stream)
         );
     }
 
@@ -63165,7 +63197,8 @@ class FfiConverterTypeTableStructure: FfiConverterRustBuffer<TableStructure> {
             + FfiConverterSequenceTypeStructureColumn.INSTANCE.AllocationSize(value.Columns)
             + FfiConverterSequenceTypeStructureIndex.INSTANCE.AllocationSize(value.Indexes)
             + FfiConverterSequenceTypeStructureForeignKey.INSTANCE.AllocationSize(value.ForeignKeys)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Ddl);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Ddl)
+            + FfiConverterSequenceTypeStructureUnseenPart.INSTANCE.AllocationSize(value.Unseen);
     }
 
     public override void Write(TableStructure value, BigEndianStream stream) {
@@ -63173,6 +63206,7 @@ class FfiConverterTypeTableStructure: FfiConverterRustBuffer<TableStructure> {
             FfiConverterSequenceTypeStructureIndex.INSTANCE.Write(value.Indexes, stream);
             FfiConverterSequenceTypeStructureForeignKey.INSTANCE.Write(value.ForeignKeys, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Ddl, stream);
+            FfiConverterSequenceTypeStructureUnseenPart.INSTANCE.Write(value.Unseen, stream);
     }
 }
 
@@ -79815,6 +79849,9 @@ internal record RefusalTag {
     public record UnreadableDefinition: RefusalTag {}
     
     
+    public record UnseenDefault: RefusalTag {}
+    
+    
     public record ConflictingAttribute (
         string Attribute
     ) : RefusalTag {}
@@ -79874,18 +79911,21 @@ class FfiConverterTypeRefusalTag : FfiConverterRustBuffer<RefusalTag>{
                 return new RefusalTag.UnreadableDefinition(
                 );
             case 11:
+                return new RefusalTag.UnseenDefault(
+                );
+            case 12:
                 return new RefusalTag.ConflictingAttribute(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 12:
+            case 13:
                 return new RefusalTag.NamesRenamedColumn(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 13:
+            case 14:
                 return new RefusalTag.InsertedByPosition(
                     FfiConverterSequenceString.INSTANCE.Read(stream)
                 );
-            case 14:
+            case 15:
                 return new RefusalTag.ColumnsConverted(
                 );
             default:
@@ -79917,6 +79957,8 @@ class FfiConverterTypeRefusalTag : FfiConverterRustBuffer<RefusalTag>{
                 return 4
                     + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Keys);
             case RefusalTag.UnreadableDefinition variant_value:
+                return 4;
+            case RefusalTag.UnseenDefault variant_value:
                 return 4;
             case RefusalTag.ConflictingAttribute variant_value:
                 return 4
@@ -79969,20 +80011,23 @@ class FfiConverterTypeRefusalTag : FfiConverterRustBuffer<RefusalTag>{
             case RefusalTag.UnreadableDefinition variant_value:
                 stream.WriteInt(10);
                 break;
-            case RefusalTag.ConflictingAttribute variant_value:
+            case RefusalTag.UnseenDefault variant_value:
                 stream.WriteInt(11);
+                break;
+            case RefusalTag.ConflictingAttribute variant_value:
+                stream.WriteInt(12);
                 FfiConverterString.INSTANCE.Write(variant_value.Attribute, stream);
                 break;
             case RefusalTag.NamesRenamedColumn variant_value:
-                stream.WriteInt(12);
+                stream.WriteInt(13);
                 FfiConverterString.INSTANCE.Write(variant_value.Column, stream);
                 break;
             case RefusalTag.InsertedByPosition variant_value:
-                stream.WriteInt(13);
+                stream.WriteInt(14);
                 FfiConverterSequenceString.INSTANCE.Write(variant_value.Triggers, stream);
                 break;
             case RefusalTag.ColumnsConverted variant_value:
-                stream.WriteInt(14);
+                stream.WriteInt(15);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeRefusalTag.Write()", value));
@@ -88139,6 +88184,48 @@ class FfiConverterTypeUnreadableSideTag: FfiConverterRustBuffer<UnreadableSideTa
             case UnreadableSideTag.Target: stream.WriteInt(2); break;
             case UnreadableSideTag.Both: stream.WriteInt(3); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeUnreadableSideTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum UnseenPartTag: int {
+    ColumnDefault,
+    ComputedColumn,
+    IndexFilter,
+    ForeignKey
+}
+
+class FfiConverterTypeUnseenPartTag: FfiConverterRustBuffer<UnseenPartTag> {
+    public static FfiConverterTypeUnseenPartTag INSTANCE = new FfiConverterTypeUnseenPartTag();
+
+    public override UnseenPartTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return UnseenPartTag.ColumnDefault;
+            case 2: return UnseenPartTag.ComputedColumn;
+            case 3: return UnseenPartTag.IndexFilter;
+            case 4: return UnseenPartTag.ForeignKey;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeUnseenPartTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(UnseenPartTag value) {
+        return 4;
+    }
+
+    public override void Write(UnseenPartTag value, BigEndianStream stream) {
+        switch (value) {
+            case UnseenPartTag.ColumnDefault: stream.WriteInt(1); break;
+            case UnseenPartTag.ComputedColumn: stream.WriteInt(2); break;
+            case UnseenPartTag.IndexFilter: stream.WriteInt(3); break;
+            case UnseenPartTag.ForeignKey: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeUnseenPartTag.Write()", value));
         }
     }
 }
@@ -105190,6 +105277,52 @@ class FfiConverterSequenceTypeStructureIndex: FfiConverterRustBuffer<StructureIn
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeStructureIndex.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeStructureUnseenPart: FfiConverterRustBuffer<StructureUnseenPart[]> {
+    public static FfiConverterSequenceTypeStructureUnseenPart INSTANCE = new FfiConverterSequenceTypeStructureUnseenPart();
+
+    public override StructureUnseenPart[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new StructureUnseenPart[length];
+        var readFn = FfiConverterTypeStructureUnseenPart.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(StructureUnseenPart[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeStructureUnseenPart.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(StructureUnseenPart[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeStructureUnseenPart.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

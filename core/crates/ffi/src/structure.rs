@@ -1,6 +1,8 @@
 use tablepro_core::app_sql::AppDefaultOnNull;
 use tablepro_core::column::ColumnDefault;
-use tablepro_core::ddl::{ColumnDefinition, IdentityStyle, ReferentialAction, TableDefinition, default_text};
+use tablepro_core::ddl::{
+    ColumnDefinition, IdentityStyle, ReferentialAction, TableDefinition, UnseenPart, default_text, table_script_text,
+};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey};
 use tablepro_core::{ColumnInfo, ForeignKeyInfo};
@@ -15,6 +17,38 @@ pub struct TableStructure {
     pub indexes: Vec<StructureIndex>,
     pub foreign_keys: Vec<StructureForeignKey>,
     pub ddl: Option<String>,
+    pub unseen: Vec<StructureUnseenPart>,
+}
+
+// A part the table has and the login may not read, so the rest leaves it out.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StructureUnseenPart {
+    pub kind: UnseenPartTag,
+    pub name: String,
+}
+
+// `name` is the column's, the index's or the key's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum UnseenPartTag {
+    ColumnDefault,
+    ComputedColumn,
+    IndexFilter,
+    ForeignKey,
+}
+
+impl From<&UnseenPart> for StructureUnseenPart {
+    fn from(part: &UnseenPart) -> Self {
+        let (kind, name) = match part {
+            UnseenPart::ColumnDefault(name) => (UnseenPartTag::ColumnDefault, name),
+            UnseenPart::ComputedColumn(name) => (UnseenPartTag::ComputedColumn, name),
+            UnseenPart::IndexFilter(name) => (UnseenPartTag::IndexFilter, name),
+            UnseenPart::ForeignKey(name) => (UnseenPartTag::ForeignKey, name),
+        };
+        Self {
+            kind,
+            name: name.clone(),
+        }
+    }
 }
 
 // `default_value` is SQL the user could type back in; None when the column has no default.
@@ -72,6 +106,7 @@ pub(crate) fn table_structure(
             .collect(),
         indexes: definition.indexes.iter().map(StructureIndex::from).collect(),
         foreign_keys: definition.foreign_keys.iter().map(StructureForeignKey::from).collect(),
+        unseen: definition.unseen.iter().map(StructureUnseenPart::from).collect(),
         ddl: match kind {
             ObjectKindTag::Table | ObjectKindTag::PartitionedTable => create_script(definition, dialect),
             // Some engines would build a CREATE TABLE from a view's columns, which is not how the view was made.
@@ -104,7 +139,7 @@ pub(crate) fn listed_column(info: &ColumnInfo, dialect: &dyn SqlDialect) -> Stru
         type_name: info.column_type.name.clone(),
         nullable: info.nullable,
         default_value: match &info.default {
-            ColumnDefault::None => None,
+            ColumnDefault::None | ColumnDefault::Unseen => None,
             default => Some(default_text(dialect, default, &info.column_type)),
         },
         primary_key: info.primary_key,
@@ -118,17 +153,10 @@ pub(crate) fn listed_column(info: &ColumnInfo, dialect: &dyn SqlDialect) -> Stru
 }
 
 fn create_script(definition: &TableDefinition, dialect: &dyn SqlDialect) -> Option<String> {
-    if definition.columns.is_empty() {
-        return None;
-    }
-    let script = match dialect.ddl()?.create_table_script(definition) {
-        Ok(script) => script,
-        Err(error) => {
-            tracing::warn!(%error, "the table's CREATE script could not be built");
-            return None;
-        }
-    };
-    (!script.is_empty()).then(|| script.preview())
+    table_script_text(dialect.ddl()?, definition).unwrap_or_else(|error| {
+        tracing::warn!(%error, "the table's CREATE script could not be built");
+        None
+    })
 }
 
 impl From<&IndexInfo> for StructureIndex {

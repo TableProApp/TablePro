@@ -5,7 +5,7 @@
 
 use tablepro_core::ddl::{
     DatabaseChoices, DatabaseDefaults, ForeignKeyDetails, ForeignKeyEnforcement, InboundForeignKey, ReferentialAction,
-    TableDefinition, TablePartitioning,
+    TableDefinition, TablePartitioning, UnseenPart,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{
@@ -267,12 +267,20 @@ pub(crate) async fn list_objects(
     Ok(listed)
 }
 
-/// `sys.objects` leaves out what the login has no permission on.
+/// `sys.objects` leaves out what the login has no permission on, so
+/// VIEW DEFINITION or SELECT on the whole database shows every table. A
+/// DENY takes back a part, and one on a Windows group may itself be out
+/// of the login's sight.
 const LISTS_EVERY_TABLE_SQL: &str = "\
 SELECT CASE WHEN HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION') = 1
              AND NOT EXISTS (SELECT 1 FROM sys.database_permissions d
                              WHERE d.state = 'D' AND d.type IN ('VW', 'CL')
                                AND d.grantee_principal_id IN (SELECT t.principal_id FROM sys.user_token t))
+              OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'SELECT') = 1
+             AND NOT EXISTS (SELECT 1 FROM sys.database_permissions d
+                             WHERE d.state = 'D'
+                               AND d.grantee_principal_id IN (SELECT t.principal_id FROM sys.user_token t))
+             AND NOT EXISTS (SELECT 1 FROM sys.user_token t WHERE t.type = 'WINDOWS GROUP')
             THEN '1' ELSE '0' END";
 
 pub(crate) async fn lists_every_table(client: &mut MssqlClient, watch: &Watch) -> Result<bool, Interrupt> {
@@ -283,32 +291,43 @@ pub(crate) async fn lists_every_table(client: &mut MssqlClient, watch: &Watch) -
         .is_some_and(|shown| shown == "1"))
 }
 
-/// Without VIEW DEFINITION on the table, the text of a default, a
-/// computed column and an index's filter reads NULL. A key to a table
-/// the login can't see is not listed. A default bound with
-/// `sp_bindefault` belongs to no table and is no constraint.
-const HIDES_PARTS_SQL: &str = "\
-SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.columns c
-                         LEFT JOIN sys.default_constraints d ON d.object_id = c.default_object_id
-                         LEFT JOIN sys.computed_columns p ON p.object_id = c.object_id AND p.column_id = c.column_id
-                         WHERE c.object_id = OBJECT_ID(@P1)
-                           AND (c.default_object_id <> 0 AND d.definition IS NULL
-                                AND NOT EXISTS (SELECT 1 FROM sys.objects b
-                                                WHERE b.object_id = c.default_object_id AND b.parent_object_id = 0)
-                                OR c.is_computed = 1 AND p.definition IS NULL))
-              OR EXISTS (SELECT 1 FROM sys.indexes i
-                         WHERE i.object_id = OBJECT_ID(@P1) AND i.has_filter = 1 AND i.filter_definition IS NULL)
-              OR EXISTS (SELECT 1 FROM sys.foreign_keys f
-                         WHERE f.parent_object_id = OBJECT_ID(@P1)
-                           AND NOT EXISTS (SELECT 1 FROM sys.objects r WHERE r.object_id = f.referenced_object_id))
-            THEN '1' ELSE '0' END";
+/// Without VIEW DEFINITION on the table, the text of a computed column
+/// and an index's filter reads NULL, as a default's does. A key to a
+/// table the login can't see is not listed.
+const UNSEEN_PARTS_SQL: &str = "\
+SELECT 'computed', c.name FROM sys.columns c
+LEFT JOIN sys.computed_columns p ON p.object_id = c.object_id AND p.column_id = c.column_id
+WHERE c.object_id = OBJECT_ID(@P1) AND c.is_computed = 1 AND p.definition IS NULL
+UNION ALL
+SELECT 'filter', i.name FROM sys.indexes i
+WHERE i.object_id = OBJECT_ID(@P1) AND i.has_filter = 1 AND i.filter_definition IS NULL
+UNION ALL
+SELECT 'key', f.name FROM sys.foreign_keys f
+WHERE f.parent_object_id = OBJECT_ID(@P1)
+  AND NOT EXISTS (SELECT 1 FROM sys.objects r WHERE r.object_id = f.referenced_object_id)
+ORDER BY 1, 2";
 
-pub(crate) async fn hides_parts_of(client: &mut MssqlClient, watch: &Watch, relation: &str) -> Result<bool, Interrupt> {
-    let rows = catalogue_rows(client, watch, HIDES_PARTS_SQL, &[text_param(relation)]).await?;
-    Ok(rows
-        .first()
-        .and_then(|row| Cells::new(row, "sys.columns").text(0))
-        .is_some_and(|hidden| hidden == "1"))
+async fn unseen_parts(
+    client: &mut MssqlClient,
+    watch: &Watch,
+    relation: &str,
+    columns: &[MssqlColumnRow],
+) -> Result<Vec<UnseenPart>, Interrupt> {
+    let mut parts: Vec<UnseenPart> = columns
+        .iter()
+        .filter(|column| column.default_unseen)
+        .map(|column| UnseenPart::ColumnDefault(column.name.clone()))
+        .collect();
+    for row in catalogue_rows(client, watch, UNSEEN_PARTS_SQL, &[text_param(relation)]).await? {
+        let cells = Cells::new(&row, "sys.columns");
+        let name = cells.required_text(1)?;
+        parts.push(match cells.required_text(0)?.as_str() {
+            "computed" => UnseenPart::ComputedColumn(name),
+            "filter" => UnseenPart::IndexFilter(name),
+            _ => UnseenPart::ForeignKey(name),
+        });
+    }
+    Ok(parts)
 }
 
 /// A dropped object has no row, and one whose text the login may not
@@ -687,6 +706,7 @@ pub(crate) async fn fetch_table_definition(
         source: None,
         options: None,
         partitioning: partitioning(client, watch, relation).await?,
+        unseen: unseen_parts(client, watch, relation, &columns).await?,
     })
 }
 
