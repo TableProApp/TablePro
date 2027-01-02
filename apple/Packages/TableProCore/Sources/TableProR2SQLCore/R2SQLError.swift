@@ -16,7 +16,8 @@ public struct R2SQLAPIError: Decodable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         code = try container.decodeIfPresent(Int.self, forKey: .code) ?? 0
-        message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+        let text = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+        message = R2SQLError.repeatsAddress(text) ? "Cloudflare knows no such account ID or bucket" : text
     }
 }
 
@@ -53,5 +54,10 @@ public enum R2SQLError: Error, LocalizedError, Equatable {
     private static func joined(_ errors: [R2SQLAPIError]) -> String? {
         let messages = errors.map(\.message).filter { !$0.isEmpty }
         return messages.isEmpty ? nil : messages.joined(separator: "\n")
+    }
+
+    /// An answer that repeats the request's path holds the account, and a token typed as the account would be in it.
+    static func repeatsAddress(_ text: String) -> Bool {
+        text.contains(R2SQLConnectionConfig.accountsPath)
     }
 }

@@ -46,7 +46,7 @@ fn names_no_database(error: &ApiError) -> bool {
 /// The answer to an account or database ID Cloudflare can't route, which
 /// repeats the whole path. A token typed as the account would be in it.
 fn names_the_path(error: &ApiError) -> bool {
-    error.message.contains("/accounts/")
+    error.message.contains("/client/v4/accounts/")
 }
 
 /// SQLite's own message. D1 puts `D1_ERROR: ` before it, or the result
@@ -163,6 +163,21 @@ mod tests {
             panic!("{error:?}");
         };
         assert!(diagnostics.message.contains("account"), "{}", diagnostics.message);
+    }
+
+    #[test]
+    fn a_text_of_the_users_own_trigger_is_kept() {
+        let error = api_error(
+            StatusCode::BAD_REQUEST,
+            body(
+                r#"{"success":false,"errors":[{"code":7500,"message":"no entry in /accounts/ may change: SQLITE_CONSTRAINT"}]}"#,
+            ),
+        );
+
+        let DriverError::Server(diagnostics) = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(diagnostics.message, "no entry in /accounts/ may change");
     }
 
     #[test]

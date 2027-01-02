@@ -15368,6 +15368,34 @@
         }
       }
     },
+    "Cloudflare D1 returned HTTP %lld." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1이 HTTP %lld 응답을 반환했습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 trả về HTTP %lld."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 返回了 HTTP %lld。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 傳回了 HTTP %lld。"
+          }
+        }
+      }
+    },
     "Code" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

@@ -2,6 +2,11 @@ import Foundation
 
 public struct R2SQLConnectionConfig: Sendable, Equatable {
     public static let queryHost = "api.sql.cloudflarestorage.com"
+    static let accountsPath = "/api/v1/accounts/"
+
+    private static let segmentAllowed = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
 
     public let accountId: String
     public let bucket: String
@@ -14,11 +19,17 @@ public struct R2SQLConnectionConfig: Sendable, Equatable {
     }
 
     public var queryURL: URL? {
+        guard let account = Self.pathSegment(accountId), let bucket = Self.pathSegment(bucket) else { return nil }
         var components = URLComponents()
         components.scheme = "https"
         components.host = Self.queryHost
-        components.path = "/api/v1/accounts/\(accountId)/r2-sql/query/\(bucket)"
+        components.percentEncodedPath = "\(Self.accountsPath)\(account)/r2-sql/query/\(bucket)"
         return components.url
+    }
+
+    // A server can read `.` and `..` as steps in the path however they are written.
+    private static func pathSegment(_ name: String) -> String? {
+        name == "." || name == ".." ? nil : name.addingPercentEncoding(withAllowedCharacters: segmentAllowed)
     }
 
     public func validated() throws -> URL {

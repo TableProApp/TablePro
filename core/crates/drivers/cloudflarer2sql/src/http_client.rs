@@ -27,6 +27,9 @@ const REFUSAL_LIMIT: usize = 64 << 10;
 
 // Cloudflare renamed the query API path from `r2-sql` to `basin-sql` when R2 SQL became Basin SQL at GA; `r2-sql` is
 // undocumented now and deprecated. https://developers.cloudflare.com/r2-sql/query-data/
+/// What stands before the account in every request's path.
+pub(crate) const ACCOUNTS_PATH: &str = "/api/v1/accounts/";
+
 const QUERY_PATH_SEGMENT: &str = "basin-sql";
 
 type Body = Full<Bytes>;
@@ -113,13 +116,12 @@ impl HttpClient {
 /// Where a query goes. An error names no address: a token typed as the
 /// account would be in it.
 fn address(service: &str, account: &str, bucket: &str) -> Result<Uri, DriverError> {
-    format!(
-        "{service}/api/v1/accounts/{}/{QUERY_PATH_SEGMENT}/query/{}",
-        path_segment(account),
-        path_segment(bucket)
-    )
-    .parse()
-    .map_err(|_| DriverError::Protocol("the account ID or the bucket isn't valid".to_owned()))
+    let invalid = |what: &str| DriverError::Protocol(format!("the {what} isn't valid"));
+    let account = path_segment(account).ok_or_else(|| invalid("account ID"))?;
+    let bucket = path_segment(bucket).ok_or_else(|| invalid("bucket's name"))?;
+    format!("{service}{ACCOUNTS_PATH}{account}/{QUERY_PATH_SEGMENT}/query/{bucket}")
+        .parse()
+        .map_err(|_| invalid("address of R2 SQL"))
 }
 
 async fn collected(response: Response<Incoming>, limit: usize, stage: RequestStage) -> Result<Bytes, DriverError> {
@@ -171,8 +173,10 @@ mod tests {
 
         assert_eq!(
             query.path(),
-            "/api/v1/accounts/Bearer%20abc/basin-sql/query/logs%2F%2E%2E%2Fx"
+            "/api/v1/accounts/Bearer%20abc/basin-sql/query/logs%2F..%2Fx"
         );
+        assert!(address("https://api.sql.cloudflarestorage.com", "..", "logs").is_err());
+        assert!(address("https://api.sql.cloudflarestorage.com", "1a2b", ".").is_err());
         let error = address("https://not a host", "Bearer abc", "logs").expect_err("no address");
         for text in [error.to_string(), format!("{error:?}")] {
             assert!(!text.contains("Bearer") && !text.contains("abc"), "{text}");

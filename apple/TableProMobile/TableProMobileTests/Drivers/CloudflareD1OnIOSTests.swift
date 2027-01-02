@@ -431,6 +431,7 @@ struct CloudflareD1OnIOSTests {
             "UNIQUE constraint failed: t.id"
         ),
         ("no such column: SQLITE_x", "no such column: SQLITE_x"),
+        ("no entry in /accounts/ may change: SQLITE_CONSTRAINT", "no entry in /accounts/ may change"),
     ])
     func errorLosesItsResultCode(sent: String, shown: String) async throws {
         let error = try await refusal(status: 400, code: 7_500, message: sent)

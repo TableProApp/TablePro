@@ -3,6 +3,7 @@
 use http::StatusCode;
 use tablepro_core::{DriverError, ServerDiagnostics};
 
+use crate::http_client::ACCOUNTS_PATH;
 use crate::wire::ApiError;
 
 /// The Cloudflare account scopes an R2 SQL token needs, named in the
@@ -32,12 +33,22 @@ pub(crate) fn api_error(status: StatusCode, errors: &[ApiError]) -> DriverError 
 /// A body the driver could not read as an R2 SQL answer.
 pub(crate) fn malformed(status: StatusCode, body: &[u8]) -> DriverError {
     let snippet = String::from_utf8_lossy(&body[..body.len().min(300)]);
-    let snippet = snippet.trim();
-    let detail = if snippet.is_empty() { "empty body" } else { snippet };
+    let detail = match snippet.trim() {
+        "" => "empty body",
+        // JSON may write a slash as `\/`.
+        _ if names_the_path(&String::from_utf8_lossy(body).replace('\\', "")) => "a body that repeats the address",
+        text => text,
+    };
     DriverError::Protocol(format!(
         "R2 SQL returned a response TablePro could not read (HTTP {}): {detail}",
         status.as_u16()
     ))
+}
+
+/// An answer that repeats the request's path holds the account, and a
+/// token typed as the account would be in it.
+fn names_the_path(text: &str) -> bool {
+    text.contains(ACCOUNTS_PATH)
 }
 
 fn joined(errors: &[ApiError]) -> Option<String> {
@@ -45,6 +56,9 @@ fn joined(errors: &[ApiError]) -> Option<String> {
         .iter()
         .map(|error| match (error.code, error.message.trim()) {
             (_, "") => String::new(),
+            (code, message) if names_the_path(message) => {
+                format!("Cloudflare knows no such account ID or bucket (code {code})")
+            }
             (0, message) => message.to_owned(),
             (code, message) => format!("{message} (code {code})"),
         })
@@ -97,6 +111,28 @@ mod tests {
         let error = api_error(StatusCode::INTERNAL_SERVER_ERROR, &[]);
 
         assert_eq!(message(&error), "R2 SQL returned HTTP 500");
+    }
+
+    #[test]
+    fn an_answer_that_repeats_the_address_is_not_shown() {
+        let path = "/api/v1/accounts/Bearer%20abc/basin-sql/query/logs";
+        let escaped = path.replace('/', "\\/");
+        let long = format!("{}{path}", "x".repeat(280));
+        for failure in [
+            api_error(
+                StatusCode::NOT_FOUND,
+                &[error(7003, &format!("Could not route to {path}"))],
+            ),
+            malformed(StatusCode::NOT_FOUND, path.as_bytes()),
+            malformed(StatusCode::NOT_FOUND, escaped.as_bytes()),
+            malformed(StatusCode::NOT_FOUND, long.as_bytes()),
+        ] {
+            for text in [failure.to_string(), format!("{failure:?}")] {
+                assert!(!text.contains("Bearer") && !text.contains("accounts"), "{text}");
+            }
+        }
+        let own = api_error(StatusCode::BAD_REQUEST, &[error(0, "no table /accounts/x")]);
+        assert_eq!(message(&own), "no table /accounts/x");
     }
 
     #[test]

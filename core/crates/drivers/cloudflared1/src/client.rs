@@ -156,15 +156,12 @@ impl D1Client {
 /// Where a statement goes, and where the account's databases are listed.
 /// An error names no address: a token typed as the account would be in it.
 fn addresses(service: &str, account: &str, database: &str) -> Result<(Uri, Uri), DriverError> {
-    let databases = format!(
-        "{service}/client/v4/accounts/{}/d1/database",
-        path_segment(account.trim())
-    );
-    let url = |text: String| {
-        text.parse::<Uri>()
-            .map_err(|_| DriverError::Protocol("the account ID or the database ID isn't valid".to_owned()))
-    };
-    let query = url(format!("{databases}/{}/raw", path_segment(database.trim())))?;
+    let invalid = |what: &str| DriverError::Protocol(format!("the {what} isn't valid"));
+    let account = path_segment(account.trim()).ok_or_else(|| invalid("account ID"))?;
+    let database = path_segment(database.trim()).ok_or_else(|| invalid("database ID"))?;
+    let databases = format!("{service}/client/v4/accounts/{account}/d1/database");
+    let url = |text: String| text.parse::<Uri>().map_err(|_| invalid("address of the D1 API"));
+    let query = url(format!("{databases}/{database}/raw"))?;
     Ok((query, url(format!("{databases}?per_page=1"))?))
 }
 
@@ -188,10 +185,22 @@ mod tests {
 
         assert_eq!(
             query.path(),
-            "/client/v4/accounts/Bearer%20abc/d1/database/a%2F%2E%2E%2Fb/raw"
+            "/client/v4/accounts/Bearer%20abc/d1/database/a%2F..%2Fb/raw"
         );
         assert_eq!(databases.path(), "/client/v4/accounts/Bearer%20abc/d1/database");
         assert_eq!(databases.query(), Some("per_page=1"));
+    }
+
+    #[test]
+    fn an_id_that_is_a_step_in_the_path_is_refused_by_its_name() {
+        let refusal = |account, database| {
+            addresses("https://api.cloudflare.com", account, database)
+                .unwrap_err()
+                .to_string()
+        };
+
+        assert!(refusal("..", "db").contains("the account ID isn't valid"));
+        assert!(refusal("1a2b", ".").contains("the database ID isn't valid"));
     }
 
     #[test]
