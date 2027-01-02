@@ -494,6 +494,47 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.94.0-beta.1/TablePro-0.94.0-beta.1-x86_64.tar.xz" length="57979484" type="application/octet-stream" sparkle:edSignature="R6K4R8D0IWNP6N+vQMfVTNfecalUjbS2SgPiYDdn08jqNG2z8Ywcem4osQINYoe5BJQfv7nliIaMTFLFMFxVCA=="/>
         </item>
         <item>
+            <title>0.93.2</title>
+            <pubDate>Sat, 02 Jan 2027 12:49:44 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
+            <sparkle:criticalUpdate sparkle:version="930299"/>
+            <sparkle:version>930299</sparkle:version>
+            <sparkle:shortVersionString>0.93.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.93.2
+
+### Fixed
+
+- Since 0.21.0, Cloudflare D1 showed whole numbers above 9007199254740992 rounded, and an edit could reach another row. ([#5934](https://github.com/TableProApp/TablePro/pull/5934))
+- Comments in SQL on StarRocks and Doris connections were read by MySQL's rules. ([#5938](https://github.com/TableProApp/TablePro/pull/5938))
+
+[View full changelog](https://docs.tablepro.app/changelog)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.93.2/TablePro-0.93.2-arm64.tar.xz" length="45503644" type="application/octet-stream" sparkle:edSignature="HXSayx8/zyeuCCmD4oaEVq2tLWQJfkTm7a+knBezq2tjaoGg17Hi2j8JGd3ElE1kS+YDg4c+rwKHKOmjf7SZBQ=="/>
+        </item>
+        <item>
+            <title>0.93.2</title>
+            <pubDate>Sat, 02 Jan 2027 12:49:44 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
+            <sparkle:criticalUpdate sparkle:version="930299"/>
+            <sparkle:version>930299</sparkle:version>
+            <sparkle:shortVersionString>0.93.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.93.2
+
+### Fixed
+
+- Since 0.21.0, Cloudflare D1 showed whole numbers above 9007199254740992 rounded, and an edit could reach another row. ([#5934](https://github.com/TableProApp/TablePro/pull/5934))
+- Comments in SQL on StarRocks and Doris connections were read by MySQL's rules. ([#5938](https://github.com/TableProApp/TablePro/pull/5938))
+
+[View full changelog](https://docs.tablepro.app/changelog)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.93.2/TablePro-0.93.2-x86_64.tar.xz" length="54194684" type="application/octet-stream" sparkle:edSignature="NZlawpD1oMsetHDbYGjYITIfAeedVkpnLWdgVa7e2gjsJzwChgAH/2JI+1Tg1DxOVPnM2qbC3rl9E08qtJ+QBg=="/>
+        </item>
+        <item>
             <title>0.93.1</title>
             <pubDate>Wed, 30 Dec 2026 17:47:52 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
@@ -1542,105 +1583,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ]]></description>
             <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.93.0-beta.3/TablePro-0.93.0-beta.3-x86_64.tar.xz" length="54190720" type="application/octet-stream" sparkle:edSignature="y3r0CX26nhfbMyK7WyygJcBQAEoQOCxBc/AN/1OiayjsV7FWCIB1E0xHVD5Ww9QYmddDDggSfJX4tM9YeQaTDA=="/>
         </item>
-        <item>
-            <title>0.92.1</title>
-            <pubDate>Wed, 23 Dec 2026 09:50:54 +0000</pubDate>
-            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
-            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
-            <sparkle:criticalUpdate sparkle:version="920199"/>
-            <sparkle:version>920199</sparkle:version>
-            <sparkle:shortVersionString>0.92.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.92.1
-
-### Changed
-
-- DuckDB connections keep SQL from reaching other files. Turn on Allow File Access to read CSV or Parquet files. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- SQL Server connections have a CA certificate field, which Verify CA requires and Verify Identity can use. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Run Ledger Plugins is off for every Beancount ledger after this update. Turn it on again for ledgers you trust. ([#5159](https://github.com/TableProApp/TablePro/pull/5159))
-
-### Security
-
-- External clients could reach files or change the database through statements the safety check read as harmless. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Comparing data with or copying tables from a ClickHouse server could crash the app. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- MySQL and MariaDB Verify Identity skipped the host name check on a direct 127.0.0.1 or ::1 connection. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Switching to an attached DuckDB database could land in a schema of the same name in the open file. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Turning off a DynamoDB stream or changing a table's encryption key skipped the confirmation other removals get. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A DuckDB connection's Database File could name a PostgreSQL server or a web address instead of a file. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A SQL Server database name in brackets could run extra statements when TablePro switched to it. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A MySQL or MariaDB server that dropped the connection during a schema load could crash the app. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A MySQL or MariaDB host from a link or an import could set client options, such as a command run at sign-in. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A DuckDB file could run its own SQL when opened, by naming macros after DuckDB's built-in functions. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Outside callers could get Neo4j file reads or destructive statements past their limits with odd characters or APOC. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Import SQL into DuckDB or SQLite, and restoring a DuckDB folder, could let the file reach files outside the database. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A linked SQL folder's Git repository could run a command when TablePro refreshed its Git status. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A PostgreSQL client key path from an imported connection could load a library into TablePro. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A view in a DuckDB file could turn on logging or profiling and write to any file the user can write. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- External clients could hide a statement from the safety check with spellings some databases read their own way. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Cassandra Verify Identity on a host name checked the certificate only against the address DNS returned. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A view, macro or trigger in a DuckDB file could read or write files outside the database when you browsed it. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- SQL Server Verify CA without a CA certificate accepted any server that held a public certificate. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Verify CA in SurrealDB, Weaviate, Elasticsearch, Typesense, Neo4j, Memcached and SAP HANA could trust any public CA. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Outside callers could run Redis module scripts, and drop a search index or run a disguised command unasked. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A read-only outside caller could mint an Elasticsearch token, and an alias request could drop an index unasked. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- With Python Beancount 2, a ledger could run a Python file beside it with Run Ledger Plugins off. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- DuckDB file access and Beancount ledger plugins could stay on after a connection moved to another file. ([#5159](https://github.com/TableProApp/TablePro/pull/5159))
-
-[View full changelog](https://docs.tablepro.app/changelog)
-]]></description>
-            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.92.1/TablePro-0.92.1-arm64.tar.xz" length="43021640" type="application/octet-stream" sparkle:edSignature="QjNIWbT1Fm3us+KvI1vCx2o4D+C4bNpRVZH4ysy08PwHTH6BaMazJl5Gw71jmbCJ6UiV6GFYhN4+0KddYXWcDQ=="/>
-        </item>
-        <item>
-            <title>0.92.1</title>
-            <pubDate>Wed, 23 Dec 2026 09:50:54 +0000</pubDate>
-            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
-            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
-            <sparkle:criticalUpdate sparkle:version="920199"/>
-            <sparkle:version>920199</sparkle:version>
-            <sparkle:shortVersionString>0.92.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.92.1
-
-### Changed
-
-- DuckDB connections keep SQL from reaching other files. Turn on Allow File Access to read CSV or Parquet files. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- SQL Server connections have a CA certificate field, which Verify CA requires and Verify Identity can use. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Run Ledger Plugins is off for every Beancount ledger after this update. Turn it on again for ledgers you trust. ([#5159](https://github.com/TableProApp/TablePro/pull/5159))
-
-### Security
-
-- External clients could reach files or change the database through statements the safety check read as harmless. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Comparing data with or copying tables from a ClickHouse server could crash the app. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- MySQL and MariaDB Verify Identity skipped the host name check on a direct 127.0.0.1 or ::1 connection. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Switching to an attached DuckDB database could land in a schema of the same name in the open file. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Turning off a DynamoDB stream or changing a table's encryption key skipped the confirmation other removals get. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A DuckDB connection's Database File could name a PostgreSQL server or a web address instead of a file. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A SQL Server database name in brackets could run extra statements when TablePro switched to it. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A MySQL or MariaDB server that dropped the connection during a schema load could crash the app. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A MySQL or MariaDB host from a link or an import could set client options, such as a command run at sign-in. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A DuckDB file could run its own SQL when opened, by naming macros after DuckDB's built-in functions. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Outside callers could get Neo4j file reads or destructive statements past their limits with odd characters or APOC. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Import SQL into DuckDB or SQLite, and restoring a DuckDB folder, could let the file reach files outside the database. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A linked SQL folder's Git repository could run a command when TablePro refreshed its Git status. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A PostgreSQL client key path from an imported connection could load a library into TablePro. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A view in a DuckDB file could turn on logging or profiling and write to any file the user can write. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- External clients could hide a statement from the safety check with spellings some databases read their own way. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Cassandra Verify Identity on a host name checked the certificate only against the address DNS returned. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A view, macro or trigger in a DuckDB file could read or write files outside the database when you browsed it. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- SQL Server Verify CA without a CA certificate accepted any server that held a public certificate. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Verify CA in SurrealDB, Weaviate, Elasticsearch, Typesense, Neo4j, Memcached and SAP HANA could trust any public CA. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- Outside callers could run Redis module scripts, and drop a search index or run a disguised command unasked. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- A read-only outside caller could mint an Elasticsearch token, and an alias request could drop an index unasked. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- With Python Beancount 2, a ledger could run a Python file beside it with Run Ledger Plugins off. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
-- DuckDB file access and Beancount ledger plugins could stay on after a connection moved to another file. ([#5159](https://github.com/TableProApp/TablePro/pull/5159))
-
-[View full changelog](https://docs.tablepro.app/changelog)
-]]></description>
-            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.92.1/TablePro-0.92.1-x86_64.tar.xz" length="51407060" type="application/octet-stream" sparkle:edSignature="RaMk97NETrvcEpQtmdWrONSNb/VolMfkOmgFx9Vpdf0V0Ci/KzV+sj3JqLTdFccCSJREMKg5X2HRnTicS4RTCA=="/>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: NYfh1Cld7J5r1Cy2RCbAoZ6xKTeVJ9I9/IknaSb6s5+ayo/D+Ex69HYDCyrV72qkwmnWg0OOuxsqLAMLyQJqBg==
-length: 223808
+edSignature: WhWW784q3D9C2WEwsReCl6H3Vl5CGhXQfSSs96+d6dWjTbrwdrPp7qdJANLg/JFLDNZOoPAc+gGgQBpZ8l5/Aw==
+length: 215356
 -->
