@@ -193,6 +193,12 @@ public abstract record SchemaSyncRefusal
     {
         public static MayBeHidden Instance { get; } = new();
     }
+
+    // The same for the target's login, so one that looks missing is not created.
+    public sealed record MayExist : SchemaSyncRefusal
+    {
+        public static MayExist Instance { get; } = new();
+    }
 }
 
 public sealed record RefusedTable(TableName Table, SchemaSyncRefusal Refusal);

@@ -366,6 +366,12 @@ impl Connection for PgConnection {
         .await
     }
 
+    /// What either shows of a table is whole, a key to a table the login
+    /// may not see among it.
+    async fn hides_parts_of(&self, _table: &TableRef, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

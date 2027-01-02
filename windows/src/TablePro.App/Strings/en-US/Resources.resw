@@ -15689,6 +15689,9 @@ New fingerprint: {2}</value>
   <data name="CompareRefusedMayBeHidden" xml:space="preserve">
     <value>The source's login may not see every table. This one may be there too, so the script doesn't drop it.</value>
   </data>
+  <data name="CompareRefusedMayExist" xml:space="preserve">
+    <value>The target's login may not see every table. This one may be there already, so the script doesn't create it.</value>
+  </data>
   <data name="DiagramSurfaceName" xml:space="preserve">
     <value>ER diagram</value>
   </data>

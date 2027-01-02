@@ -77,6 +77,8 @@ pub struct SchemaDiff {
     /// Whether a table only the target has is known to be missing from
     /// the source, rather than hidden from its login.
     pub(super) source_complete: bool,
+    /// The same for a table only the source has.
+    pub(super) target_complete: bool,
 }
 
 impl SchemaDiff {
@@ -168,6 +170,7 @@ pub fn diff_schemas(
         tables: tables.into_iter().map(|(_, table)| table).collect(),
         behind,
         source_complete: source.complete,
+        target_complete: target.complete,
     }
 }
 

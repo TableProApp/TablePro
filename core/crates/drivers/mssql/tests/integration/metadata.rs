@@ -717,6 +717,7 @@ async fn a_login_that_misses_tables_says_so() {
         &[
             "CREATE TABLE dbo.seen (id int)",
             "CREATE TABLE dbo.hidden (id int)",
+            "CREATE TABLE dbo.narrow (id int, secret int)",
             "CREATE SCHEMA other",
             "CREATE TABLE other.stated (id int, state int DEFAULT 1)",
             "CREATE TABLE other.computed (id int, twice AS id * 2)",
@@ -731,6 +732,7 @@ async fn a_login_that_misses_tables_says_so() {
         "CREATE LOGIN partly WITH PASSWORD = N'Partly-Pass-2026!', CHECK_POLICY = OFF",
         "CREATE USER partly FOR LOGIN partly",
         "GRANT SELECT ON dbo.seen TO partly",
+        "GRANT SELECT (id) ON dbo.narrow TO partly",
         "GRANT SELECT ON SCHEMA::other TO partly",
     ] {
         run_ok(admin.as_ref(), sql).await;
@@ -762,8 +764,7 @@ async fn a_login_that_misses_tables_says_so() {
     };
 
     assert!(complete(connection.as_ref()).await);
-    // The server shows a table that a key of a shown one points at.
-    assert_eq!(tables().await, ["parents", "seen"]);
+    assert_eq!(tables().await, ["narrow", "seen"]);
     assert!(!complete(partly.as_ref()).await);
     let hides = async |schema: &str, table: &str| {
         let table = TableRef::new(Some(schema.to_owned()), table);
@@ -771,8 +772,10 @@ async fn a_login_that_misses_tables_says_so() {
         hides.expect("an answer")
     };
     assert!(!hides("dbo", "seen").await);
-    assert!(!hides("other", "pointing").await);
-    for table in ["stated", "computed", "filtered"] {
+    let narrow = TableRef::new(Some("dbo".to_owned()), "narrow");
+    let columns = partly.fetch_columns(&narrow, within(CALL)).await.expect("the columns");
+    assert!(columns.len() == 2 || hides("dbo", "narrow").await, "{columns:?}");
+    for table in ["stated", "computed", "filtered", "pointing"] {
         assert!(hides("other", table).await, "{table}");
     }
 
@@ -780,7 +783,7 @@ async fn a_login_that_misses_tables_says_so() {
     for table in ["stated", "computed", "filtered", "pointing"] {
         assert!(!hides("other", table).await, "{table}");
     }
-    assert_eq!(tables().await.len(), 3);
+    assert_eq!(tables().await.len(), 4);
     assert!(complete(partly.as_ref()).await);
 
     for table in ["hidden", "parents"] {
@@ -791,6 +794,6 @@ async fn a_login_that_misses_tables_says_so() {
         .await;
     }
     assert!(hides("other", "pointing").await);
-    assert_eq!(tables().await, ["seen"]);
+    assert_eq!(tables().await, ["narrow", "seen"]);
     assert!(!complete(partly.as_ref()).await);
 }

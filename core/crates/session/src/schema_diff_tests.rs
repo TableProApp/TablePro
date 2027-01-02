@@ -288,26 +288,52 @@ async fn a_table_the_source_could_not_read_is_not_dropped_from_the_target() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn what_a_login_cannot_see_of_a_table_is_not_dropped_from_the_target() {
-    let mut source = holding("staging", &[("orders", &["id"])]);
-    source.lists_every_table = false;
-    source.hides_parts = true;
-    let (source, _) = start(source);
-    let (target, _) = start(holding("live", &[("orders", &["id", "total"])]));
+async fn a_table_a_login_sees_in_part_is_left_as_it_is_on_either_side() {
+    for (complete, hides) in [
+        (Ok(false), Ok(true)),
+        (Ok(false), Err(reported("42501"))),
+        (Err(reported("42501")), Ok(true)),
+    ] {
+        for side in [UnreadableSide::Source, UnreadableSide::Target] {
+            let (mut source, mut target) = (
+                holding("staging", &[("orders", &["id"])]),
+                holding("live", &[("orders", &["id", "total"])]),
+            );
+            let partly = match side {
+                UnreadableSide::Source => &mut source,
+                _ => &mut target,
+            };
+            partly.lists_every_table = complete.clone();
+            partly.hides_parts = hides.clone();
+            let ((source, _), (target, _)) = (start(source), start(target));
 
-    let compared = compare(&source, &target).await.unwrap();
+            let compared = compare(&source, &target).await.unwrap();
 
-    assert_eq!(
-        statuses(&compared),
-        [("orders", TableDiffStatus::Unreadable(UnreadableSide::Source))]
-    );
-    assert!(compared.plan.steps.is_empty());
+            assert_eq!(statuses(&compared), [("orders", TableDiffStatus::Unreadable(side))]);
+            assert!(compared.plan.steps.is_empty());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_the_target_may_hide_is_not_created() {
+    let (source, _) = start(holding("staging", &[("orders", &["id"])]));
+    for answer in [Ok(false), Err(reported("42501"))] {
+        let mut target = listing("live", &[]);
+        target.lists_every_table = answer;
+        let (target, _) = start(target);
+
+        let compared = compare(&source, &target).await.unwrap();
+
+        assert!(compared.plan.steps.is_empty());
+        assert_eq!(compared.plan.refused[0].refusal, SyncRefusal::MayExist);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_table_the_source_may_hide_or_holds_as_a_view_is_not_dropped_from_the_target() {
     let mut hiding = listing("staging", &[]);
-    hiding.lists_every_table = false;
+    hiding.lists_every_table = Ok(false);
     let mut with_view = server("PostgreSQL");
     let view = ObjectInfo::new(Some("staging".to_owned()), "orders", ObjectKind::View);
     with_view.list_objects.always(FakeReply::ok(vec![view]));

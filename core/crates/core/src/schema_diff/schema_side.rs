@@ -16,7 +16,8 @@ pub struct SchemaSide<'a> {
     /// with.
     pub other_kinds: &'a [TableRef],
     /// Whether the side is known to hold no table the login cannot see.
-    /// Without it, a table only the target has is never dropped.
+    /// Without it, a table only the other side has is neither dropped
+    /// nor created.
     pub complete: bool,
 }
 

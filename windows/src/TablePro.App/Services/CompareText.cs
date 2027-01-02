@@ -61,6 +61,7 @@ internal static class CompareText
         SchemaSyncRefusal.Partitioned => Strings.Get("CompareRefusedPartitioned"),
         SchemaSyncRefusal.ForeignKeyClause key => Strings.Format("CompareRefusedForeignKeyClause", key.Key, key.Clause),
         SchemaSyncRefusal.MayBeHidden => Strings.Get("CompareRefusedMayBeHidden"),
+        SchemaSyncRefusal.MayExist => Strings.Get("CompareRefusedMayExist"),
         _ => string.Empty,
     };
 

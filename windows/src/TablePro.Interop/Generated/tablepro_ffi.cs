@@ -84465,6 +84465,9 @@ internal record SyncRefusalTag {
     public record MayBeHidden: SyncRefusalTag {}
     
     
+    public record MayExist: SyncRefusalTag {}
+    
+    
 
     
 }
@@ -84498,6 +84501,9 @@ class FfiConverterTypeSyncRefusalTag : FfiConverterRustBuffer<SyncRefusalTag>{
             case 6:
                 return new SyncRefusalTag.MayBeHidden(
                 );
+            case 7:
+                return new SyncRefusalTag.MayExist(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSyncRefusalTag.Read()", value));
         }
@@ -84521,6 +84527,8 @@ class FfiConverterTypeSyncRefusalTag : FfiConverterRustBuffer<SyncRefusalTag>{
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Key)
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Clause);
             case SyncRefusalTag.MayBeHidden variant_value:
+                return 4;
+            case SyncRefusalTag.MayExist variant_value:
                 return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSyncRefusalTag.AllocationSize()", value));
@@ -84551,6 +84559,9 @@ class FfiConverterTypeSyncRefusalTag : FfiConverterRustBuffer<SyncRefusalTag>{
                 break;
             case SyncRefusalTag.MayBeHidden variant_value:
                 stream.WriteInt(6);
+                break;
+            case SyncRefusalTag.MayExist variant_value:
+                stream.WriteInt(7);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSyncRefusalTag.Write()", value));

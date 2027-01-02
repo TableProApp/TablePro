@@ -52,6 +52,10 @@ pub enum SyncRefusal {
     /// there and is not dropped.
     #[error("the source may have the table, where its login cannot see it")]
     MayBeHidden,
+    /// The target's login may not see every table, so the table may be
+    /// there and is not created.
+    #[error("the target may have the table, where its login cannot see it")]
+    MayExist,
 }
 
 /// A table that differs and gets no step.

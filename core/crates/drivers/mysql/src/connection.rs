@@ -326,6 +326,18 @@ impl Connection for MysqlConnection {
         .await
     }
 
+    async fn hides_parts_of(&self, table: &TableRef, options: CallOptions) -> Result<bool, DriverError> {
+        let table = table.clone();
+        let dialect = *self.dialect;
+        self.read(
+            options,
+            read_op(move |connection, _| {
+                Box::pin(async move { metadata::hides_parts_of(connection, &dialect, &table).await })
+            }),
+        )
+        .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

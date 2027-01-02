@@ -27,8 +27,8 @@ use crate::catalog::{
     ColumnCheck, FULL_COLLATION_NAMES_SQL, FULL_COLLATIONS_SQL, INBOUND_FOREIGN_KEYS_SQL, ListedOptions, ListedSrid,
     MARIADB_COLUMN_CHECKS_SQL, MARIADB_GEOMETRY_SRIDS_SQL, MySqlColumnRow, TableComparisons, character_sets,
     column_checks, column_comparisons, column_definition, column_info, columns_sql, compares_alike, geometry_srids,
-    has_mode, hides_index_options, inbound_foreign_keys, index_statement, place_column_checks, printed_partitioning,
-    quoted_default, state_foreign_key_rules, table_options, without_backslash_escapes,
+    has_mode, hides_index_options, inbound_foreign_keys, index_statement, place_column_checks, printed_columns,
+    printed_partitioning, quoted_default, state_foreign_key_rules, table_options, without_backslash_escapes,
 };
 use crate::decode::decode_row;
 use crate::dialect::MySqlDialect;
@@ -203,6 +203,18 @@ pub(crate) async fn lists_every_table(
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(shows_every_table(&grants, schema.as_deref()))
+}
+
+/// `information_schema` lists only the columns a login holds a grant on,
+/// where SHOW CREATE TABLE prints them all or is refused.
+pub(crate) async fn hides_parts_of(
+    connection: &mut MySqlConnection,
+    dialect: &MySqlDialect,
+    table: &TableRef,
+) -> Result<bool, DriverError> {
+    let printed = printed_columns(&show_create(connection, dialect, table).await?);
+    let listed = fetch_columns(connection, dialect.flavour(), table).await?.len();
+    Ok(listed < printed)
 }
 
 fn shows_every_table(grants: &[String], schema: Option<&str>) -> bool {

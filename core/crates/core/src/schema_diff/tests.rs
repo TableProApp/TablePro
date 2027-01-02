@@ -1140,6 +1140,31 @@ fn a_table_the_source_may_hide_is_not_dropped_and_the_rest_is_still_synced() {
 }
 
 #[test]
+fn a_table_the_target_may_hide_is_not_created_and_the_rest_is_still_synced() {
+    let (source, target) = (
+        [plain("added"), child_of("orders", "added", int_type())],
+        [table(Some("public"), "gone", vec![id_column()], Vec::new(), Vec::new())],
+    );
+
+    let diff = diff_schemas(
+        side("public", &source),
+        SchemaSide {
+            complete: false,
+            ..side("public", &target)
+        },
+        &SchemaDiffOptions::default(),
+        &StubDdlDialect::pg_like(),
+    );
+    let plan = planned(&diff);
+
+    assert_eq!(steps(&plan), [(SyncAction::Drop, "gone")]);
+    assert_eq!(
+        refusals(&plan),
+        [("added", &SyncRefusal::MayExist), ("orders", &SyncRefusal::MayExist)]
+    );
+}
+
+#[test]
 fn a_refused_table_gets_no_step_and_the_others_keep_theirs() {
     let ddl = StubDdlDialect::sqlite_like();
     let notes = |column_type: ColumnType| {

@@ -195,6 +195,8 @@ pub enum SyncRefusalTag {
     ForeignKeyClause { key: String, clause: String },
     // The source's login may not see every table.
     MayBeHidden,
+    // The target's login may not see every table.
+    MayExist,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -324,6 +326,7 @@ impl From<RefusedTable> for RefusedTableInfo {
             SyncRefusal::Partitioned => SyncRefusalTag::Partitioned,
             SyncRefusal::ForeignKeyClause { key, clause } => SyncRefusalTag::ForeignKeyClause { key, clause },
             SyncRefusal::MayBeHidden => SyncRefusalTag::MayBeHidden,
+            SyncRefusal::MayExist => SyncRefusalTag::MayExist,
         };
         Self {
             table: refused.table.into(),

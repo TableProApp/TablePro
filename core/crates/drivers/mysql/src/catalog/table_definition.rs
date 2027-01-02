@@ -202,6 +202,13 @@ pub(crate) fn state_foreign_key_rules(create_statement: &str, keys: &mut [Foreig
     }
 }
 
+// Every column the server prints stands at its element's start; keys and constraints begin with a word.
+pub(crate) fn printed_columns(create_statement: &str) -> usize {
+    elements(create_statement)
+        .filter(|element| element.starts_with("  `") || element.starts_with("  \""))
+        .count()
+}
+
 fn foreign_key_rules<'a>(create_statement: &'a str, name: &str) -> Option<&'a str> {
     printed_names(name).iter().find_map(|printed| {
         let head = format!("  CONSTRAINT {printed} FOREIGN KEY ");
@@ -350,6 +357,15 @@ mod tests {
             "KEY_COLUMN_USAGE",
             values.iter().map(|text| Value::Text((*text).to_owned())).collect(),
         )
+    }
+
+    #[test]
+    fn only_columns_are_counted_as_columns() {
+        let printed = "CREATE TABLE `t` (\n  `id` int NOT NULL,\n  `a\n  ``b` text COMMENT 'x',\n  PRIMARY KEY (`id`),\n  \
+                       KEY `k` (`id`),\n  CONSTRAINT `f` FOREIGN KEY (`id`) REFERENCES `p` (`id`)\n) ENGINE=InnoDB";
+
+        assert_eq!(printed_columns(printed), 2);
+        assert_eq!(printed_columns(&printed.replace('`', "\"")), 2);
     }
 
     #[test]

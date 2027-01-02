@@ -213,6 +213,44 @@ async fn a_login_that_misses_tables_says_so() {
     }
 }
 
+/// A grant on one column lists that one alone, and the others are no
+/// columns to drop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_may_read_one_column_says_so() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let root = connect_root(&fixture).await;
+        setup(root.as_ref(), SCHEMAS).await;
+        setup(
+            root.as_ref(),
+            &[
+                "CREATE TABLE staging.seen (id int PRIMARY KEY, note text)",
+                "CREATE TABLE staging.narrow (id int PRIMARY KEY, secret text)",
+                "CREATE TABLE staging.emptied (id int PRIMARY KEY, secret text)",
+                "GRANT SELECT ON staging.seen TO 'tablepro'@'%'",
+                "GRANT SELECT (id) ON staging.narrow TO 'tablepro'@'%'",
+                "GRANT SELECT (id), DELETE ON staging.emptied TO 'tablepro'@'%'",
+            ],
+        )
+        .await;
+        let reader = connect(&fixture, false).await;
+        let scope = ObjectScope::Schema("staging".to_owned());
+        let complete = reader.lists_every_table(&scope, within(CALL)).await;
+        assert!(!complete.expect("an answer"), "{flavour:?}");
+        let hides = async |name: &str| {
+            let table = TableRef::new(Some("staging".to_owned()), name);
+            reader.hides_parts_of(&table, within(CALL)).await
+        };
+
+        assert_eq!(hides("seen").await, Ok(false), "{flavour:?}");
+        for name in ["narrow", "emptied"] {
+            let answer = hides(name).await;
+            assert!(!matches!(answer, Ok(false)), "{flavour:?}, {name}: {answer:?}");
+        }
+    }
+}
+
 /// MariaDB keeps a key's rules from a login that may only read, and a
 /// compare took the key for missing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -277,6 +277,7 @@ async fn a_login_that_misses_tables_says_so() {
             "CREATE TABLE seen (id NUMBER)",
             "CREATE TABLE hidden (id NUMBER PRIMARY KEY)",
             "CREATE TABLE pointing (id NUMBER DEFAULT 1 REFERENCES hidden)",
+            "CREATE TABLE narrow (id NUMBER, secret NUMBER)",
         ],
     )
     .await;
@@ -291,6 +292,7 @@ async fn a_login_that_misses_tables_says_so() {
             "GRANT CREATE SESSION TO partly",
             "GRANT SELECT ON tablepro.seen TO partly",
             "GRANT SELECT ON tablepro.pointing TO partly",
+            "GRANT UPDATE (id) ON tablepro.narrow TO partly",
         ],
     )
     .await;
@@ -313,13 +315,16 @@ async fn a_login_that_misses_tables_says_so() {
     assert!(complete(admin.as_ref()).await);
     let listed = partly.list_objects(&scope, within(CALL)).await.expect("the objects");
     let names: Vec<&str> = listed.iter().map(|object| object.name.as_str()).collect();
-    assert_eq!(names, ["POINTING", "SEEN"]);
+    assert_eq!(names, ["NARROW", "POINTING", "SEEN"]);
     assert!(!complete(partly.as_ref()).await);
     for (name, hides) in [("SEEN", false), ("POINTING", true)] {
         let table = TableRef::new(Some("TABLEPRO".to_owned()), name);
         let answer = partly.hides_parts_of(&table, within(CALL)).await;
         assert_eq!(answer.expect("an answer"), hides, "{name}");
     }
+    let narrow = TableRef::new(Some("TABLEPRO".to_owned()), "NARROW");
+    let columns = partly.fetch_columns(&narrow, within(CALL)).await.expect("the columns");
+    assert_eq!(columns.len(), 2, "{columns:?}");
     let pointing = TableRef::new(Some("TABLEPRO".to_owned()), "POINTING");
     let columns = async |connection: &dyn Connection| {
         let definition = connection.fetch_table_definition(&pointing, within(CALL)).await;

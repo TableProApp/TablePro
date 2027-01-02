@@ -33,8 +33,8 @@ pub struct FakeConnection {
     server_info: ServerInfo,
     dialect: Arc<dyn SqlDialect>,
     read_only: bool,
-    lists_every_table: bool,
-    hides_parts: bool,
+    lists_every_table: Result<bool, DriverError>,
+    hides_parts: Result<bool, DriverError>,
     default_database: Option<String>,
     warnings: Vec<ConnectionWarning>,
     close_behaviour: CloseBehaviour,
@@ -62,8 +62,8 @@ impl FakeConnection {
             server_info: script.server_info.clone(),
             dialect: script.dialect.clone(),
             read_only: script.read_only,
-            lists_every_table: script.lists_every_table,
-            hides_parts: script.hides_parts,
+            lists_every_table: script.lists_every_table.clone(),
+            hides_parts: script.hides_parts.clone(),
             default_database: script.default_database.clone(),
             warnings: script.warnings.clone(),
             close_behaviour: script.close,
@@ -253,11 +253,11 @@ impl Connection for FakeConnection {
     }
 
     async fn lists_every_table(&self, _scope: &ObjectScope, _options: CallOptions) -> Result<bool, DriverError> {
-        Ok(self.lists_every_table)
+        self.lists_every_table.clone()
     }
 
     async fn hides_parts_of(&self, _table: &TableRef, _options: CallOptions) -> Result<bool, DriverError> {
-        Ok(self.hides_parts)
+        self.hides_parts.clone()
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {

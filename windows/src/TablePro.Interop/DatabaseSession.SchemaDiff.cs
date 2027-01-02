@@ -144,6 +144,7 @@ public sealed partial class DatabaseSession
             Native.SyncRefusalTag.Partitioned => SchemaSyncRefusal.Partitioned.Instance,
             Native.SyncRefusalTag.ForeignKeyClause fk => new SchemaSyncRefusal.ForeignKeyClause(fk.Key, fk.Clause),
             Native.SyncRefusalTag.MayBeHidden => SchemaSyncRefusal.MayBeHidden.Instance,
+            Native.SyncRefusalTag.MayExist => SchemaSyncRefusal.MayExist.Instance,
             _ => throw new ArgumentOutOfRangeException(nameof(refused)),
         });
 }

@@ -22,7 +22,7 @@ pub(crate) use mysql_extra::{ExtraGenerated, MySqlExtra};
 pub(crate) use table_definition::{
     COLUMN_ENGINE_ATTRIBUTES_SQL, ColumnCheck, INBOUND_FOREIGN_KEYS_SQL, ListedSrid, MARIADB_COLUMN_CHECKS_SQL,
     MARIADB_GEOMETRY_SRIDS_SQL, column_checks, geometry_srids, has_mode, hides_index_options, inbound_foreign_keys,
-    index_statement, place_column_checks, printed_names, quoted_default, state_foreign_key_rules,
+    index_statement, place_column_checks, printed_columns, printed_names, quoted_default, state_foreign_key_rules,
     without_backslash_escapes,
 };
 pub(crate) use table_options::{ListedOptions, printed_partitioning, table_options};
