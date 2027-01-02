@@ -2787,6 +2787,30 @@ New fingerprint: {2}</value>
   <data name="ValueViewerImage" xml:space="preserve">
     <value>Image</value>
   </data>
+  <data name="ValueViewerUuid" xml:space="preserve">
+    <value>UUID</value>
+  </data>
+  <data name="ValueViewerTimestamp" xml:space="preserve">
+    <value>Timestamp</value>
+  </data>
+  <data name="ValueViewerEmbeddedJson" xml:space="preserve">
+    <value>Embedded JSON</value>
+  </data>
+  <data name="ValueViewerUuidSwappedTime" xml:space="preserve">
+    <value>Swapped-time UUID bytes (MySQL)</value>
+  </data>
+  <data name="ValueViewerTimestampUnit_Seconds" xml:space="preserve">
+    <value>Seconds (UTC)</value>
+  </data>
+  <data name="ValueViewerTimestampUnit_Milliseconds" xml:space="preserve">
+    <value>Milliseconds (UTC)</value>
+  </data>
+  <data name="ValueViewerTimestampUnit_Microseconds" xml:space="preserve">
+    <value>Microseconds (UTC)</value>
+  </data>
+  <data name="ValueViewerTimestampUnit_Nanoseconds" xml:space="preserve">
+    <value>Nanoseconds (UTC)</value>
+  </data>
   <data name="ValueViewerCopy" xml:space="preserve">
     <value>Copy</value>
   </data>
