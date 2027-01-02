@@ -107,9 +107,12 @@ fn replace_datetime_time_zones(tokens: &mut [TokenWithSpan]) {
 /// Text the tokenizer refuses is left to the parser's message unless it
 /// opens a comment, such as an unterminated `/*`.
 pub(crate) fn contains_comment(grammar: SqlGrammar, text: &str) -> bool {
-    // StarRocks opens a `--` comment with no blank after it, which the sqlparser MySQL dialect misses, so read
-    // its comments from the script tokens as Oracle does.
-    if matches!(grammar, SqlGrammar::Oracle | SqlGrammar::StarRocks) {
+    if grammar == SqlGrammar::StarRocks {
+        return starrocks_contains_comment(text);
+    }
+    // Oracle opens a `--` comment with no blank after it, which the sqlparser dialect misses, so read its comments
+    // from the script tokens.
+    if grammar == SqlGrammar::Oracle {
         return ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
             .tokens(0..text.len())
             .any(|token| {
@@ -122,13 +125,43 @@ pub(crate) fn contains_comment(grammar: SqlGrammar, text: &str) -> bool {
         return false;
     };
     match Tokenizer::new(dialect, text).tokenize_with_location() {
-        Ok(tokens) => tokens.iter().any(|token| {
-            matches!(
-                token.token,
-                Token::Whitespace(Whitespace::SingleLineComment { .. } | Whitespace::MultiLineComment(_))
-            )
-        }),
+        Ok(tokens) => tokens.iter().any(is_sqlparser_comment),
         Err(_) => text.contains("--") || text.contains("/*"),
+    }
+}
+
+fn is_sqlparser_comment(token: &TokenWithSpan) -> bool {
+    matches!(
+        token.token,
+        Token::Whitespace(Whitespace::SingleLineComment { .. } | Whitespace::MultiLineComment(_))
+    )
+}
+
+// StarRocks reads a `#` comment, which its own lexer does not open, and a `--` comment with no blank after it, which
+// the sqlparser MySQL dialect misses; either hides the clause after it, so read both ways. A `delimiter` line is a
+// client directive that could hide a `--`, so refuse it too, across every server reading of the text.
+fn starrocks_contains_comment(text: &str) -> bool {
+    let grammar = SqlGrammar::StarRocks;
+    let sqlparser_comment = grammar.parser_dialect().is_some_and(|dialect| {
+        Tokenizer::new(dialect, text)
+            .tokenize_with_location()
+            .is_ok_and(|tokens| tokens.iter().any(is_sqlparser_comment))
+    });
+    if sqlparser_comment {
+        return true;
+    }
+    let script_comment = |plan: &ScriptPlan| {
+        plan.tokens(0..text.len()).any(|token| {
+            let open = token.kind == ScriptTokenKind::Unterminated;
+            matches!(
+                token.kind,
+                ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment | ScriptTokenKind::Directive
+            ) || (open && text.get(token.range).is_some_and(|text| text.starts_with("/*")))
+        })
+    };
+    match ScriptPlan::server_readings(text, grammar) {
+        Some(mut plans) => plans.any(|plan| script_comment(&plan)),
+        None => script_comment(&ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))),
     }
 }
 

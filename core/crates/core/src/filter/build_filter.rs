@@ -461,9 +461,9 @@ mod tests {
     }
 
     #[test]
-    fn starrocks_reads_a_dash_dash_with_no_blank_as_a_comment() {
+    fn starrocks_reads_a_raw_filter_with_both_comment_rules() {
         let starrocks = TestDialect::exact().parsing_as(SqlGrammar::StarRocks);
-        for raw in ["name = 1 --'", "name = 1 --\"", "name = 1 --`"] {
+        let refused = |raw: &str| {
             let set = FilterSet {
                 extra_sql: Some(raw.to_owned()),
                 ..FilterSet::default()
@@ -475,7 +475,24 @@ mod tests {
                 ),
                 "{raw:?}"
             );
+        };
+        // `--` with no blank after it, which the sqlparser MySQL dialect misses.
+        for raw in ["name = 1 --'", "name = 1 --\"", "name = 1 --`"] {
+            refused(raw);
         }
+        // `#` and `-- ` with a blank, which the StarRocks lexer does not open as a `--` comment.
+        refused("name = 1 # dropped");
+        refused("name = 1 -- dropped");
+        refused("name = 1 /* dropped */");
+        // A `delimiter` line is a client directive that could hide a comment on it.
+        refused("delimiter $$ name = 1");
+
+        // A plain predicate with no comment still reads.
+        let plain = FilterSet {
+            extra_sql: Some("name = 1".to_owned()),
+            ..FilterSet::default()
+        };
+        build_with(&starrocks, &plain).expect("a plain predicate");
     }
 
     #[test]
