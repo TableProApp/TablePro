@@ -5,7 +5,19 @@ public sealed record TableStructure(
     IReadOnlyList<StructureColumn> Columns,
     IReadOnlyList<StructureIndex> Indexes,
     IReadOnlyList<StructureForeignKey> ForeignKeys,
-    string? Ddl);
+    string? Ddl,
+    IReadOnlyList<UnseenPart> Unseen);
+
+// A part the table has and the login may not read, so the rest leaves it out. Name: the column's, index's or key's.
+public sealed record UnseenPart(UnseenPartKind Kind, string Name);
+
+public enum UnseenPartKind
+{
+    ColumnDefault,
+    ComputedColumn,
+    IndexFilter,
+    ForeignKey,
+}
 
 // TypeName: as the server spells it. DefaultValue: SQL the user could type back in; null for no default.
 public sealed record StructureColumn(

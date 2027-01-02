@@ -34,7 +34,7 @@ pub use account::{
 };
 pub use connection_url::connection_url_message;
 pub use connection_warning::connection_warning_message;
-pub use ddl::{build_error_text, refusal_text, save_blocker_text};
+pub use ddl::{build_error_text, refusal_text, save_blocker_text, unseen_text};
 pub use driver::{config_message, driver_message};
 pub use edit::{edit_parse_message, row_error_message};
 pub use files::{path_not_text_message, storage_io_message};

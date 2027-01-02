@@ -350,7 +350,7 @@ internal sealed class FakeSession : ITabSession
             throw new TableProException(failure);
         }
 
-        return new TableStructure([], [], [], $"CREATE TABLE {table.Name} (ArtistId INTEGER PRIMARY KEY)");
+        return new TableStructure([], [], [], $"CREATE TABLE {table.Name} (ArtistId INTEGER PRIMARY KEY)", []);
     }
 
     public Task<ObjectSource?> GetObjectDefinitionAsync(ObjectEntry entry, CancellationToken cancellationToken) =>

@@ -384,7 +384,7 @@ fn qualified(schema: Option<&str>, name: &str) -> String {
 /// A name in a `--` comment, with nothing that would end the comment and
 /// make the rest of the name SQL, or a client command, on a line of its
 /// own.
-fn comment_safe(text: &str) -> String {
+pub(crate) fn comment_safe(text: &str) -> String {
     text.chars()
         .map(|character| match character.is_control() {
             true => ' ',

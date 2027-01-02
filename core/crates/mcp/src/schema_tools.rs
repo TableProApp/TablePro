@@ -1,6 +1,6 @@
 use serde::Serialize;
 use tablepro_core::column::ColumnDefault;
-use tablepro_core::ddl::BuildDdlError;
+use tablepro_core::ddl::{BuildDdlError, table_script_text};
 use tablepro_core::meta::{IndexKey, ObjectKind, ObjectScope, RowCountEstimate, SchemaInfo};
 use tablepro_core::{ColumnInfo, DriverError, ForeignKeyInfo, IndexInfo, TableRef};
 use tablepro_session::{OperationError, OperationKind};
@@ -262,7 +262,7 @@ fn described_column(column: &ColumnInfo) -> DescribedColumn {
         is_auto_increment: column.is_auto_increment,
         is_generated: column.is_generated,
         default_value: match &column.default {
-            ColumnDefault::None => None,
+            ColumnDefault::None | ColumnDefault::Unseen => None,
             ColumnDefault::Literal(value) => {
                 Some(tablepro_core::export::value_to_text(value).unwrap_or_else(|| "NULL".to_owned()))
             }
@@ -344,10 +344,10 @@ pub async fn get_table_ddl(
     }
     let ddl = dialect
         .ddl()
-        .ok_or_else(|| ToolError::Unsupported("this engine cannot write its tables' DDL".to_owned()))?
-        .create_table_script(&definition)
+        .ok_or_else(|| ToolError::Unsupported("this engine cannot write its tables' DDL".to_owned()))?;
+    let ddl = table_script_text(ddl, &definition)
         .map_err(|error: BuildDdlError| ToolError::Unsupported(error.to_string()))?
-        .preview();
+        .unwrap_or_default();
     to_json(&TableDdl {
         table: table.name,
         schema: table.schema,

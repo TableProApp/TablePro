@@ -1,10 +1,26 @@
 //! DDL refusals and problems in the user's words, for the Structure tab
 //! and for a save refused before it starts.
 
-use tablepro_core::ddl::{BuildDdlError, CatalogOption, DdlOperation, DraftProblem, RefusalReason};
+use tablepro_core::ddl::{BuildDdlError, CatalogOption, DdlOperation, DraftProblem, RefusalReason, UnseenPart};
 
 use super::syntax::{expression_syntax_message, literal_message, type_syntax_message};
 use tablepro_core::ddl::SaveBlocker;
+
+/// What the login may not read of a table, for the bar over its structure.
+pub fn unseen_text(parts: &[UnseenPart]) -> String {
+    let parts: Vec<String> = parts
+        .iter()
+        .map(|part| match part {
+            UnseenPart::ColumnDefault(name) => crate::i18n::gettext_f("the default of {column}", &[("column", name)]),
+            UnseenPart::ComputedColumn(name) => crate::i18n::gettext_f("what {column} computes", &[("column", name)]),
+            UnseenPart::IndexFilter(name) => crate::i18n::gettext_f("the filter of index {index}", &[("index", name)]),
+            UnseenPart::ForeignKey(name) => {
+                crate::i18n::gettext_f("the table foreign key {key} points to", &[("key", name)])
+            }
+        })
+        .collect();
+    crate::i18n::gettext_f("This login can’t read {parts}.", &[("parts", &parts.join(", "))])
+}
 
 /// Why a control is off, for its tooltip.
 pub fn refusal_text(reason: &RefusalReason) -> String {
@@ -34,6 +50,9 @@ pub fn refusal_text(reason: &RefusalReason) -> String {
         ),
         RefusalReason::UnreadableDefinition => {
             crate::i18n::gettext("The database didn’t report this column’s full definition.")
+        }
+        RefusalReason::UnseenDefault => {
+            crate::i18n::gettext("This login may not read the column’s default, which the change would drop.")
         }
         RefusalReason::ConflictingAttribute(attribute) => crate::i18n::gettext_f(
             "This column’s {attribute} doesn’t allow this change.",

@@ -65,6 +65,7 @@ mod table_rebuild;
 mod table_source;
 mod truncate_table_options;
 mod unmodeled_attribute;
+mod unseen_part;
 
 #[cfg(test)]
 mod catalog_tests;
@@ -136,7 +137,7 @@ pub use structure_abilities::{
     DefaultRefusal, InvalidNextAutoIncrement, StructureAbilities, parse_next_auto_increment,
 };
 pub use table_changes::TableChanges;
-pub use table_definition::TableDefinition;
+pub use table_definition::{TableDefinition, table_script_text};
 pub use table_draft::TableDraft;
 pub use table_options::TableOptions;
 pub use table_options_change::{CharacterSetChoice, TableOptionsChange};
@@ -145,3 +146,4 @@ pub use table_rebuild::{RebuildKeyCheck, RebuildScript, RecreatedObject, TableRe
 pub use table_source::TableSource;
 pub use truncate_table_options::TruncateTableOptions;
 pub use unmodeled_attribute::UnmodeledAttribute;
+pub use unseen_part::UnseenPart;
