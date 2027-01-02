@@ -195,10 +195,10 @@ impl WorkspaceModel {
                     }
                     None => {
                         // A partial apply failed at one row; mark it, as a rollback does, so the user sees which.
-                        if matches!(cause, UnknownCause::PartiallyApplied) {
-                            if let Some(source) = failing {
-                                self.dispatch_to_tab(tab, browse_tab::SaveInput::MarkErrorRow(source));
-                            }
+                        if matches!(cause, UnknownCause::PartiallyApplied)
+                            && let Some(source) = failing
+                        {
+                            self.dispatch_to_tab(tab, browse_tab::SaveInput::MarkErrorRow(source));
                         }
                         self.dispatch_to_tab(tab, browse_tab::SaveInput::SaveOutcomeUnknown(message));
                     }
