@@ -3007,6 +3007,16 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -4044,6 +4054,61 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_core_shared_row_local_uses(ulong @ptr,RustBuffer @record,RustBuffer @fileBased,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_clone_csvnewtableimport(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_csvnewtableimport(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_csvnewtableimport_plan(ulong @ptr,RustBuffer @path,RustBuffer @schema,RustBuffer @tableName,RustBuffer @options,RustBuffer @columns
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_csvnewtableimport_preview(ulong @ptr,RustBuffer @path,RustBuffer @options
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_csvnewtableimport_run(ulong @ptr,ulong @plan,sbyte @confirmed,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -8961,6 +9026,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_refresh_schemas(ulong @ptr,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_open_csv_new_table_import(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -15791,6 +15867,39 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_csvnewtableimport_plan(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_csvnewtableimport_preview(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_csvnewtableimport_run(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_tabledesigner_abilities(
     );
 
@@ -19829,6 +19938,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_refresh_schemas(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_new_table_import(
     );
 
     #if NET8_0_OR_GREATER
@@ -24371,6 +24491,24 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_csvnewtableimport_plan();
+            if (checksum != 11047) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_csvnewtableimport_plan` checksum `11047`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_csvnewtableimport_preview();
+            if (checksum != 58094) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_csvnewtableimport_preview` checksum `58094`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_csvnewtableimport_run();
+            if (checksum != 1842) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_csvnewtableimport_run` checksum `1842`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tabledesigner_abilities();
             if (checksum != 38937) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tabledesigner_abilities` checksum `38937`, library returned `{checksum}`");
@@ -26576,6 +26714,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_refresh_schemas();
             if (checksum != 27573) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_refresh_schemas` checksum `27573`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_new_table_import();
+            if (checksum != 43423) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_new_table_import` checksum `43423`, library returned `{checksum}`");
             }
         }
         {
@@ -32918,6 +33062,199 @@ class FfiConverterTypeCsvImport: FfiConverter<CsvImport, ulong> {
 
 
 
+internal interface ICsvNewTableImport {
+    /// <exception cref="CoreException"></exception>
+    Task<CsvNewTableCheck> Plan(string @path, string? @schema, string @tableName, CsvReadOptions @options, NewTableColumnArg[] @columns);
+    /// <exception cref="CoreException"></exception>
+    Task<NewTablePreview> Preview(string @path, CsvReadOptions @options);
+    /// <exception cref="CoreException"></exception>
+    Task<CsvNewTableOutcome> Run(ulong @plan, bool @confirmed, CancelToken? @cancel);
+}
+internal class CsvNewTableImport : ICsvNewTableImport, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public CsvNewTableImport(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~CsvNewTableImport() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_csvnewtableimport(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_csvnewtableimport(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<CsvNewTableCheck> Plan(string @path, string? @schema, string @tableName, CsvReadOptions @options, NewTableColumnArg[] @columns) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_csvnewtableimport_plan(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@tableName), FfiConverterTypeCsvReadOptions.INSTANCE.Lower(@options), FfiConverterSequenceTypeNewTableColumnArg.INSTANCE.Lower(@columns));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeCsvNewTableCheck.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<NewTablePreview> Preview(string @path, CsvReadOptions @options) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_csvnewtableimport_preview(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterTypeCsvReadOptions.INSTANCE.Lower(@options));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeNewTablePreview.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<CsvNewTableOutcome> Run(ulong @plan, bool @confirmed, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_csvnewtableimport_run(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@plan), FfiConverterBoolean.INSTANCE.Lower(@confirmed), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeCsvNewTableOutcome.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+
+    
+}
+class FfiConverterTypeCsvNewTableImport: FfiConverter<CsvNewTableImport, ulong> {
+    public static FfiConverterTypeCsvNewTableImport INSTANCE = new FfiConverterTypeCsvNewTableImport();
+
+
+    public override ulong Lower(CsvNewTableImport value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override CsvNewTableImport Lift(ulong value) {
+        return new CsvNewTableImport(value);
+    }
+
+    public override CsvNewTableImport Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(CsvNewTableImport value) {
+        return 8;
+    }
+
+    public override void Write(CsvNewTableImport value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
 internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task BackUpFile(string @path, CancelToken? @cancel);
@@ -32934,6 +33271,8 @@ internal interface IDatabaseSession {
     bool ProtectsSchema(string @name);
     /// <exception cref="CoreException"></exception>
     Task<SchemaEntry[]> RefreshSchemas(CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
+    CsvNewTableImport OpenCsvNewTableImport();
     /// <exception cref="CoreException"></exception>
     Task<TableDesigner> OpenTableDesigner(TableName? @table, string? @schema, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
@@ -33260,6 +33599,15 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    /// <exception cref="CoreException"></exception>
+    public CsvNewTableImport OpenCsvNewTableImport() {
+        return CallWithPointer(thisPtr => FfiConverterTypeCsvNewTableImport.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_open_csv_new_table_import(thisPtr,  ref _status)
+)));
+    }
+    
     
     /// <exception cref="CoreException"></exception>
     public async Task<TableDesigner> OpenTableDesigner(TableName? @table, string? @schema, CancelToken? @cancel) {
@@ -57159,6 +57507,90 @@ class FfiConverterTypeNewIdentityPlanInfo: FfiConverterRustBuffer<NewIdentityPla
 
 
 
+internal record NewTableColumnArg (
+    uint Field, 
+    string Name, 
+    string TypeName, 
+    bool Nullable, 
+    bool PrimaryKey
+) {
+}
+
+class FfiConverterTypeNewTableColumnArg: FfiConverterRustBuffer<NewTableColumnArg> {
+    public static FfiConverterTypeNewTableColumnArg INSTANCE = new FfiConverterTypeNewTableColumnArg();
+
+    public override NewTableColumnArg Read(BigEndianStream stream) {
+        return new NewTableColumnArg(
+            Field: FfiConverterUInt32.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            TypeName: FfiConverterString.INSTANCE.Read(stream),
+            Nullable: FfiConverterBoolean.INSTANCE.Read(stream),
+            PrimaryKey: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(NewTableColumnArg value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Field)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterString.INSTANCE.AllocationSize(value.TypeName)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Nullable)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.PrimaryKey);
+    }
+
+    public override void Write(NewTableColumnArg value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Field, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.TypeName, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Nullable, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.PrimaryKey, stream);
+    }
+}
+
+
+
+internal record NewTablePreview (
+    string[] Headers, 
+    string[][] Rows, 
+    bool Truncated, 
+    NewTableColumnArg[] Columns, 
+    string[] TypeSuggestions
+) {
+}
+
+class FfiConverterTypeNewTablePreview: FfiConverterRustBuffer<NewTablePreview> {
+    public static FfiConverterTypeNewTablePreview INSTANCE = new FfiConverterTypeNewTablePreview();
+
+    public override NewTablePreview Read(BigEndianStream stream) {
+        return new NewTablePreview(
+            Headers: FfiConverterSequenceString.INSTANCE.Read(stream),
+            Rows: FfiConverterSequenceSequenceString.INSTANCE.Read(stream),
+            Truncated: FfiConverterBoolean.INSTANCE.Read(stream),
+            Columns: FfiConverterSequenceTypeNewTableColumnArg.INSTANCE.Read(stream),
+            TypeSuggestions: FfiConverterSequenceString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(NewTablePreview value) {
+        return 0
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Headers)
+            + FfiConverterSequenceSequenceString.INSTANCE.AllocationSize(value.Rows)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Truncated)
+            + FfiConverterSequenceTypeNewTableColumnArg.INSTANCE.AllocationSize(value.Columns)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.TypeSuggestions);
+    }
+
+    public override void Write(NewTablePreview value, BigEndianStream stream) {
+            FfiConverterSequenceString.INSTANCE.Write(value.Headers, stream);
+            FfiConverterSequenceSequenceString.INSTANCE.Write(value.Rows, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Truncated, stream);
+            FfiConverterSequenceTypeNewTableColumnArg.INSTANCE.Write(value.Columns, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.TypeSuggestions, stream);
+    }
+}
+
+
+
 internal record NextVersionWaitInfo (
     VaultPersonInfo Person, 
     bool WordsDiffer
@@ -68869,6 +69301,189 @@ class FfiConverterTypeCsvImportOutcome : FfiConverterRustBuffer<CsvImportOutcome
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvImportOutcome.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record CsvNewTableCheck {
+    
+    public record Ready (
+        ulong Plan,
+        ulong Rows,
+        string[] Statements,
+        SaveGate Gate
+    ) : CsvNewTableCheck {}
+    
+    public record RowRefused (
+        CsvRowFault Fault
+    ) : CsvNewTableCheck {}
+    
+
+    
+}
+
+class FfiConverterTypeCsvNewTableCheck : FfiConverterRustBuffer<CsvNewTableCheck>{
+    public static FfiConverterRustBuffer<CsvNewTableCheck> INSTANCE = new FfiConverterTypeCsvNewTableCheck();
+
+    public override CsvNewTableCheck Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new CsvNewTableCheck.Ready(
+                    FfiConverterUInt64.INSTANCE.Read(stream),
+                    FfiConverterUInt64.INSTANCE.Read(stream),
+                    FfiConverterSequenceString.INSTANCE.Read(stream),
+                    FfiConverterTypeSaveGate.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new CsvNewTableCheck.RowRefused(
+                    FfiConverterTypeCsvRowFault.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvNewTableCheck.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(CsvNewTableCheck value) {
+        switch (value) {
+            case CsvNewTableCheck.Ready variant_value:
+                return 4
+                    + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.Plan)
+                    + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.Rows)
+                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Statements)
+                    + FfiConverterTypeSaveGate.INSTANCE.AllocationSize(variant_value.Gate);
+            case CsvNewTableCheck.RowRefused variant_value:
+                return 4
+                    + FfiConverterTypeCsvRowFault.INSTANCE.AllocationSize(variant_value.Fault);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvNewTableCheck.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(CsvNewTableCheck value, BigEndianStream stream) {
+        switch (value) {
+            case CsvNewTableCheck.Ready variant_value:
+                stream.WriteInt(1);
+                FfiConverterUInt64.INSTANCE.Write(variant_value.Plan, stream);
+                FfiConverterUInt64.INSTANCE.Write(variant_value.Rows, stream);
+                FfiConverterSequenceString.INSTANCE.Write(variant_value.Statements, stream);
+                FfiConverterTypeSaveGate.INSTANCE.Write(variant_value.Gate, stream);
+                break;
+            case CsvNewTableCheck.RowRefused variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypeCsvRowFault.INSTANCE.Write(variant_value.Fault, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvNewTableCheck.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record CsvNewTableOutcome {
+    
+    public record Imported (
+        ulong Rows,
+        bool TableCreated
+    ) : CsvNewTableOutcome {}
+    
+    public record RolledBack (
+        ErrorInfo Error,
+        LineSpan? Lines,
+        bool TableCreated
+    ) : CsvNewTableOutcome {}
+    
+    public record Unknown (
+        ErrorInfo Error,
+        LineSpan? Lines,
+        bool TableCreated
+    ) : CsvNewTableOutcome {}
+    
+
+    
+}
+
+class FfiConverterTypeCsvNewTableOutcome : FfiConverterRustBuffer<CsvNewTableOutcome>{
+    public static FfiConverterRustBuffer<CsvNewTableOutcome> INSTANCE = new FfiConverterTypeCsvNewTableOutcome();
+
+    public override CsvNewTableOutcome Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new CsvNewTableOutcome.Imported(
+                    FfiConverterUInt64.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new CsvNewTableOutcome.RolledBack(
+                    FfiConverterTypeErrorInfo.INSTANCE.Read(stream),
+                    FfiConverterOptionalTypeLineSpan.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new CsvNewTableOutcome.Unknown(
+                    FfiConverterTypeErrorInfo.INSTANCE.Read(stream),
+                    FfiConverterOptionalTypeLineSpan.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvNewTableOutcome.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(CsvNewTableOutcome value) {
+        switch (value) {
+            case CsvNewTableOutcome.Imported variant_value:
+                return 4
+                    + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.Rows)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.TableCreated);
+            case CsvNewTableOutcome.RolledBack variant_value:
+                return 4
+                    + FfiConverterTypeErrorInfo.INSTANCE.AllocationSize(variant_value.Error)
+                    + FfiConverterOptionalTypeLineSpan.INSTANCE.AllocationSize(variant_value.Lines)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.TableCreated);
+            case CsvNewTableOutcome.Unknown variant_value:
+                return 4
+                    + FfiConverterTypeErrorInfo.INSTANCE.AllocationSize(variant_value.Error)
+                    + FfiConverterOptionalTypeLineSpan.INSTANCE.AllocationSize(variant_value.Lines)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.TableCreated);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvNewTableOutcome.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(CsvNewTableOutcome value, BigEndianStream stream) {
+        switch (value) {
+            case CsvNewTableOutcome.Imported variant_value:
+                stream.WriteInt(1);
+                FfiConverterUInt64.INSTANCE.Write(variant_value.Rows, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.TableCreated, stream);
+                break;
+            case CsvNewTableOutcome.RolledBack variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypeErrorInfo.INSTANCE.Write(variant_value.Error, stream);
+                FfiConverterOptionalTypeLineSpan.INSTANCE.Write(variant_value.Lines, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.TableCreated, stream);
+                break;
+            case CsvNewTableOutcome.Unknown variant_value:
+                stream.WriteInt(3);
+                FfiConverterTypeErrorInfo.INSTANCE.Write(variant_value.Error, stream);
+                FfiConverterOptionalTypeLineSpan.INSTANCE.Write(variant_value.Lines, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.TableCreated, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvNewTableOutcome.Write()", value));
         }
     }
 }
@@ -102839,6 +103454,52 @@ class FfiConverterSequenceTypeMembershipInfo: FfiConverterRustBuffer<MembershipI
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeMembershipInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeNewTableColumnArg: FfiConverterRustBuffer<NewTableColumnArg[]> {
+    public static FfiConverterSequenceTypeNewTableColumnArg INSTANCE = new FfiConverterSequenceTypeNewTableColumnArg();
+
+    public override NewTableColumnArg[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new NewTableColumnArg[length];
+        var readFn = FfiConverterTypeNewTableColumnArg.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(NewTableColumnArg[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeNewTableColumnArg.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(NewTableColumnArg[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeNewTableColumnArg.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

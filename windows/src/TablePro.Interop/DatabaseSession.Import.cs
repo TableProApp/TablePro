@@ -12,4 +12,7 @@ public sealed partial class DatabaseSession
             .ConfigureAwait(false);
         return new CsvImport(import);
     }
+
+    public CsvNewTableImport OpenCsvNewTableImport() =>
+        new(CoreCall.Run(() => Handle.OpenCsvNewTableImport()));
 }

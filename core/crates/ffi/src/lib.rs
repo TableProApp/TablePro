@@ -21,6 +21,7 @@ mod core_log;
 mod credential_manager;
 #[cfg(any(windows, test))]
 mod credential_parts;
+mod csv_new_table;
 mod definition;
 mod designer;
 mod diagram;
@@ -125,6 +126,7 @@ pub use completion::{
 pub use connection_url::{ParsedConnectionUrl, parse_connection_url};
 pub use core_handle::{Core, FileOpenRequest};
 pub use core_log::{CoreLogField, CoreLogLevel, CoreLogLine, CoreLogSink, set_core_log_sink};
+pub use csv_new_table::{CsvNewTableCheck, CsvNewTableImport, CsvNewTableOutcome, NewTableColumnArg, NewTablePreview};
 pub use definition::{EditorRefusalTag, ObjectSource};
 pub use designer::{
     CharacterSetRecord, ColumnAbilities, DesignerAbilities, DestructiveChangeTag, DraftColumnInput, ForeignKeyInput,
