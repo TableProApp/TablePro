@@ -1,4 +1,5 @@
 use tablepro_core::ServerInfo;
+use tablepro_core::sql_syntax::SqlGrammar;
 
 /// Which server speaking the MySQL protocol is on the other end. They
 /// share the wire and most of the SQL, but name their timeouts, error
@@ -24,6 +25,15 @@ impl MySqlFlavour {
 
     pub fn is_starrocks(self) -> bool {
         matches!(self, Self::StarRocks)
+    }
+
+    /// StarRocks reads comments its own way, so it has its own grammar; the
+    /// others read as MySQL.
+    pub fn grammar(self) -> SqlGrammar {
+        match self {
+            Self::StarRocks => SqlGrammar::StarRocks,
+            Self::MySql | Self::MariaDb => SqlGrammar::MySql,
+        }
     }
 
     pub fn product(self) -> &'static str {

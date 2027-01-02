@@ -93,10 +93,7 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn grammar(&self) -> SqlGrammar {
-        match self.flavour.is_starrocks() {
-            true => SqlGrammar::StarRocks,
-            false => SqlGrammar::MySql,
-        }
+        self.flavour.grammar()
     }
 
     fn cell_expressions(&self) -> &'static [CellExpression] {

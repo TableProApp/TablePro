@@ -28,7 +28,7 @@ pub(crate) async fn stream(
         // StarRocks can't prepare reliably, so it never prepares to learn an empty result's columns;
         // the grid falls back to the table's own columns.
         ReadStatement::User(sql) => {
-            refuse_writes(sql.as_str())?;
+            refuse_writes(sql.as_str(), flavour.grammar())?;
             match flavour.is_starrocks() {
                 true => Vec::new(),
                 false => prepare_as_one(connection, flavour, sql.as_str()).await?,
@@ -104,8 +104,8 @@ pub(crate) async fn stream(
 /// User SQL that does anything but read is refused: a write fails in the
 /// read-only transaction anyway, but a COMMIT or DDL would end it first,
 /// and the server runs what a `/*! */` comment holds.
-pub(crate) fn refuse_writes(sql: &str) -> Result<(), DriverError> {
-    match statement_access(sql, SqlGrammar::MySql) {
+pub(crate) fn refuse_writes(sql: &str, grammar: SqlGrammar) -> Result<(), DriverError> {
+    match statement_access(sql, grammar) {
         StatementAccess::Read => Ok(()),
         StatementAccess::Write | StatementAccess::Destructive => {
             Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))
@@ -194,7 +194,13 @@ mod tests {
 
     #[test]
     fn user_sql_that_would_end_the_read_only_transaction_is_refused() {
-        assert!(refuse_writes("SELECT 1; (SELECT 2); with x AS (SELECT 1) SELECT * FROM x; SHOW TABLES").is_ok());
+        assert!(
+            refuse_writes(
+                "SELECT 1; (SELECT 2); with x AS (SELECT 1) SELECT * FROM x; SHOW TABLES",
+                SqlGrammar::MySql
+            )
+            .is_ok()
+        );
         for sql in [
             "COMMIT; DELETE FROM t",
             "SELECT 1; ROLLBACK",
@@ -205,10 +211,26 @@ mod tests {
             "SELECT * FROM t INTO OUTFILE '/tmp/t.csv'",
         ] {
             assert_eq!(
-                refuse_writes(sql),
+                refuse_writes(sql, SqlGrammar::MySql),
                 Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)),
                 "{sql}"
             );
         }
+    }
+
+    #[test]
+    fn a_hash_opens_no_comment_on_starrocks() {
+        let hidden = "SELECT 1 #; DELETE FROM t";
+        assert!(refuse_writes(hidden, SqlGrammar::MySql).is_ok());
+        assert_eq!(
+            refuse_writes(hidden, SqlGrammar::StarRocks),
+            Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))
+        );
+    }
+
+    #[test]
+    fn a_bang_comment_does_not_run_on_starrocks() {
+        let sealed = "SELECT 1 /*! ; COMMIT; DELETE FROM t */";
+        assert!(refuse_writes(sealed, SqlGrammar::StarRocks).is_ok());
     }
 }

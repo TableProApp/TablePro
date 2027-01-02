@@ -238,10 +238,12 @@ impl MysqlEndpoint {
         let (connection_id, version) = identify(&mut connection, self.service(), database).await?;
         let flavour = self.expected_flavour.unwrap_or_else(|| MySqlFlavour::detect(&version));
         // StarRocks' handshake reports a MySQL-compat version (8.0.33); its own comes from current_version().
+        // Only StarRocks answers that function. A MySQL or Doris server opened as StarRocks reads the driver's
+        // text-protocol SQL and its comments by other rules, so one that cannot answer is refused here.
         let version = match flavour.is_starrocks() {
             true => starrocks_version(&mut connection, self.service(), database)
                 .await
-                .unwrap_or(version),
+                .map_err(|_| not_a_starrocks_server())?,
             false => version,
         };
         let mut statements = match kind {
@@ -370,6 +372,10 @@ async fn identify(
         .parse::<u64>()
         .map_err(|_| DriverError::Protocol(format!("CONNECTION_ID() returned {id:?}")))?;
     Ok((connection_id, text(1)?))
+}
+
+fn not_a_starrocks_server() -> DriverError {
+    DriverError::Protocol("the server did not answer current_version(), so it is not a StarRocks server".to_owned())
 }
 
 async fn starrocks_version(

@@ -6,15 +6,36 @@ use std::time::Duration;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::{
-    DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, TimeoutPhase, Value, WorkspaceSettings, WriteKind,
+    DatabaseDriver, DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, TimeoutPhase, Value, WorkspaceSettings,
+    WriteKind,
 };
+use tablepro_driver_mysql::StarRocksDriver;
 use tablepro_test_fixtures::{MysqlFlavour, MysqlOptions};
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, FLAVOURS, apply, connect, connect_root, connect_settings, count, rows, run, run_ok, run_with, scalar,
-    session, session_scalar, setup, start, start_with, statement, within,
+    CALL, FLAVOURS, apply, connect, connect_root, connect_settings, count, fixture_options, rows, run, run_ok,
+    run_with, scalar, session, session_scalar, setup, start, start_with, statement, within,
 };
+
+// The StarRocks driver answers only a server that answers current_version(). A MySQL server reads the
+// driver's comments and text-protocol SQL by other rules, so it is refused at connect, not misread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_mysql_server_is_refused_when_opened_as_starrocks() {
+    let fixture = start(MysqlFlavour::Mysql).await;
+    let options = fixture_options(
+        &fixture,
+        &fixture.password_credentials(),
+        WorkspaceSettings::workspace(false),
+    );
+    let refused = StarRocksDriver
+        .connect(options, CancellationToken::new())
+        .await
+        .err()
+        .expect("a MySQL server is not StarRocks");
+    assert!(matches!(refused, DriverError::Protocol(_)), "{refused:?}");
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
