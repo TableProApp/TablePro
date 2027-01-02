@@ -45,6 +45,8 @@ pub(crate) const CATALOG_PATH: &str = "SELECT pg_catalog.set_config('tablepro.ca
     CASE WHEN pg_catalog.current_schema() IS NULL THEN 'pg_catalog, pg_temp' \
     ELSE pg_catalog.concat('pg_catalog, ', pg_catalog.current_setting('search_path'), ', pg_temp') END, true)";
 
+pub(crate) const PLAIN_STRINGS: &str = "SET LOCAL standard_conforming_strings = on";
+
 /// The transaction a workspace call runs in, with its bounds set for
 /// that transaction only. SET LOCAL ends with the transaction, so the
 /// bounds reach the server through PgBouncer's transaction pooling and
@@ -83,6 +85,16 @@ impl Preamble {
     pub(crate) fn with_catalog_path(mut self) -> Self {
         self.sql.push_str("; ");
         self.sql.push_str(CATALOG_PATH);
+        self
+    }
+
+    // A typed filter was read with a backslash literal in `'...'`, which is the server's default. A role, a database or an
+    // earlier statement can turn that off, so a statement that holds one sets it for its own transaction.
+    pub(crate) fn with_plain_strings(mut self, sql: &str) -> Self {
+        if sql.contains('\\') {
+            self.sql.push_str("; ");
+            self.sql.push_str(PLAIN_STRINGS);
+        }
         self
     }
 

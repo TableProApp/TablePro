@@ -42,7 +42,6 @@ pub(crate) const ONE_BYTE_CHAR: &str = "pg_catalog.\"char\"";
 pub struct PgDialect {
     server_version_num: u32,
     product: ServerProduct,
-    string_escapes: bool,
 }
 
 impl PgDialect {
@@ -50,13 +49,7 @@ impl PgDialect {
         Self {
             server_version_num: server.major * 10_000 + server.minor,
             product: ServerProduct::of(server),
-            string_escapes: false,
         }
-    }
-
-    // `standard_conforming_strings` is off.
-    pub(crate) fn with_string_escapes(self, string_escapes: bool) -> Self {
-        Self { string_escapes, ..self }
     }
 
     /// The server's own version, which on CockroachDB is no PostgreSQL
@@ -84,10 +77,6 @@ impl SqlDialect for PgDialect {
 
     fn grammar(&self) -> SqlGrammar {
         self.product.grammar()
-    }
-
-    fn escapes_plain_strings(&self) -> bool {
-        self.string_escapes
     }
 
     fn cell_expressions(&self) -> &'static [CellExpression] {
@@ -936,20 +925,6 @@ mod tests {
         ] {
             assert_eq!(dialect().history_recording(sql), HistoryRecording::Record, "{sql}");
         }
-    }
-
-    #[test]
-    fn a_typed_filter_takes_no_backslash_where_plain_strings_escape() {
-        use tablepro_core::sql_syntax::ExpressionSyntaxError;
-        use tablepro_core::validate_raw_predicate;
-
-        let escaping = dialect().with_string_escapes(true);
-        assert_eq!(
-            validate_raw_predicate(&escaping, r"path = 'C:\'"),
-            Err(ExpressionSyntaxError::SessionDependentBackslash)
-        );
-        assert_eq!(validate_raw_predicate(&escaping, "path = 'C:/'"), Ok(()));
-        assert_eq!(validate_raw_predicate(&dialect(), r"path = 'C:\'"), Ok(()));
     }
 
     #[test]

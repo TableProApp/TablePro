@@ -182,7 +182,7 @@ mod tests {
     fn parse_expression_rejects_trailing_tokens() {
         let error = parse("1; DROP TABLE x").expect_err("trailing statement");
 
-        assert_eq!(error, ExpressionSyntaxError::Invalid);
+        assert_eq!(error, ExpressionSyntaxError::DoesNotEndCleanly);
     }
 
     #[test]

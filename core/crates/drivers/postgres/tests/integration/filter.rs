@@ -3,9 +3,14 @@
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
 use tablepro_core::meta::TableRef;
 use tablepro_core::statement::StatementBuilder;
-use tablepro_core::{Connection, RowLimit, Value};
+use tablepro_core::{Connection, ReadStatement, RowLimit, TlsConfig, Value, WorkspaceSettings};
+use tablepro_test_fixtures::CockroachFixture;
+use tablepro_test_support::conformance::test_liveness;
 
-use crate::support::{CALL, connect, setup, start, within};
+use crate::support::{
+    CALL, EventSink, Events, connect, connect_with, direct, options_over, password, scalar, setup, start, statement,
+    within,
+};
 
 async fn ids_where(connection: &dyn Connection, column: &str, op: FilterOp, text: &str) -> Vec<Value> {
     let table = TableRef::new(Some("public".to_owned()), "docs");
@@ -144,4 +149,74 @@ async fn text_operators_on_types_with_no_text_form_of_their_own_and_on_citext() 
             "{column} {op:?} {text}"
         );
     }
+}
+
+// A page, a count and an export read a typed filter's backslash the way the filter check did.
+async fn reads_a_backslash_as_a_character(connection: &dyn Connection) {
+    let path = vec![Value::Text("C:\\".into())];
+    let page = connection
+        .query_bound(
+            &statement(r"SELECT 'C:\' AS path"),
+            RowLimit::EDITOR_DEFAULT,
+            within(CALL),
+        )
+        .await
+        .expect("the page");
+    assert_eq!(page.rows, vec![path.clone()]);
+
+    let count = statement(r"SELECT count(*) FROM (VALUES (1)) AS t (n) WHERE 'C:\' <> 'D:\'");
+    assert_eq!(connection.count_rows(&count, within(CALL)).await.expect("the count"), 1);
+
+    let events = Events::default();
+    connection
+        .stream_read(
+            &ReadStatement::Generated(statement(r"SELECT 'C:\' AS path")),
+            Box::new(EventSink::new(&events)),
+            within(CALL),
+        )
+        .await
+        .expect("the export");
+    assert_eq!(events.rows(), vec![path]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_backslash_in_a_filter_is_a_character_whatever_the_role_sets() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    reads_a_backslash_as_a_character(owner.as_ref()).await;
+
+    setup(
+        owner.as_ref(),
+        &["ALTER ROLE CURRENT_USER SET standard_conforming_strings = off"],
+    )
+    .await;
+    let escaping = connect(&fixture, false).await;
+    assert_eq!(
+        scalar(
+            escaping.as_ref(),
+            "SELECT current_setting('standard_conforming_strings')"
+        )
+        .await,
+        Value::Text("off".into())
+    );
+
+    reads_a_backslash_as_a_character(escaping.as_ref()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn cockroachdb_reads_a_backslash_in_a_filter_as_a_character() {
+    let fixture = CockroachFixture::start().await.expect("a CockroachDB container");
+    let connection = connect_with(options_over(
+        direct(fixture.host(), fixture.port(), &test_liveness()),
+        password(&fixture.password_credentials()),
+        fixture.database(),
+        TlsConfig::disabled(),
+        WorkspaceSettings::workspace(false),
+        test_liveness(),
+    ))
+    .await;
+
+    reads_a_backslash_as_a_character(connection.as_ref()).await;
 }

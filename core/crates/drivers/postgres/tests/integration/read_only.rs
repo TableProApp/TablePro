@@ -1,10 +1,9 @@
 //! Read-only is held per transaction, so no statement escapes it and no
 //! setting outlives it.
 
-use tablepro_core::sql_syntax::ExpressionSyntaxError;
 use tablepro_core::{
     Connection, DriverError, ReadOnlyRefusal, ReadStatement, RowLimit, RunEnd, StreamSummary, TransactionState,
-    UserSql, Value, WriteKind, validate_raw_predicate,
+    UserSql, Value, WriteKind,
 };
 
 use crate::support::{
@@ -313,25 +312,4 @@ async fn stream_read_guard_splits_as_a_non_conforming_session_does() {
         "{outcome:?}"
     );
     assert_eq!(scalar(owner.as_ref(), "SELECT count(*) FROM t").await, Value::Int(1));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires docker"]
-async fn a_typed_filter_takes_a_backslash_where_the_login_keeps_it_literal() {
-    let fixture = start().await;
-    let owner = connect(&fixture, false).await;
-    let typed = |connection: &dyn Connection| validate_raw_predicate(connection.dialect().as_ref(), r"path = 'C:\'");
-    assert_eq!(typed(owner.as_ref()), Ok(()));
-
-    setup(
-        owner.as_ref(),
-        &["ALTER ROLE CURRENT_USER SET standard_conforming_strings = off"],
-    )
-    .await;
-    let escaping = connect(&fixture, false).await;
-
-    assert_eq!(
-        typed(escaping.as_ref()),
-        Err(ExpressionSyntaxError::SessionDependentBackslash)
-    );
 }

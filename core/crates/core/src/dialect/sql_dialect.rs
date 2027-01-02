@@ -33,12 +33,6 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// lexing text the user typed.
     fn grammar(&self) -> SqlGrammar;
 
-    // Whether the server escapes with a backslash in `'...'` where its grammar says it doesn't, as PostgreSQL does with
-    // `standard_conforming_strings` off.
-    fn escapes_plain_strings(&self) -> bool {
-        false
-    }
-
     /// Wrap an identifier so it cannot be read as anything else,
     /// whatever it contains.
     fn quote_identifier(&self, name: &str) -> String;

@@ -63,10 +63,9 @@ impl PgConnection {
         tracker: TaskTracker,
         settings: WorkspaceSettings,
         server: ServerInfo,
-        string_escapes: bool,
     ) -> Self {
         let grace = endpoint.liveness().cancel_grace;
-        let dialect = Arc::new(PgDialect::new(&server).with_string_escapes(string_escapes));
+        let dialect = Arc::new(PgDialect::new(&server));
         Self {
             endpoint,
             pool,
@@ -101,13 +100,6 @@ impl PgConnection {
     /// The table's name as `::regclass` resolves it.
     fn relation(&self, table: &TableRef) -> String {
         self.dialect.qualify(table)
-    }
-
-    /// Run one read of the user's data, whose names resolve through the
-    /// session's search_path as the user's own SQL does.
-    async fn read<T: Send + 'static>(&self, options: CallOptions, op: ReadOp<T>) -> Result<T, DriverError> {
-        let begin = self.read_preamble(&options);
-        self.read_in(options, begin, op).await
     }
 
     /// Run one read of the catalog, with `pg_catalog` searched first.
@@ -507,8 +499,8 @@ impl Connection for PgConnection {
         limit: RowLimit,
         options: CallOptions,
     ) -> Result<QueryResult, DriverError> {
-        let begin = self.read_preamble(&options);
-        self.read(options, query_bound_op(statement.clone(), limit, begin))
+        let begin = self.read_preamble(&options).with_plain_strings(statement.sql());
+        self.read_in(options, begin.clone(), query_bound_op(statement.clone(), limit, begin))
             .await
     }
 
@@ -522,16 +514,17 @@ impl Connection for PgConnection {
         sink: &mut dyn ResultSink,
         options: CallOptions,
     ) -> Result<(), DriverError> {
-        let begin = self.read_preamble(&options);
+        let begin = self.read_preamble(&options).with_plain_strings(statement.sql());
         let statement = statement.clone();
         bridged_sink(sink, |relay| {
-            self.read(options, stream_bound_op(statement, limit, begin, relay))
+            self.read_in(options, begin.clone(), stream_bound_op(statement, limit, begin, relay))
         })
         .await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {
-        self.read(options, count_op(statement.clone())).await
+        let begin = self.read_preamble(&options).with_plain_strings(statement.sql());
+        self.read_in(options, begin, count_op(statement.clone())).await
     }
 
     async fn stream_read(

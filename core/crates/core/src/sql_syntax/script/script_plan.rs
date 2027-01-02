@@ -103,20 +103,37 @@ impl ScriptPlan {
         }))
     }
 
-    // Each way the grammar's servers may read `text` with the backslash setting a session starts with. A StarRocks
-    // server may start one in `sql_dialect = trino`, where a backslash is literal.
-    pub(crate) fn default_readings(text: &str, grammar: SqlGrammar) -> impl Iterator<Item = ScriptPlan> + '_ {
+    // Each way a server may read `text` in the sessions the app sends its own statements on, which keep the backslash
+    // setting the grammar starts with. A StarRocks server may start one in `sql_dialect = trino`, where a backslash is
+    // literal. `None` as in `server_readings`.
+    pub(crate) fn workspace_readings(text: &str, grammar: SqlGrammar) -> Option<impl Iterator<Item = ScriptPlan> + '_> {
+        let mut readings = server_reading::server_readings(text, grammar)?;
+        // No client splits such a statement, so where the servers' own readings are known the client's says nothing: a
+        // column named `delimiter` opens no directive.
+        if readings.iter().any(|reading| !reading.reads_directives()) {
+            readings.retain(|reading| !reading.reads_directives());
+        }
+        let ways = rules_for(grammar)
+            .map(|rules| rules.every_way(text))
+            .unwrap_or_default();
+        if !server_reading::worth_lexing(text, readings.len() * ways.len()) {
+            return None;
+        }
         let mut settings = vec![LexicalSettings::default_for(grammar)];
         if grammar == SqlGrammar::StarRocks {
             settings.push(LexicalSettings {
                 backslash_escapes: false,
             });
         }
-        rules_for(grammar)
-            .into_iter()
-            .flat_map(|rules| rules.every_way(text))
-            .flat_map(move |rules| settings.clone().into_iter().map(move |settings| (rules, settings)))
-            .map(move |(rules, settings)| Builder::new(text, rules, settings, ServerReading::Client, ";").run().0)
+        Some(ways.into_iter().flat_map(move |rules| {
+            let settings = settings.clone();
+            readings.clone().into_iter().flat_map(move |reading| {
+                settings
+                    .clone()
+                    .into_iter()
+                    .map(move |settings| Builder::new(text, rules, settings, reading, ";").run().0)
+            })
+        }))
     }
 
     /// The pieces a client sends one at a time when a `DELIMITER` or `GO`

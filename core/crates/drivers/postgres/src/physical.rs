@@ -187,13 +187,12 @@ impl PgEndpoint {
     }
 }
 
-/// What the server says it is, and whether a backslash escapes in its
-/// plain strings, read once at connect.
-pub(crate) async fn server_info(client: &Client) -> Result<(ServerInfo, bool), DriverError> {
+/// What the server says it is, read once at connect.
+pub(crate) async fn server_info(client: &Client) -> Result<ServerInfo, DriverError> {
     let messages = client
         .simple_query(
             "SELECT pg_catalog.current_setting('server_version_num'), pg_catalog.current_setting('server_version'), \
-             pg_catalog.version(), pg_catalog.current_setting('standard_conforming_strings')",
+             pg_catalog.version()",
         )
         .await
         .map_err(|error| map_error(&error))?;
@@ -204,7 +203,6 @@ pub(crate) async fn server_info(client: &Client) -> Result<(ServerInfo, bool), D
     let number = row.and_then(|row| row.get(0)).and_then(|text| text.parse::<u32>().ok());
     let version = row.and_then(|row| row.get(1)).unwrap_or_default().to_owned();
     let report = row.and_then(|row| row.get(2)).unwrap_or_default();
-    let string_escapes = row.and_then(|row| row.get(3)) == Some("off");
     let Some(number) = number else {
         return Err(DriverError::Protocol(
             "the server did not report server_version_num".to_owned(),
@@ -212,15 +210,13 @@ pub(crate) async fn server_info(client: &Client) -> Result<(ServerInfo, bool), D
     };
     check_server_version(number)?;
     let (major, minor) = split_version_number(number);
-    let server = match ServerProduct::of_report(report) {
-        ServerProduct::CockroachDb => cockroach_info(report),
-        ServerProduct::KingbaseEs => kingbase_info(report, major, minor),
-        ServerProduct::PostgreSql => {
-            let release = release_of(&version).to_owned();
-            ServerInfo::new("PostgreSQL", version, major, minor, 0).with_release(release)
-        }
-    };
-    Ok((server, string_escapes))
+    match ServerProduct::of_report(report) {
+        ServerProduct::CockroachDb => return Ok(cockroach_info(report)),
+        ServerProduct::KingbaseEs => return Ok(kingbase_info(report, major, minor)),
+        ServerProduct::PostgreSql => {}
+    }
+    let release = release_of(&version).to_owned();
+    Ok(ServerInfo::new("PostgreSQL", version, major, minor, 0).with_release(release))
 }
 
 /// A packager's `--with-extra-version` text follows the release after a

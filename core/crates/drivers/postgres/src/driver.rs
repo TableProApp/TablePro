@@ -84,13 +84,12 @@ async fn connect_pg(
         opened = opening => opened,
     };
     match opened {
-        Ok((server, string_escapes)) => Ok(Arc::new(PgConnection::new(
+        Ok(server) => Ok(Arc::new(PgConnection::new(
             endpoint,
             pool,
             tracker,
             options.workspace_settings,
             server,
-            string_escapes,
         ))),
         Err(error) => {
             pool.close();

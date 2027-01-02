@@ -4,7 +4,7 @@ use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 
 use super::errors::TypeSyntaxError;
-use super::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+use super::script::{LexicalSettings, ScriptPlan, ScriptToken, ScriptTokenKind};
 use super::{SqlGrammar, oracle_type};
 
 /// A type the engine's own parser accepted, plus what the app needs to
@@ -106,7 +106,7 @@ fn replace_datetime_time_zones(tokens: &mut [TokenWithSpan]) {
 }
 
 /// Why a raw type or expression is refused before its own parser reads it.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RawRefusal {
     /// A comment, MySQL's `#` included, swallows every clause after it.
     Comment,
@@ -115,31 +115,67 @@ pub(crate) enum RawRefusal {
     DoesNotEndCleanly,
 }
 
-/// A comment, MySQL's `#` included, swallows every clause after it.
-/// Text the tokenizer refuses is left to the parser's message unless it
-/// opens a comment, such as an unterminated `/*`.
+// sqlparser ends some strings, names and comments elsewhere than the engine does, so the text has to be whole in every
+// way the engine may read it too.
 pub(crate) fn raw_refusal(grammar: SqlGrammar, text: &str) -> Option<RawRefusal> {
-    if grammar.lexes_like() != grammar {
-        return borrowed_raw_refusal(grammar, text);
-    }
-    // Oracle opens a `--` comment with no blank after it, which the sqlparser dialect misses, so read its comments
-    // from the script tokens.
+    // sqlparser opens no `--` comment in Oracle's text unless a blank follows, so its comments come from the script
+    // tokens alone.
     if grammar == SqlGrammar::Oracle {
-        let comment = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
+        return ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
             .tokens(0..text.len())
-            .any(|token| {
-                let open = token.kind == ScriptTokenKind::Unterminated;
-                matches!(token.kind, ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment)
-                    || (open && text.get(token.range).is_some_and(|text| text.starts_with("/*")))
-            });
-        return comment.then_some(RawRefusal::Comment);
+            .any(|token| opens_comment(text, &token))
+            .then_some(RawRefusal::Comment);
     }
     let dialect = grammar.parser_dialect()?;
-    let comment = match Tokenizer::new(dialect, text).tokenize_with_location() {
+    let comments = match Tokenizer::new(dialect, text).tokenize_with_location() {
         Ok(tokens) => tokens.iter().any(is_sqlparser_comment),
         Err(_) => text.contains("--") || text.contains("/*"),
     };
-    comment.then_some(RawRefusal::Comment)
+    if comments {
+        return Some(RawRefusal::Comment);
+    }
+    let Some(plans) = ScriptPlan::workspace_readings(text, grammar) else {
+        return Some(RawRefusal::DoesNotEndCleanly);
+    };
+    let mut refusal = None;
+    for plan in plans {
+        match refusal_in(text, &plan) {
+            // A comment in any reading is the clearest reason.
+            Some(RawRefusal::Comment) => return Some(RawRefusal::Comment),
+            Some(RawRefusal::DoesNotEndCleanly) => refusal = Some(RawRefusal::DoesNotEndCleanly),
+            None => {}
+        }
+    }
+    refusal
+}
+
+fn refusal_in(text: &str, plan: &ScriptPlan) -> Option<RawRefusal> {
+    let mut depth = 0_usize;
+    for token in plan.tokens(0..text.len()) {
+        if opens_comment(text, &token) {
+            return Some(RawRefusal::Comment);
+        }
+        match token.kind {
+            ScriptTokenKind::Directive | ScriptTokenKind::Semicolon | ScriptTokenKind::Unterminated => {
+                return Some(RawRefusal::DoesNotEndCleanly);
+            }
+            ScriptTokenKind::OpenParen => depth += 1,
+            ScriptTokenKind::CloseParen => match depth.checked_sub(1) {
+                Some(outer) => depth = outer,
+                None => return Some(RawRefusal::DoesNotEndCleanly),
+            },
+            _ => {}
+        }
+    }
+    (depth != 0).then_some(RawRefusal::DoesNotEndCleanly)
+}
+
+fn opens_comment(text: &str, token: &ScriptToken) -> bool {
+    let open = token.kind == ScriptTokenKind::Unterminated;
+    matches!(
+        token.kind,
+        ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment | ScriptTokenKind::ExecutableMarker
+    ) || (open && text.get(token.range.clone()).is_some_and(|text| text.starts_with("/*")))
 }
 
 fn is_sqlparser_comment(token: &TokenWithSpan) -> bool {
@@ -147,51 +183,6 @@ fn is_sqlparser_comment(token: &TokenWithSpan) -> bool {
         token.token,
         Token::Whitespace(Whitespace::SingleLineComment { .. } | Whitespace::MultiLineComment(_))
     )
-}
-
-// A raw filter or type is one clean expression. sqlparser reads a borrowed grammar as its family, and the engine's own
-// lexer splits some text differently, so read it both ways. A client directive such as `delimiter`, a `;`, a token that
-// breaks off unterminated, or a parenthesis opened or closed out of order means the text does not end where it should.
-fn borrowed_raw_refusal(grammar: SqlGrammar, text: &str) -> Option<RawRefusal> {
-    let sqlparser_comment = grammar.parser_dialect().is_some_and(|dialect| {
-        Tokenizer::new(dialect, text)
-            .tokenize_with_location()
-            .is_ok_and(|tokens| tokens.iter().any(is_sqlparser_comment))
-    });
-    if sqlparser_comment {
-        return Some(RawRefusal::Comment);
-    }
-    let classify = |plan: &ScriptPlan| -> Option<RawRefusal> {
-        let mut depth: i64 = 0;
-        for token in plan.tokens(0..text.len()) {
-            match token.kind {
-                ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment => return Some(RawRefusal::Comment),
-                ScriptTokenKind::Directive | ScriptTokenKind::Semicolon | ScriptTokenKind::Unterminated => {
-                    return Some(RawRefusal::DoesNotEndCleanly);
-                }
-                ScriptTokenKind::OpenParen => depth += 1,
-                ScriptTokenKind::CloseParen => {
-                    depth -= 1;
-                    if depth < 0 {
-                        return Some(RawRefusal::DoesNotEndCleanly);
-                    }
-                }
-                _ => {}
-            }
-        }
-        (depth != 0).then_some(RawRefusal::DoesNotEndCleanly)
-    };
-    let readings: Vec<Option<RawRefusal>> = ScriptPlan::default_readings(text, grammar)
-        .map(|plan| classify(&plan))
-        .collect();
-    // A comment in any reading is the clearest reason; otherwise any reading that does not end cleanly.
-    if readings.contains(&Some(RawRefusal::Comment)) {
-        Some(RawRefusal::Comment)
-    } else if readings.contains(&Some(RawRefusal::DoesNotEndCleanly)) {
-        Some(RawRefusal::DoesNotEndCleanly)
-    } else {
-        None
-    }
 }
 
 pub(crate) fn shape_of(parsed: &DataType) -> TypeShape {
@@ -415,16 +406,21 @@ mod tests {
     fn parse_type_rejects_trailing_tokens() {
         for text in ["INT; DROP TABLE x", "int)"] {
             let error = parse(SqlGrammar::PostgreSql, text).expect_err(text);
-            assert_eq!(error, TypeSyntaxError::Invalid, "{text}");
+            assert_eq!(error, TypeSyntaxError::DoesNotEndCleanly, "{text}");
         }
     }
 
     #[test]
     fn a_clickhouse_datetime_time_zone_holds_no_other_clause() {
+        for text in ["DateTime('UTC'); DROP TABLE x", "DateTime('UTC'"] {
+            assert_eq!(
+                parse(SqlGrammar::ClickHouse, text),
+                Err(TypeSyntaxError::DoesNotEndCleanly),
+                "{text}"
+            );
+        }
         for text in [
-            "DateTime('UTC'); DROP TABLE x",
             "DateTime('UTC') DEFAULT now()",
-            "DateTime('UTC'",
             "DateTime('UTC', 'x')",
             "DateTime('UTC')(3)",
             "DateTime('UTC')('UTC')",

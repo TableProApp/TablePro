@@ -16,9 +16,6 @@ pub fn validate_raw_predicate(dialect: &dyn SqlDialect, text: &str) -> Result<()
             .map(|_| ())
             .map_err(|_| ExpressionSyntaxError::Invalid);
     }
-    if dialect.escapes_plain_strings() && text.contains('\\') {
-        return Err(ExpressionSyntaxError::SessionDependentBackslash);
-    }
     parse_expression(dialect.grammar(), text, MAX_EXPRESSION_LEN).map(|_| ())
 }
 
@@ -37,13 +34,13 @@ mod tests {
     fn a_predicate_that_closes_the_where_is_refused() {
         assert_eq!(
             validate("1=1); DELETE FROM t; SELECT (1"),
-            Err(ExpressionSyntaxError::Invalid)
+            Err(ExpressionSyntaxError::DoesNotEndCleanly)
         );
     }
 
     #[test]
     fn a_trailing_semicolon_is_refused() {
-        assert_eq!(validate("a = 1;"), Err(ExpressionSyntaxError::Invalid));
+        assert_eq!(validate("a = 1;"), Err(ExpressionSyntaxError::DoesNotEndCleanly));
     }
 
     #[test]
@@ -79,10 +76,19 @@ mod tests {
             (SqlGrammar::Trino, "a = 1 -- one"),
             (SqlGrammar::Hana, "a = 1 /* one */"),
             (SqlGrammar::StarRocks, "a = 1 --1"),
-            (SqlGrammar::StarRocks, r"a = 'it\'s'"),
+            (SqlGrammar::DuckDb, r"a IN (SELECT E'\', ')) ; SELECT 2; SELECT 1 -- ')"),
+            (SqlGrammar::PostgreSql, "a IN (SELECT E'a'\n'\\', ')) -- ')"),
+            (SqlGrammar::MySql, r#"a IN (SELECT b"\" OR ")) -- ")"#),
+            (SqlGrammar::MySql, "a = 1 /*!99999 + 1 */"),
+            (SqlGrammar::ClickHouse, r#"a = "\" OR ") -- ""#),
+            (SqlGrammar::Cql, "a = 1 // one"),
         ] {
             assert!(validate(grammar, text).is_err(), "{grammar:?} {text}");
         }
+        assert_eq!(
+            validate(SqlGrammar::StarRocks, r"a = 'it\'s'"),
+            Err(ExpressionSyntaxError::DoesNotEndCleanly)
+        );
         for (grammar, text) in [
             (SqlGrammar::BigQuery, r"a = 'it\'s'"),
             (SqlGrammar::StarRocks, "a = 'it''s'"),
@@ -91,6 +97,17 @@ mod tests {
             (SqlGrammar::CockroachDb, r"a = 'C:\'"),
             (SqlGrammar::CloudflareR2Sql, "(a = 1 OR b IN (2, 3))"),
             (SqlGrammar::Hana, "a LIKE 'x%'"),
+            (SqlGrammar::MySql, r"a = 'it\'s'"),
+            (SqlGrammar::MySql, "delimiter = ';'"),
+            (SqlGrammar::MySql, "a = \"it's\" AND (b > 1 OR c IS NULL)"),
+            (SqlGrammar::PostgreSql, r"a = E'it\'s'"),
+            (SqlGrammar::PostgreSql, r"a = 'C:\'"),
+            (SqlGrammar::PostgreSql, "a->>'k' = 'x; y' AND b ~ '^[(]'"),
+            (SqlGrammar::DuckDb, "a // 2 = 1 AND b = 'x;y'"),
+            (SqlGrammar::ClickHouse, r"a = 'it\'s' AND has(b, 1)"),
+            (SqlGrammar::MsSql, "[a b] = N'x;y'"),
+            (SqlGrammar::Sqlite, "a = 'x--y' AND b GLOB '*(*'"),
+            (SqlGrammar::Cql, "a = 'http://x'"),
         ] {
             assert_eq!(validate(grammar, text), Ok(()), "{grammar:?} {text}");
         }
