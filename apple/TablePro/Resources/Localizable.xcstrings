@@ -156064,6 +156064,10 @@
         }
       }
     },
+    "D1 may have rounded a whole number in %1$@. CAST(%2$@ AS TEXT) shows it with every digit." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Dameng cannot add IDENTITY to an existing column or remove it from one." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

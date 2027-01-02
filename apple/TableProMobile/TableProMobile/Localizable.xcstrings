@@ -20266,6 +20266,9 @@
         }
       }
     },
+    "D1 may have rounded a whole number in %1$@. CAST(%2$@ AS TEXT) shows it with every digit." : {
+
+    },
     "Data" : {
       "localizations" : {
         "ko" : {

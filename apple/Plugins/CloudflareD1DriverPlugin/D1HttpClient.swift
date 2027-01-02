@@ -20,6 +20,11 @@ nonisolated struct D1ApiResponse<T: Decodable>: Decodable {
     }
 }
 
+/// Read on its own, since a refusal's `result` is null for one request and an empty list for another.
+nonisolated struct D1ApiRefusal: Decodable {
+    let errors: [D1ApiErrorDetail]
+}
+
 nonisolated struct D1ApiErrorDetail: Decodable {
     let code: Int?
     let message: String
@@ -27,12 +32,27 @@ nonisolated struct D1ApiErrorDetail: Decodable {
     private enum CodingKeys: String, CodingKey {
         case code, message
     }
+
+    /// SQLite's own message, without the result code D1 puts after it, as in
+    /// `UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)`.
+    var text: String {
+        let code = message.range(of: #": SQLITE_[A-Z_]+( \(extended: SQLITE_[A-Z_]+\))?$"#, options: .regularExpression)
+        return code.map { String(message[..<$0.lowerBound]) } ?? message
+    }
 }
 
 nonisolated struct D1RawResultPayload: Decodable {
-    let results: D1RawResults
-    let meta: D1QueryMeta?
+    var results: D1RawResults
+    var meta: D1QueryMeta?
     let success: Bool
+    /// D1 ran more statements from the text than this one.
+    var isOneOfSeveral = false
+
+    /// Whether the statement can be sent again. Even a `SELECT` can change the database, as one from
+    /// `pragma_optimize` does.
+    var changedNothing: Bool {
+        !isOneOfSeveral && meta?.changedDb == false
+    }
 
     private enum CodingKeys: String, CodingKey {
         case results, meta, success
@@ -42,23 +62,38 @@ nonisolated struct D1RawResultPayload: Decodable {
 nonisolated struct D1RawResults: Decodable {
     let columns: [String]?
     let rows: [[D1Value]]?
+    /// The columns read with their digits, where a large number left in the rows is a real.
+    var exactColumns: Set<Int> = []
 
     private enum CodingKeys: String, CodingKey {
         case columns, rows
     }
-}
 
+    // A number that may be rounded is shown as one. Read as a number it could pass for another row's key.
+    var cells: [[PluginCellValue]] {
+        (rows ?? []).map { row in
+            row.enumerated().map { index, value in
+                guard value.mayBeRounded, !exactColumns.contains(index), case .text(let text) = value.cellValue else {
+                    return value.cellValue
+                }
+                return .text(D1RoundedIntegers.roundedMark + text)
+            }
+        }
+    }
+}
 
 nonisolated struct D1QueryMeta: Decodable {
     let duration: Double?
-    let changes: Int?
+    var changes: Int?
     let rowsRead: Int?
     let rowsWritten: Int?
+    let changedDb: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case duration, changes
         case rowsRead = "rows_read"
         case rowsWritten = "rows_written"
+        case changedDb = "changed_db"
     }
 }
 
@@ -115,6 +150,18 @@ nonisolated enum D1Value: Decodable {
         }
     }
 
+    // D1 sends Int64.max as 9223372036854776000, which reads as a Double. No integer is larger.
+    var mayBeRounded: Bool {
+        switch self {
+        case .int(let value):
+            return value.magnitude > D1RoundedIntegers.largestExact.magnitude
+        case .double(let value):
+            return value.magnitude > Double(D1RoundedIntegers.largestExact) && value.magnitude <= 0x1p63
+        case .string, .bytes, .null:
+            return false
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
 
@@ -123,7 +170,7 @@ nonisolated enum D1Value: Decodable {
             return
         }
 
-        // Int before Double, so an integer past 2^53 keeps every digit.
+        // Int before Double, so a whole number is shown without an exponent.
         if let intVal = try? container.decode(Int.self) {
             self = .int(intVal)
             return
@@ -229,6 +276,10 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~"
     )
 
+    // D1's own code for a statement past a limit such as its CPU time. It comes with the status 429 too, but the
+    // statement is at fault and not the number of requests.
+    private static let overLimitCode = 7_429
+
     private let accountId: String
     private let apiToken: String
     private let lock = NSLock()
@@ -306,11 +357,25 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
         let envelope = try JSONDecoder().decode(D1ApiResponse<[D1RawResultPayload]>.self, from: data)
         try checkApiSuccess(envelope)
 
-        guard let results = envelope.result, let first = results.first else {
+        guard let results = envelope.result, var first = results.first else {
             throw D1HttpError(message: String(localized: "Empty response from Cloudflare D1"))
         }
+        first.isOneOfSeveral = results.count > 1
 
         return first
+    }
+
+    /// A write with the rows it changed itself. The count D1 sends with a statement adds the rows its triggers and
+    /// cascades changed.
+    func executeWrite(sql: String, params: [Any?]? = nil) async throws -> D1RawResultPayload {
+        let answers = try await executeBatchRaw(statements: [(sql, params), ("SELECT changes()", nil)])
+        guard var written = answers.first else {
+            throw D1HttpError(message: String(localized: "Empty response from Cloudflare D1"))
+        }
+        if answers.count == 2, case .int(let changes)? = answers[1].results.rows?.first?.first {
+            written.meta?.changes = changes
+        }
+        return written
     }
 
     func executeBatchRaw(statements: [(sql: String, params: [Any?]?)]) async throws -> [D1RawResultPayload] {
@@ -484,7 +549,7 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
                 message: String(localized: "Authentication failed. Check your API token and Account ID."),
                 statusCode: statusCode
             )
-        case 429:
+        case 429 where Self.apiError(in: data)?.code != Self.overLimitCode:
             let retryAfter = response.value(forHTTPHeaderField: "Retry-After")
             Self.logger.warning("D1 rate limited. Retry-After: \(retryAfter ?? "not specified")")
             if let seconds = retryAfter {
@@ -499,11 +564,9 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
                 )
             }
         default:
-            if let errorResponse = try? JSONDecoder().decode(
-                D1ApiResponse<D1RawResultPayload>.self, from: data
-            ), let errors = errorResponse.errors, let first = errors.first {
-                Self.logger.error("D1 API error (\(statusCode)): code \(first.code ?? 0)")
-                throw D1HttpError(message: first.message, statusCode: statusCode)
+            if let error = Self.apiError(in: data) {
+                Self.logger.error("D1 API error (\(statusCode)): code \(error.code ?? 0)")
+                throw D1HttpError(message: error.text, statusCode: statusCode)
             }
             Self.logger.error("D1 HTTP error (\(statusCode))")
             let bodyText = String(data: data, encoding: .utf8) ?? "Unknown error"
@@ -511,10 +574,14 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
         }
     }
 
+    private static func apiError(in data: Data) -> D1ApiErrorDetail? {
+        (try? JSONDecoder().decode(D1ApiRefusal.self, from: data))?.errors.first
+    }
+
     private func checkApiSuccess<T>(_ envelope: D1ApiResponse<T>) throws {
         guard envelope.success else {
             if let errors = envelope.errors, let first = errors.first {
-                throw D1HttpError(message: first.message)
+                throw D1HttpError(message: first.text)
             }
             throw D1HttpError(message: String(localized: "API request failed"))
         }
@@ -534,4 +601,6 @@ nonisolated struct D1HttpError: Error, LocalizedError {
     }
 
     var errorDescription: String? { message }
+
+    var isStatementRefused: Bool { statusCode == 400 }
 }
