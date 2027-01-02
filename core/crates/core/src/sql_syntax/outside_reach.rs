@@ -1,6 +1,6 @@
 use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::script::field_selection::field_selections;
-use crate::sql_syntax::script::{ScriptPlan, ScriptToken};
+use crate::sql_syntax::script::{ScriptPlan, ScriptToken, ScriptTokenKind};
 use crate::sql_syntax::state_changing_functions::folded;
 use crate::sql_syntax::statement_access::{
     CLIENT_SPLITS, Code, Kind, code_of, copies_in_cte_body, declares_columns, decodes_unicode_names, is, is_oracle_dot,
@@ -363,6 +363,9 @@ fn reaches_every_way(sql: &str, grammar: SqlGrammar) -> bool {
     plans.any(|plan| {
         plan.statements().iter().any(|statement| {
             let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
+            if grammar == SqlGrammar::StarRocks && hint_sets_a_variable(sql, &tokens) {
+                return true;
+            }
             let code = code_of(sql, &tokens);
             let blanks_inside = code
                 .iter()
@@ -584,6 +587,17 @@ fn names_filesystem(part: &[Code<'_>]) -> bool {
                 token.is_word(&[*first]) && part.get(index + 1).is_some_and(|next| next.is_word(&[*second]))
             })
     })
+}
+
+// A StarRocks `/*+ ... */` optimizer hint that sets a user variable can evaluate a call the code scan never sees,
+// since the hint lexes as a comment. The variable assignment runs on the server, so treat such a hint as reaching
+// outside.
+fn hint_sets_a_variable(sql: &str, tokens: &[ScriptToken]) -> bool {
+    tokens
+        .iter()
+        .filter(|token| token.kind == ScriptTokenKind::BlockComment)
+        .filter_map(|token| sql.get(token.range.clone()))
+        .any(|text| text.starts_with("/*+") && text.to_ascii_lowercase().contains("set_user_variable"))
 }
 
 fn names_duckdb_pragma(part: &[Code<'_>]) -> bool {
@@ -1136,10 +1150,17 @@ mod tests {
             "SELECT * FROM files('s3://bucket/x')",
             "INSERT INTO t SELECT * FROM FILES(\"path\" = \"hdfs://host/x\")",
             "LOAD LABEL db.job (DATA INFILE('s3://bucket/x') INTO TABLE t)",
+            "SELECT /*+ SET_USER_VARIABLE(@x = (SELECT max(id) FROM t)) */ @x",
+            "SELECT /*+set_user_variable(@x=1)*/ 1",
         ] {
             assert!(reaches_outside_database(sql, SqlGrammar::StarRocks), "{sql}");
         }
-        for sql in ["SELECT files FROM notes", "SELECT * FROM notes WHERE files > 1"] {
+        for sql in [
+            "SELECT files FROM notes",
+            "SELECT * FROM notes WHERE files > 1",
+            "SELECT /*+ SET_VAR(query_timeout = 5) */ 1",
+            "SELECT 1 -- set_user_variable in a note",
+        ] {
             assert!(!reaches_outside_database(sql, SqlGrammar::StarRocks), "{sql}");
         }
     }
