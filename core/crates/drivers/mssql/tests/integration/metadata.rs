@@ -1,5 +1,7 @@
 //! The catalogue as browse and the structure tab read it.
 
+use std::sync::Arc;
+
 use secrecy::SecretString;
 use tablepro_core::column::{ColumnDefault, ColumnKind, ReadForm, TextLength};
 use tablepro_core::ddl::{DdlDialect, IdentityStyle, TableDraft, diff_table};
@@ -8,6 +10,7 @@ use tablepro_core::meta::{EditorRefusal, ObjectInfo, ObjectKind, ObjectScope, Ro
 use tablepro_core::statement::StatementBuilder;
 use tablepro_core::{Connection, Credentials, DriverError, RowLimit, UnsupportedFeature, Value, WorkspaceSettings};
 use tablepro_driver_mssql::MssqlDialect;
+use tablepro_test_fixtures::MssqlFixture;
 use tablepro_test_support::conformance::test_liveness;
 
 use crate::support::{
@@ -706,6 +709,22 @@ async fn index_statements_recreate_their_indexes() {
     connection.close().await.expect("a close");
 }
 
+async fn dial_partly(fixture: &MssqlFixture) -> Arc<dyn Connection> {
+    let liveness = test_liveness();
+    dial(options_over(
+        direct(fixture.host(), fixture.port(), &liveness),
+        Credentials::Password {
+            username: "partly".to_owned(),
+            password: SecretString::from("Partly-Pass-2026!".to_owned()),
+        },
+        require(),
+        WorkspaceSettings::workspace(false),
+        liveness,
+    ))
+    .await
+    .expect("the other login's connection")
+}
+
 /// A compare drops no table on the word of a login that misses some.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
@@ -741,19 +760,7 @@ async fn a_login_that_misses_tables_says_so() {
     ] {
         run_ok(admin.as_ref(), sql).await;
     }
-    let liveness = test_liveness();
-    let partly = dial(options_over(
-        direct(fixture.host(), fixture.port(), &liveness),
-        Credentials::Password {
-            username: "partly".to_owned(),
-            password: SecretString::from("Partly-Pass-2026!".to_owned()),
-        },
-        require(),
-        WorkspaceSettings::workspace(false),
-        liveness,
-    ))
-    .await
-    .expect("the other login's connection");
+    let partly = dial_partly(&fixture).await;
     let scope = ObjectScope::DefaultSchema;
     let tables = async || {
         let listed = partly.list_objects(&scope, within(CALL)).await.expect("the objects");
