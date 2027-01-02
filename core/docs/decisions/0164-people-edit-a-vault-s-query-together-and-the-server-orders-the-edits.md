@@ -9,7 +9,7 @@
 
 Two things are there now that 0044 did not have: a stream from the server ([0159](0159-the-server-tells-the-apps-when-to-pull.md)) and vaults with roles and their own key ([0160](0160-a-vault-has-its-own-people-and-anyone-with-a-seat-can-make-one.md)).
 
-This record covers the merge, which is the crate `core/crates/live-text`, the encryption, which is in `core/crates/keys`, the session around the two, which is in `core/crates/sync/src/live`, and what they ask of the server and the apps. The macOS and the Windows app use it ([Windows 0068](../../../windows/docs/decisions/0068-editing-a-query-together.md)).
+This record covers the merge, which is the crate `core/crates/live-text`, the encryption, which is in `core/crates/keys`, the session around the two, which is in `core/crates/sync/src/live`, and what they ask of the server and the apps. The macOS and the Windows app use it ([Windows 0070](../../../windows/docs/decisions/0070-editing-a-query-together.md)).
 
 ## Decision
 
