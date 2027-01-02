@@ -3,6 +3,7 @@ import TableProCoreTypes
 import TableProModels
 import TableProPluginKit
 import TableProQuery
+import TableProSQLGrammar
 import TableProUIModels
 
 struct FilterSheetView: View {
@@ -92,7 +93,7 @@ struct FilterSheetView: View {
                 }
             }
             .onAppear {
-                sheet = FilterSheetDraft(filters: filters, logicMode: logicMode, offersClause: offersSQLClause)
+                sheet = FilterSheetDraft(filters: filters, logicMode: logicMode, offersClause: offersSQLClause, databaseType: databaseType)
             }
             .onChange(of: offersSQLClause) { _, offers in
                 sheet.modes = FilterBarModes(offersRawClause: offers, usesKeyPattern: false)
@@ -188,7 +189,11 @@ struct FilterSheetView: View {
         } header: {
             Text(verbatim: "WHERE")
         } footer: {
-            Text("A WHERE condition in this database's SQL. It runs alone, without the conditions.")
+            if sheet.refusesClause {
+                Text("A raw SQL filter must be one condition: no comment, no second statement, and every quote and parenthesis closed.")
+            } else {
+                Text("A WHERE condition in this database's SQL. It runs alone, without the conditions.")
+            }
         }
     }
 
@@ -209,8 +214,12 @@ nonisolated struct FilterSheetDraft {
     // Changes while the sheet is open when Safe Mode does, and a clause no longer offered then never applies.
     var modes: FilterBarModes
     private var chosenMode: FilterBarMode
+    private let clauseReadings: [SQLLexicalGrammar]
 
-    init(filters: [TableFilter], logicMode: FilterLogicMode, offersClause: Bool) {
+    init(filters: [TableFilter], logicMode: FilterLogicMode, offersClause: Bool, databaseType: DatabaseType? = nil) {
+        // T-SQL's rule that only one parenthesised group is one expression is left out, as in the Mac's filter.
+        clauseReadings = SQLLexicalReadings.resolve(databaseTypeId: databaseType?.rawValue ?? "", declared: nil, session: nil)
+            .all.map { $0.subtracting(.unterminatedStatements) }
         let raw = filters.first { $0.columnName == TableFilter.rawSQLColumn }
         modes = FilterBarModes(offersRawClause: offersClause, usesKeyPattern: false)
         conditions = filters.filter { $0.columnName != TableFilter.rawSQLColumn }
@@ -228,12 +237,17 @@ nonisolated struct FilterSheetDraft {
     var canApply: Bool {
         switch mode {
         case .raw, .pattern:
-            return !trimmedClause.isEmpty
+            return !trimmedClause.isEmpty && !refusesClause
         case .conditions:
             // Every condition switched off is a filter kept for later, applied as no filter.
             return conditions.contains { $0.isEnabled && $0.isValid }
                 || (!conditions.isEmpty && !conditions.contains(where: \.isEnabled))
         }
+    }
+
+    // A comment, a second statement or an open quote, read every way the engine may read the text.
+    var refusesClause: Bool {
+        !trimmedClause.isEmpty && !SQLExpressionFragment.isSingleExpression(trimmedClause, readings: clauseReadings)
     }
 
     mutating func update(_ condition: TableFilter) {

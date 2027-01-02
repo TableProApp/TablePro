@@ -50,6 +50,24 @@ struct FilterSheetDraftTests {
         #expect(draft.applied.filters.map(\.columnName) == ["status"])
     }
 
+    @Test("A clause applies only as one condition", arguments: [
+        "id = 1 -- note",
+        "id = 1 # note",
+        "name = 'a",
+        "(id = 1",
+        "id = 1; SELECT 2",
+    ])
+    func clauseIsOneCondition(clause: String) {
+        var draft = FilterSheetDraft(filters: [], logicMode: .and, offersClause: true, databaseType: .mysql)
+        draft.mode = .raw
+        draft.clause = clause
+        #expect(draft.refusesClause)
+        #expect(!draft.canApply)
+        draft.clause = "id = 1 AND (name = 'a;b' OR name = '--')"
+        #expect(!draft.refusesClause)
+        #expect(draft.canApply)
+    }
+
     @Test("An applied clause reopens in SQL mode")
     func clauseReopensInSQLMode() {
         let raw = TableFilter(columnName: TableFilter.rawSQLColumn, rawSQL: "id = 1")

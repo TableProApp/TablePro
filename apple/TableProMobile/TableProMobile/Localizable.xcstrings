@@ -5615,6 +5615,34 @@
         }
       }
     },
+    "A raw SQL filter must be one condition: no comment, no second statement, and every quote and parenthesis closed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원시 SQL 필터는 단일 조건이어야 합니다. 주석이나 두 번째 명령문이 없어야 하며, 모든 따옴표와 괄호가 닫혀 있어야 합니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bộ lọc SQL thô phải là một điều kiện duy nhất: không có ghi chú, không có câu lệnh thứ hai, và mọi dấu nháy và dấu ngoặc đều được đóng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始 SQL 筛选条件必须是单个条件：不含注释，不含第二条语句，且所有引号和括号均已闭合。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始 SQL 篩選條件必須是單一條件：沒有註解、沒有第二條陳述式，且所有引號和括號都已閉合。"
+          }
+        }
+      }
+    },
     "A renamed column's foreign key is rewritten, so its MATCH and DEFERRABLE clauses are not carried over." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
