@@ -252,7 +252,7 @@ internal final class LiveQuerySession: ObservableObject {
         if let surface { tellSelections(surface) }
         let word = surface?.liveOpenWord
         let taken = handle.take(word: word.map {
-            LiveRangeInfo(start: UInt32(clamping: $0.location), end: UInt32(clamping: $0.max))
+            LiveRangeInfo(start: UInt32(clamping: $0.location), end: UInt32(clamping: NSMaxRange($0)))
         })
         if let mine = taken.mine {
             guard tab?.keepInLooseTab(mine, from: tabId) == true else {
@@ -301,7 +301,7 @@ internal final class LiveQuerySession: ObservableObject {
 
     private func tellSelections(_ surface: any LiveEditorSurface) {
         handle.selected(selections: surface.liveSelections.map {
-            LiveSelectionInfo(anchor: UInt32(clamping: $0.location), head: UInt32(clamping: $0.max))
+            LiveSelectionInfo(anchor: UInt32(clamping: $0.location), head: UInt32(clamping: NSMaxRange($0)))
         })
     }
 
@@ -381,7 +381,7 @@ extension LiveQuerySession: SharedTextHistory {
 
     func recordComposition(in ranges: [NSRange], step: SharedEditStep) {
         handle.accepted(
-            ranges: ranges.map { LiveRangeInfo(start: UInt32(clamping: $0.location), end: UInt32(clamping: $0.max)) },
+            ranges: ranges.map { LiveRangeInfo(start: UInt32(clamping: $0.location), end: UInt32(clamping: NSMaxRange($0))) },
             joined: step == .joined
         )
         scheduleSync()
