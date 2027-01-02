@@ -448,6 +448,23 @@ public sealed class QueryTabLiveTests
     }
 
     [Fact]
+    public async Task OneThatTakesTooLongToJoinSaysSoUntilItIsIn()
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        await tab.EditTogetherAsync();
+        Becomes(new LiveState(new LivePhase.CatchingUp()));
+        Assert.Null(tab.Live!.Notice);
+
+        Becomes(new LiveState(new LivePhase.Stopped("sync.server", CanJoinAgain: true)));
+        Assert.Equal(new LiveNotice.Stopped("sync.server", HadJoined: true), tab.Live.Notice);
+
+        Becomes(new LiveState(new LivePhase.Together()));
+        Assert.Null(tab.Live.Notice);
+        Assert.NotNull(tab.Live.Session);
+    }
+
+    [Fact]
     public async Task AJoinThatFailsSaysWhyAndStartsOverOnRequest()
     {
         await _teams.Library.RefreshAsync();
