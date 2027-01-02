@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Graphics;
+using TablePro.Interop;
 using Windows.Graphics.Imaging;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.Storage.Streams;
@@ -44,6 +45,9 @@ internal static class CellValueViewer
     {
         Image,
         Json,
+        EmbeddedJson,
+        Uuid,
+        Timestamp,
         Text,
         Hex,
     }
@@ -67,6 +71,23 @@ internal static class CellValueViewer
         try
         {
             var json = current.Json();
+            var embeddedJson = json is null && current.Text is { } wholeText && !current.TextCut
+                ? DisplayAs.ExtractEmbeddedJson(wholeText)
+                : null;
+            IReadOnlyList<DisplayAsEntry> uuidForms = current.Bytes is { } rawBytes && current.IsWholeBinary && rawBytes.Length == 16
+                ? DisplayAs.UuidFromBytes(rawBytes.Span)
+                : current.Text is { } uuidCandidate && !current.TextCut
+                    ? DisplayAs.UuidFromText(uuidCandidate)
+                    : [];
+            var detectedTimestamp = current.Text is { } tsCandidate && !current.TextCut
+                ? DisplayAs.DetectTimestampUnit(tsCandidate)
+                : null;
+            var swappedTimeBox = new CheckBox
+            {
+                Content = Strings.Get("ValueViewerUuidSwappedTime"),
+                Visibility = Visibility.Collapsed,
+            };
+            AutomationProperties.SetAutomationId(swappedTimeBox, "ValueViewerUuidSwappedTime");
             var bar = new SelectorBar();
             AutomationProperties.SetName(bar, Strings.Get("ValueViewerModes"));
             AutomationProperties.SetAutomationId(bar, "ValueViewerModes");
@@ -221,9 +242,15 @@ internal static class CellValueViewer
 
             void Show(Mode mode)
             {
+                swappedTimeBox.Visibility = mode == Mode.Uuid && current.IsWholeBinary && current.Bytes is { Length: 16 }
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
                 var (shown, cut) = mode switch
                 {
                     Mode.Json => json!.Value,
+                    Mode.EmbeddedJson => (embeddedJson ?? string.Empty, false),
+                    Mode.Uuid => (FormatUuidEntries(current, uuidForms, swappedTimeBox.IsChecked == true), false),
+                    Mode.Timestamp => (FormatTimestampEntries(current.Text ?? string.Empty, detectedTimestamp), false),
                     Mode.Hex => current.Dump(),
                     Mode.Text => (current.Text ?? string.Empty, current.TextCut),
                     _ => (string.Empty, false),
@@ -260,8 +287,23 @@ internal static class CellValueViewer
                 {
                     modes.Add(Mode.Json);
                 }
+                else if (embeddedJson is not null)
+                {
+                    modes.Add(Mode.EmbeddedJson);
+                }
 
+                // Keep Text/Hex ahead of heuristic UUID/Timestamp modes so 16-byte hashes or 10-digit IDs open normally.
                 modes.Add(current.Bytes is null ? Mode.Text : Mode.Hex);
+
+                if (uuidForms.Count > 0)
+                {
+                    modes.Add(Mode.Uuid);
+                }
+
+                if (detectedTimestamp is not null)
+                {
+                    modes.Add(Mode.Timestamp);
+                }
                 bar.Items.Clear();
                 foreach (var mode in modes)
                 {
@@ -352,6 +394,18 @@ internal static class CellValueViewer
                 picture = decoded;
                 current = new CellValue(current.Column, null, false, bytes, bytes.Length, IsDefault: false);
                 json = null;
+                embeddedJson = null;
+                detectedTimestamp = null;
+                uuidForms = bytes.Length == 16 ? DisplayAs.UuidFromBytes(bytes.Span) : [];
+                updatingBar = true;
+                try
+                {
+                    swappedTimeBox.IsChecked = false;
+                }
+                finally
+                {
+                    updatingBar = false;
+                }
                 text.PlaceholderText = string.Empty;
                 image.Source = picture?.Source;
                 image.MaxWidth = picture?.Width ?? 0;
@@ -374,6 +428,20 @@ internal static class CellValueViewer
                     Show(mode);
                 }
             };
+            swappedTimeBox.Checked += (_, _) =>
+            {
+                if (!updatingBar && bar.SelectedItem?.Tag is Mode.Uuid)
+                {
+                    Show(Mode.Uuid);
+                }
+            };
+            swappedTimeBox.Unchecked += (_, _) =>
+            {
+                if (!updatingBar && bar.SelectedItem?.Tag is Mode.Uuid)
+                {
+                    Show(Mode.Uuid);
+                }
+            };
             RebuildModes();
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -388,6 +456,7 @@ internal static class CellValueViewer
             top.Children.Add(actions);
             var content = new StackPanel { Spacing = 8 };
             content.Children.Add(top);
+            content.Children.Add(swappedTimeBox);
             content.Children.Add(notice);
             content.Children.Add(image);
             content.Children.Add(text);
@@ -416,6 +485,58 @@ internal static class CellValueViewer
 
             picture?.Dispose();
         }
+    }
+
+    private static string FormatUuidEntries(
+        CellValue current,
+        IReadOnlyList<DisplayAsEntry> fallback,
+        bool swappedTime)
+    {
+        var entries = swappedTime && current.IsWholeBinary && current.Bytes is { Length: 16 } bytes
+            ? DisplayAs.UuidFromBytes(bytes.Span, swappedTime: true)
+            : fallback;
+        return string.Join('\n', entries.Select(entry => $"{UuidLabel(entry.Label)}: {entry.Value}"));
+    }
+
+    private static string UuidLabel(string label)
+    {
+        var key = label switch
+        {
+            "Hyphenated" => "ValueViewerUuidForm_Hyphenated",
+            "Uppercase" => "ValueViewerUuidForm_Uppercase",
+            "Compact" => "ValueViewerUuidForm_Compact",
+            "Compact uppercase" => "ValueViewerUuidForm_CompactUpper",
+            "Braced" => "ValueViewerUuidForm_Braced",
+            "URN" => "ValueViewerUuidForm_Urn",
+            "Swapped-time hex" => "ValueViewerUuidForm_SwappedTimeHex",
+            "Base64" => "ValueViewerUuidForm_Base64",
+            _ => null,
+        };
+        return key is null ? label : Strings.Get(key);
+    }
+
+    private static string FormatTimestampEntries(string text, TimestampUnit? detected)
+    {
+        TimestampUnit[] units =
+        [
+            TimestampUnit.Seconds,
+            TimestampUnit.Milliseconds,
+            TimestampUnit.Microseconds,
+            TimestampUnit.Nanoseconds,
+        ];
+        var ordered = detected is { } first
+            ? units.OrderByDescending(unit => unit == first).ToArray()
+            : units;
+        var lines = new List<string>(ordered.Length);
+        foreach (var unit in ordered)
+        {
+            if (DisplayAs.FormatUnixTimestamp(text, unit) is { } formatted)
+            {
+                lines.Add($"{Strings.Get("ValueViewerTimestampUnit_" + unit)}: {formatted}");
+            }
+        }
+
+        return string.Join('\n', lines);
     }
 
     private static void Copy(string text, InfoBar notice)

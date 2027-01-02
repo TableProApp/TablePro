@@ -24,6 +24,7 @@ mod credential_parts;
 mod definition;
 mod designer;
 mod diagram;
+mod display_as;
 mod drivers;
 mod dump;
 mod editor;
@@ -139,6 +140,10 @@ pub use diagram::{
     ErDiagram, ErDiagramLayout, diagram_file_name, diagram_lay_out_card, diagram_png_scale, diagram_text_metrics,
     diagram_zoom_clamp, diagram_zoom_fit, diagram_zoom_in, diagram_zoom_opening, diagram_zoom_out,
     diagram_zoom_percent, diagram_zoom_range,
+};
+pub use display_as::{
+    DisplayAsEntryRecord, TimestampUnitTag, display_as_detect_timestamp_unit, display_as_embedded_json,
+    display_as_unix_timestamp, display_as_uuid_bytes, display_as_uuid_text,
 };
 pub use drivers::{AuthModeTag, DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
 pub use dump::{

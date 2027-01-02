@@ -29,6 +29,7 @@ pub mod ddl;
 pub mod debug;
 pub mod diagram;
 pub mod dialect;
+pub mod display_as;
 pub mod dml;
 pub mod document;
 mod driver;
