@@ -102183,6 +102183,46 @@
         }
       }
     },
+    "Changing an index creates it again. A setting this tab doesn't show, such as its tablespace, filegroup or compression, isn't kept." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier un index le crée à nouveau. Un réglage que cet onglet n’affiche pas, comme son tablespace, son groupe de fichiers ou sa compression, n’est pas conservé."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스를 변경하면 다시 생성됩니다. 테이블스페이스, 파일 그룹, 압축처럼 이 탭에 표시되지 않는 설정은 유지되지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir indeksi değiştirmek onu yeniden oluşturur. Tablespace, dosya grubu veya sıkıştırma gibi bu sekmede gösterilmeyen ayarlar korunmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thay đổi chỉ mục sẽ tạo lại chỉ mục đó. Thiết lập mà thẻ này không hiển thị, như tablespace, filegroup hoặc nén, sẽ không được giữ lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改索引会重新创建它。此标签页未显示的设置（例如表空间、文件组或压缩）不会保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "變更索引會重新建立它。此標籤頁未顯示的設定（例如表空間、檔案群組或壓縮）不會保留。"
+          }
+        }
+      }
+    },
     "Changing check constraint %@ re-checks every existing row and fails if any violates it." : {
       "localizations" : {
         "fr" : {
@@ -234243,6 +234283,206 @@
         }
       }
     },
+    "Index %@ is created again without a comment or tablespace it had. If it was the table's replica identity, the table has none afterwards." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ est recréé sans son éventuel commentaire ni tablespace. S’il était l’identité de réplica de la table, celle-ci n’en a plus ensuite."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@이(가) 기존 주석이나 테이블스페이스 없이 다시 생성됩니다. 테이블의 복제 식별자(replica identity)였다면 이후 테이블에 식별자가 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi, varsa yorumu ve tablespace’i olmadan yeniden oluşturulur. Tablonun replica identity’siyse tabloda artık bir kimlik kalmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ được tạo lại mà không có chú thích hoặc tablespace đã có. Nếu nó là replica identity của bảng, bảng sẽ không còn replica identity."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新创建后没有原有的注释或表空间。如果它是表的副本标识 (replica identity)，之后表将没有副本标识。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新建立後沒有原有的註解或表空間。如果它是資料表的複本識別 (replica identity)，之後資料表將沒有複本識別。"
+          }
+        }
+      }
+    },
+    "Index %@ is created again without its comment, and visible if it was hidden." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ est recréé sans son commentaire, et visible s’il était masqué."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@이(가) 주석 없이 다시 생성되며, 숨겨져 있었다면 표시 상태가 됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi yorumu olmadan yeniden oluşturulur ve gizliyse görünür olur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ được tạo lại mà không có chú thích, và sẽ hiển thị nếu trước đó bị ẩn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新创建后没有注释，如果原先是隐藏的，则会变为可见。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新建立後沒有註解，如果原先是隱藏的，則會變為可見。"
+          }
+        }
+      }
+    },
+    "Index %@ is created again without options such as IGNORE_DUP_KEY, a fill factor or compression." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ est recréé sans ses options, comme IGNORE_DUP_KEY, le facteur de remplissage ou la compression."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@이(가) IGNORE_DUP_KEY, 채우기 비율, 압축 같은 옵션 없이 다시 생성됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi IGNORE_DUP_KEY, doluluk oranı veya sıkıştırma gibi seçenekler olmadan yeniden oluşturulur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ được tạo lại mà không có các tùy chọn như IGNORE_DUP_KEY, fill factor hoặc nén."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新创建后没有 IGNORE_DUP_KEY、填充因子或压缩等选项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新建立後沒有 IGNORE_DUP_KEY、填滿因數或壓縮等選項。"
+          }
+        }
+      }
+    },
+    "Index %@ isn't created, because its filter can't be read with this login." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ n’est pas créé, car son filtre ne peut pas être lu avec cette connexion."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 로그인으로 필터를 읽을 수 없어 인덱스 %@을(를) 생성하지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi oluşturulmaz, çünkü filtresi bu oturumla okunamıyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ không được tạo, vì không đọc được bộ lọc của nó bằng tài khoản đăng nhập này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不会创建索引 %@，因为此登录无法读取其筛选条件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不會建立索引 %@，因為此登入無法讀取其篩選條件。"
+          }
+        }
+      }
+    },
+    "Index %@ isn't created, because the target keeps another index of that name." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ n’est pas créé, car la cible conserve un autre index de ce nom."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상에 같은 이름의 다른 인덱스가 남아 있어 인덱스 %@을(를) 생성하지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi oluşturulmaz, çünkü hedefte bu adda başka bir indeks kalıyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ không được tạo, vì đích vẫn giữ một chỉ mục khác cùng tên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不会创建索引 %@，因为目标保留了另一个同名索引。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不會建立索引 %@，因為目標保留了另一個同名索引。"
+          }
+        }
+      }
+    },
     "Index %@ matches %@ on the target but the names differ." : {
       "localizations" : {
         "en" : {
@@ -234285,6 +234525,168 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "索引 %1$@ 與目標上的 %2$@ 相同，但名稱不同。"
+          }
+        }
+      }
+    },
+    "Index %@ may have options TablePro can't read. Changing it here could lose them, so change it in SQL instead." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ a peut-être des options que TablePro ne peut pas lire. Le modifier ici pourrait les faire perdre : modifiez-le plutôt en SQL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@에 TablePro가 읽을 수 없는 옵션이 있을 수 있습니다. 여기에서 변경하면 사라질 수 있으므로, 대신 SQL에서 변경하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksinin TablePro’nun okuyamadığı seçenekleri olabilir. Onu burada değiştirmek bunları kaybettirebilir; bu yüzden SQL ile değiştirin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ có thể có tùy chọn mà TablePro không đọc được. Thay đổi tại đây có thể làm mất chúng, nên hãy thay đổi bằng SQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 可能包含 TablePro 无法读取的选项。在此处更改可能会丢失这些选项，因此请改用 SQL 更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 可能包含 TablePro 無法讀取的選項。在這裡變更可能會遺失這些選項，因此請改用 SQL 變更。"
+          }
+        }
+      }
+    },
+    "Index %@ on the target isn't dropped, because the one to replace it can't be created." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ de la cible n’est pas supprimé, car celui qui doit le remplacer ne peut pas être créé."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대체할 인덱스를 생성할 수 없어 대상의 인덱스 %@을(를) 삭제하지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedefteki %@ indeksi silinmez, çünkü yerine geçecek indeks oluşturulamıyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ ở đích không bị xóa, vì không tạo được chỉ mục thay thế."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不会删除目标上的索引 %@，因为无法创建替代它的索引。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不會刪除目標上的索引 %@，因為無法建立取代它的索引。"
+          }
+        }
+      }
+    },
+    "Index %1$@ on the target isn't dropped, because it may be the same as %2$@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %1$@ de la cible n’est pas supprimé, car il est peut-être identique à %2$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상의 인덱스 %1$@은(는) %2$@과(와) 같을 수 있으므로 삭제하지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedefteki %1$@ indeksi silinmez, çünkü %2$@ ile aynı olabilir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %1$@ ở đích không bị xóa, vì có thể nó giống với %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不会删除目标上的索引 %1$@，因为它可能与 %2$@ 相同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不會刪除目標上的索引 %1$@，因為它可能與 %2$@ 相同。"
+          }
+        }
+      }
+    },
+    "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %1$@ utilise %2$@. Le modifier ici le ferait perdre : modifiez-le plutôt en SQL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %1$@은(는) %2$@을(를) 사용합니다. 여기에서 변경하면 사라지므로, 대신 SQL에서 변경하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ indeksi %2$@ kullanıyor. Onu burada değiştirmek bunu kaybettirir; bu yüzden SQL ile değiştirin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %1$@ dùng %2$@. Thay đổi tại đây sẽ làm mất phần đó, nên hãy thay đổi bằng SQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 使用了 %2$@。在此处更改会丢失该设置，因此请改用 SQL 更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 使用了 %2$@。在這裡變更會遺失該設定，因此請改用 SQL 變更。"
           }
         }
       }
@@ -234449,6 +234851,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 的索引"
+          }
+        }
+      }
+    },
+    "Index Order Not Compared" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre des index non comparé"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 정렬 순서는 비교하지 않음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndeks Sırası Karşılaştırılmadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không so sánh thứ tự chỉ mục"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未比较索引顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未比較索引順序"
           }
         }
       }
@@ -243582,6 +244024,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "即使每個欄位都縮短為前綴，其欄位仍超過此引擎可索引的 3,072 位元組。"
+          }
+        }
+      }
+    },
+    "Its comment isn't kept either. If the index was the table's replica identity, the table has none afterwards, and UPDATE and DELETE fail on a published table until you set one again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son commentaire n’est pas conservé non plus. Si l’index était l’identité de réplica de la table, celle-ci n’en a plus ensuite, et UPDATE et DELETE échouent sur une table publiée jusqu’à ce que vous en définissiez une."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주석도 유지되지 않습니다. 인덱스가 테이블의 복제 식별자(replica identity)였다면 이후 테이블에 식별자가 없으며, 다시 설정할 때까지 게시된 테이블에서 UPDATE와 DELETE가 실패합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yorumu da korunmaz. İndeks tablonun replica identity’siyse tabloda artık bir kimlik kalmaz ve yeniden ayarlayana kadar yayımlanan bir tabloda UPDATE ve DELETE başarısız olur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chú thích của chỉ mục cũng không được giữ lại. Nếu chỉ mục là replica identity của bảng, bảng sẽ không còn replica identity, và UPDATE, DELETE sẽ lỗi trên bảng đã publish cho đến khi bạn đặt lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其注释也不会保留。如果该索引是表的副本标识 (replica identity)，之后表将没有副本标识，在您重新设置之前，已发布的表上的 UPDATE 和 DELETE 会失败。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其註解也不會保留。如果該索引是資料表的複本識別 (replica identity)，之後資料表將沒有複本識別，在您重新設定之前，已發布的資料表上的 UPDATE 和 DELETE 會失敗。"
           }
         }
       }
@@ -308700,6 +309182,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "單一 JSON 物件"
+          }
+        }
+      }
+    },
+    "One of the two servers doesn't store DESC in an index, or isn't known to. Indexes that differ only in that count as equal, and the script writes them ascending." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’un des deux serveurs n’enregistre pas DESC dans un index, ou l’on ignore s’il le fait. Les index qui ne diffèrent que par cela sont considérés comme identiques, et le script les écrit en ordre croissant."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 서버 중 하나는 인덱스에 DESC를 저장하지 않거나 저장하는지 알 수 없습니다. 그 점만 다른 인덱스는 같은 것으로 보며, 스크립트는 오름차순으로 작성합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İki sunucudan biri bir indekste DESC saklamıyor ya da sakladığı bilinmiyor. Yalnızca bu yönden farklı olan indeksler aynı sayılır ve betik onları artan sırada yazar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một trong hai máy chủ không lưu DESC trong chỉ mục, hoặc không rõ có lưu hay không. Các chỉ mục chỉ khác ở điểm này được coi là giống nhau, và script ghi chúng theo thứ tự tăng dần."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "两个服务器中有一个不会在索引中存储 DESC，或者无法确定是否会存储。仅在这一点上不同的索引视为相同，脚本会以升序写入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兩個伺服器中有一個不會在索引中儲存 DESC，或者無法確定是否會儲存。僅在這一點上不同的索引視為相同，腳本會以升序寫入。"
           }
         }
       }
@@ -459646,6 +460168,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "篩選欄位不在工具列中。"
+          }
+        }
+      }
+    },
+    "The filter of index %@ could not be read, so it was not compared." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le filtre de l’index %@ n’a pas pu être lu et n’a donc pas été comparé."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@의 필터를 읽을 수 없어 비교하지 않았습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksinin filtresi okunamadı, bu yüzden karşılaştırılmadı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không đọc được bộ lọc của chỉ mục %@ nên không so sánh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取索引 %@ 的筛选条件，因此未进行比较。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取索引 %@ 的篩選條件，因此未進行比較。"
           }
         }
       }

@@ -60,6 +60,7 @@ public enum MSSQLSchemaQueries {
         var kind: [String: String] = [:]
         var unique: [String: Bool] = [:]
         var filter: [String: String] = [:]
+        var descending: [String: Set<String>] = [:]
 
         for row in rows {
             guard let name = row[safe: 0] ?? nil, let column = row[safe: 4] ?? nil else { continue }
@@ -73,25 +74,21 @@ public enum MSSQLSchemaQueries {
                     filter[name] = predicate
                 }
             }
-            let quoted = SQLQuoting.identifier(column, quote: .bracket)
             if (row[safe: 5] ?? nil) == "1" {
-                included[name]?.append(quoted)
+                included[name]?.append(column)
             } else {
-                let descending = (row[safe: 6] ?? nil) == "1"
-                keys[name]?.append(descending ? "\(quoted) DESC" : quoted)
+                keys[name]?.append(column)
+                if (row[safe: 6] ?? nil) == "1" { descending[name, default: []].insert(column) }
             }
         }
 
         return try order.compactMap { name -> String? in
             guard let keyColumns = keys[name], !keyColumns.isEmpty else { return nil }
-            var statement = "CREATE "
-            if unique[name] == true { statement += "UNIQUE " }
-            statement += "\(kind[name] ?? "NONCLUSTERED") INDEX \(SQLQuoting.identifier(name, quote: .bracket))"
-            statement += " ON \(bracketed(schema: schema, table: table))"
-            statement += " (\(keyColumns.joined(separator: ", ")))"
-            if let includedColumns = included[name], !includedColumns.isEmpty {
-                statement += " INCLUDE (\(includedColumns.joined(separator: ", ")))"
-            }
+            var statement = indexStatement(
+                name: name, qualifiedTable: bracketed(schema: schema, table: table),
+                kind: kind[name] ?? "NONCLUSTERED", isUnique: unique[name] == true,
+                keyColumns: keyColumns, includedColumns: included[name] ?? [], descendingColumns: descending[name] ?? []
+            )
             if let predicate = filter[name] {
                 guard let expression = MSSQLDefinitionText.expression(predicate) else {
                     throw MSSQLDefinitionRefusal.indexFilter(name)
@@ -100,6 +97,54 @@ public enum MSSQLSchemaQueries {
             }
             return statement + ";"
         }
+    }
+
+    // All of a CREATE INDEX before its WHERE. A columnstore index has no key, and a clustered one names no column.
+    public static func indexStatement(
+        name: String,
+        qualifiedTable: String,
+        kind: String?,
+        isUnique: Bool,
+        keyColumns: [String],
+        includedColumns: [String],
+        descendingColumns: Set<String>
+    ) -> String {
+        let prefix = ["CREATE", isUnique ? "UNIQUE" : nil, kind, "INDEX"].compactMap { $0 }.joined(separator: " ")
+        let statement = "\(prefix) \(SQLQuoting.identifier(name, quote: .bracket)) ON \(qualifiedTable)"
+        switch kind {
+        case "CLUSTERED COLUMNSTORE":
+            return statement
+        case "NONCLUSTERED COLUMNSTORE":
+            return "\(statement) \(indexColumns(keyColumns))"
+        default:
+            let include = includedColumns.isEmpty ? "" : " INCLUDE \(indexColumns(includedColumns))"
+            return "\(statement) \(indexColumns(keyColumns, descending: descendingColumns))\(include)"
+        }
+    }
+
+    private static func indexColumns(_ columns: [String], descending: Set<String> = []) -> String {
+        "(" + columns.map {
+            SQLQuoting.identifier($0, quote: .bracket) + (descending.contains($0) ? " DESC" : "")
+        }.joined(separator: ", ") + ")"
+    }
+
+    // The index's columns with the options no field holds, nil where it has none. It is read, never written: `WHERE`
+    // goes between the two, and DISABLED isn't an option of CREATE INDEX.
+    public static func indexSpelling(_ index: MSSQLIndex) -> String? {
+        guard !index.options.isEmpty || index.isDisabled else { return nil }
+        let include = index.includedColumns.isEmpty ? nil : "INCLUDE \(indexColumns(index.includedColumns))"
+        let keys = indexColumns(index.keyColumns, descending: Set(index.descendingColumns))
+        return [keys, include, indexOptions(index)].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private static func indexOptions(_ index: MSSQLIndex) -> String {
+        let with = index.options.isEmpty ? nil : "WITH (\(index.options.joined(separator: ", ")))"
+        return [with, index.isDisabled ? "DISABLED" : nil].compactMap { $0 }.joined(separator: " ")
+    }
+
+    public static func indexOptions(inSpelling spelling: String) -> String {
+        guard let options = spelling.range(of: ") WITH (", options: .backwards) else { return "DISABLED" }
+        return String(spelling[spelling.index(options.lowerBound, offsetBy: 2)...])
     }
 
     // A column keeps COLLATE only where it differs from `databaseCollation`; nil writes every column's.
@@ -531,12 +576,18 @@ public enum MSSQLSchemaQueries {
             """
     }
 
-    // Rows are `name, is_unique, is_primary_key, column_name, type_desc, filter_definition, has_filter`.
+    // `sys.index_columns` also lists a column the index only stores, and the partition column of an index on a
+    // partitioned table, both with `key_ordinal` 0. Every column of a columnstore index has 0 too, and counts as a key.
+    private static let isKeyColumn = "(ic.key_ordinal > 0 OR i.type NOT IN (1, 2))"
+
+    // Rows are `name, is_unique, is_primary_key, column_name, type_desc, filter_definition, has_filter, is_included,
+    // is_descending_key, ignore_dup_key, fill_factor, is_padded, is_disabled`, which `indexList` reads.
     public static func indexesWithFilters(schema: String, table: String) -> String {
         let (catalog, object) = catalogObject(schema: schema, table: table)
         return """
             SELECT i.name, i.is_unique, i.is_primary_key, c.name AS column_name, i.type_desc, i.filter_definition,
-                   i.has_filter
+                   i.has_filter, CASE WHEN \(isKeyColumn) THEN 0 ELSE 1 END AS is_included, ic.is_descending_key,
+                   i.ignore_dup_key, i.fill_factor, i.is_padded, i.is_disabled
             FROM \(catalog)sys.indexes i
             JOIN \(catalog)sys.index_columns ic
                 ON i.object_id = ic.object_id AND i.index_id = ic.index_id
@@ -544,8 +595,46 @@ public enum MSSQLSchemaQueries {
                 ON ic.object_id = c.object_id AND ic.column_id = c.column_id
             WHERE i.object_id = \(object)
               AND i.name IS NOT NULL
-            ORDER BY i.index_id, ic.key_ordinal
+              AND (\(isKeyColumn) OR ic.is_included_column = 1)
+            ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id
             """
+    }
+
+    public static func indexList(rows: [[String?]]) -> [MSSQLIndex] {
+        var order: [String] = []
+        var byName: [String: MSSQLIndex] = [:]
+        for row in rows {
+            guard let name = row[safe: 0] ?? nil, let column = row[safe: 3] ?? nil else { continue }
+            if byName[name] == nil {
+                order.append(name)
+                byName[name] = MSSQLIndex(
+                    name: name,
+                    isUnique: (row[safe: 1] ?? nil) == "1",
+                    isPrimary: (row[safe: 2] ?? nil) == "1",
+                    kind: (row[safe: 4] ?? nil) ?? "NONCLUSTERED",
+                    filter: indexFilter(definition: row[safe: 5] ?? nil, hasFilter: (row[safe: 6] ?? nil) == "1"),
+                    options: indexOptions(row),
+                    isDisabled: (row[safe: 12] ?? nil) == "1"
+                )
+            }
+            if (row[safe: 7] ?? nil) == "1" {
+                byName[name]?.includedColumns.append(column)
+            } else {
+                byName[name]?.keyColumns.append(column)
+                if (row[safe: 8] ?? nil) == "1" { byName[name]?.descendingColumns.append(column) }
+            }
+        }
+        return order.compactMap { byName[$0] }
+    }
+
+    // A fill factor of 0 is the server's default.
+    private static func indexOptions(_ row: [String?]) -> [String] {
+        let fillFactor = (row[safe: 10] ?? nil).flatMap { Int($0) } ?? 0
+        return [
+            (row[safe: 11] ?? nil) == "1" ? "PAD_INDEX = ON" : nil,
+            fillFactor > 0 ? "FILLFACTOR = \(fillFactor)" : nil,
+            (row[safe: 9] ?? nil) == "1" ? "IGNORE_DUP_KEY = ON" : nil
+        ].compactMap { $0 }
     }
 
     // What an index list shows for a filter the login isn't told. No SQL is written with it: a plain index in its
@@ -571,7 +660,8 @@ public enum MSSQLSchemaQueries {
                 ON ic.object_id = c.object_id AND ic.column_id = c.column_id
             WHERE i.object_id = OBJECT_ID(\(object))
               AND i.name IS NOT NULL
-            ORDER BY i.index_id, ic.key_ordinal
+              AND \(isKeyColumn)
+            ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id
             """
     }
 
@@ -581,7 +671,8 @@ public enum MSSQLSchemaQueries {
         let object = MSSQLStringLiteral.quoted(bracketed(schema: schema, table: table))
         return """
             SELECT i.name, i.type_desc, i.is_unique, i.filter_definition,
-                   c.name AS column_name, ic.is_included_column, ic.is_descending_key
+                   c.name AS column_name, CASE WHEN \(isKeyColumn) THEN 0 ELSE 1 END AS is_included,
+                   ic.is_descending_key
             FROM sys.indexes i
             JOIN sys.index_columns ic
                 ON i.object_id = ic.object_id AND i.index_id = ic.index_id
@@ -591,9 +682,10 @@ public enum MSSQLSchemaQueries {
               AND i.name IS NOT NULL
               AND i.is_primary_key = 0
               AND i.is_unique_constraint = 0
-              AND i.type IN (1, 2)
+              AND i.type IN (1, 2, 5, 6)
+              AND (\(isKeyColumn) OR ic.is_included_column = 1)
               AND NOT (i.has_filter = 1 AND i.filter_definition IS NULL)
-            ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal
+            ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id
             """
     }
 
@@ -841,6 +933,19 @@ public struct MSSQLColumnRow: Sendable, Equatable {
         }
         return base
     }
+}
+
+public struct MSSQLIndex: Sendable, Equatable {
+    public let name: String
+    public let isUnique: Bool
+    public let isPrimary: Bool
+    public let kind: String
+    public let filter: String?
+    public var options: [String] = []
+    public var isDisabled = false
+    public var keyColumns: [String] = []
+    public var includedColumns: [String] = []
+    public var descendingColumns: [String] = []
 }
 
 public struct MSSQLIndexRow: Sendable, Equatable {

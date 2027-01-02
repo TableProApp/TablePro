@@ -485,16 +485,19 @@ final class ERDiagramSchemaEdits {
         var statements: [String] = []
         // One line per table whose statements couldn't be built, by its name.
         var failure: String?
+        var warning: String?
     }
 
     func reviewStatements() async -> Review {
         var statements: [String] = []
         var failures: [String] = []
+        var warning: String?
         for table in orderedForSave {
             guard let session = sessions[table] else { continue }
             do {
                 let plan = try await session.stagedSavePlan(for: session.changeManager.getChangesArray())
                 statements += plan.displayStatements
+                warning = warning ?? plan.warning
             } catch {
                 failures.append(String(
                     format: String(localized: "“%1$@”: %2$@", comment: "A table and why its statements couldn't be built"),
@@ -503,7 +506,9 @@ final class ERDiagramSchemaEdits {
                 ))
             }
         }
-        return Review(statements: statements, failure: failures.isEmpty ? nil : failures.joined(separator: "\n"))
+        return Review(
+            statements: statements, failure: failures.isEmpty ? nil : failures.joined(separator: "\n"), warning: warning
+        )
     }
 
     struct SaveResult: Equatable {

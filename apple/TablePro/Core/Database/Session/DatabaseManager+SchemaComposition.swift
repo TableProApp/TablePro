@@ -64,7 +64,8 @@ extension DatabaseManager {
                 tableName: tableName,
                 statements: leading + statements,
                 operations: operations,
-                review: review
+                review: review,
+                warning: SchemaChangeScript.warning(for: changes, databaseType: driver.connection.type)
             )
         }
     }

@@ -90,6 +90,30 @@ struct CockroachRelationSQLTests {
         #expect(statement == "SHOW INDEXES FROM \"analytics\".\"orders\"")
     }
 
+    // The rows CockroachDB v25.2 lists for a table with no primary key of its own.
+    @Test("SHOW INDEXES tells keys from stored columns, and says which are descending")
+    func indexesKeepKeysAndOrder() {
+        let columns = ["index_name", "non_unique", "column_name", "definition", "direction", "storing", "implicit"]
+        let indexes = CockroachRelationSQL.indexes(columns: columns, rows: [
+            ["desc1_pkey", "f", "rowid", "rowid", "ASC", "f", "f"],
+            ["desc1_pkey", "f", "a", "a", "N/A", "t", "f"],
+            ["i2", "t", "a", "a", "ASC", "f", "f"],
+            ["i2", "t", "b", "b", "DESC", "f", "f"],
+            ["i2", "t", "rowid", "rowid", "ASC", "f", "t"],
+            ["i5", "f", "b", "b", "ASC", "f", "f"],
+            ["i5", "f", "a", "a", "N/A", "t", "f"],
+            ["i5", "f", "rowid", "rowid", "ASC", "t", "t"],
+            ["i6", "t", "crdb_internal_idx_expr", "(lower(c))", "DESC", "f", "f"]
+        ])
+        #expect(indexes.map(\.name) == ["desc1_pkey", "i2", "i5", "i6"])
+        #expect(indexes.map(\.columns) == [["rowid"], ["a", "b"], ["b"], ["(lower(c))"]])
+        #expect(indexes.map(\.includedColumns) == [nil, nil, ["a"], nil])
+        #expect(indexes.map(\.descendingColumns) == [nil, ["b"], nil, ["(lower(c))"]])
+        #expect(indexes.map(\.expressions) == [nil, nil, nil, ["(lower(c))"]])
+        #expect(indexes.map(\.isUnique) == [true, false, true, false])
+        #expect(indexes.map(\.isPrimary) == [true, false, false, false])
+    }
+
     @Test("no builder substitutes the public schema", arguments: ["public", "analytics", "s2", "Mixed Case"])
     func everyBuilderCarriesTheSchemaThrough(schema: String) {
         let statements = [

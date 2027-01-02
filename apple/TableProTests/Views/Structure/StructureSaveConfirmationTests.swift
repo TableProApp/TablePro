@@ -36,6 +36,10 @@ private final class MySQLShapedDDLDriver: PluginDriverStub, @unchecked Sendable 
         "DROP INDEX `\(indexName)` ON `\(table)`"
     }
 
+    func generateModifyIndexSQL(table: String, oldIndexName: String, newIndex: PluginIndexDefinition) -> String? {
+        "ALTER TABLE `\(table)` DROP INDEX `\(oldIndexName)`, ADD INDEX `\(newIndex.name)` (`email`)"
+    }
+
     func generateAddCheckConstraintSQL(table: String, constraint: PluginCheckConstraintDefinition) -> String? {
         "ALTER TABLE `\(table)` ADD CONSTRAINT `\(constraint.name)` CHECK (\(constraint.expression))"
     }
@@ -94,6 +98,10 @@ struct StructureSaveConfirmationTests {
         )
     }
 
+    private static let emailIndex = EditableIndexDefinition(
+        id: UUID(), name: "idx_email", columns: ["email"], type: .btree, isUnique: false, isPrimary: false, comment: nil
+    )
+
     private static var saves: [StructureSave] {
         let email = column("email")
         return [
@@ -130,12 +138,12 @@ struct StructureSaveConfirmationTests {
             ),
             StructureSave(
                 name: "drop index",
-                change: .deleteIndex(
-                    EditableIndexDefinition(
-                        id: UUID(), name: "idx_email", columns: ["email"], type: .btree,
-                        isUnique: false, isPrimary: false, comment: nil
-                    )
-                ),
+                change: .deleteIndex(emailIndex),
+                isDestructive: true
+            ),
+            StructureSave(
+                name: "change index",
+                change: .modifyIndex(old: emailIndex, new: emailIndex),
                 isDestructive: true
             )
         ]
@@ -201,6 +209,26 @@ struct StructureSaveConfirmationTests {
                 }
             }
         }
+    }
+
+    @Test("The gate's sheet says what an index created again loses, and nothing for another change")
+    func changedIndexSaysWhatIsLost() async throws {
+        let change = SchemaChange.modifyIndex(old: Self.emailIndex, new: Self.emailIndex)
+        let statements = try SchemaStatementGenerator(tableName: "users", pluginDriver: MySQLShapedDDLDriver())
+            .generate(changes: [change])
+        let warning = try #require(SchemaChangeScript.warning(for: [change], databaseType: .mysql))
+        let request = DatabaseManager.schemaChangeAuthorizationRequest(
+            statements, databaseType: .mysql, scope: Self.scope, note: warning
+        )
+        for level in SafeModeLevel.allCases where level != .readOnly {
+            let confirm = StubConfirming(answer: true)
+            _ = await Self.gate(level, confirm: confirm, auth: StubAuthenticating(answer: true)).authorize(request)
+            #expect(confirm.lastRequest?.note == warning, "\(level.rawValue)")
+        }
+        #expect(!warning.contains("replica identity"))
+        #expect(SchemaChangeScript.warning(for: [change], databaseType: .postgresql)?.contains("replica identity") == true)
+        #expect(SchemaChangeScript.warning(for: [change], databaseType: .cockroachdb)?.contains("replica identity") == false)
+        #expect(SchemaChangeScript.warning(for: [.deleteIndex(Self.emailIndex)], databaseType: .postgresql) == nil)
     }
 
     /// `CHANGE COLUMN .. NOT NULL`, a type change and an added `CHECK` read as plain writes, so the

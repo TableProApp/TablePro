@@ -80,7 +80,20 @@ struct IndexStatementRenderingTests {
             }
         }
 
-        @Test("A kind other than the two rowstore kinds is written as NONCLUSTERED")
+        @Test("A columnstore index stays one: a clustered one names no column, the other keeps its filter")
+        func columnstore() throws {
+            let sql = try render([
+                ["ccs", "CLUSTERED COLUMNSTORE", "0", nil, "a", "0", "0"],
+                ["cs", "NONCLUSTERED COLUMNSTORE", "0", "([c]>(1))", "a", "0", "0"],
+                ["cs", "NONCLUSTERED COLUMNSTORE", "0", "([c]>(1))", "b", "0", "0"]
+            ])
+            #expect(sql == [
+                "CREATE CLUSTERED COLUMNSTORE INDEX [ccs] ON [dbo].[orders];",
+                "CREATE NONCLUSTERED COLUMNSTORE INDEX [cs] ON [dbo].[orders] ([a], [b]) WHERE ([c]>(1));"
+            ])
+        }
+
+        @Test("A kind the catalog doesn't have is written as NONCLUSTERED")
         func unknownKindIsNonclustered() throws {
             let sql = try render([["idx_a", "CLUSTERED; DROP TABLE t; --", "0", nil, "a", "0", "0"]])
             #expect(sql == ["CREATE NONCLUSTERED INDEX [idx_a] ON [dbo].[orders] ([a]);"])

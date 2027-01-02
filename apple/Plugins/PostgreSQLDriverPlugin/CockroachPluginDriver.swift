@@ -112,47 +112,7 @@ final class CockroachPluginDriver: LibPQBackedDriver, @unchecked Sendable {
     func fetchIndexes(table: String, schema: String?) async throws -> [PluginIndexInfo] {
         let query = CockroachRelationSQL.showIndexes(table: table, schema: schema ?? core.currentSchema)
         let result = try await catalogRead(query)
-
-        guard let columnIndex = result.columns.firstIndex(of: "column_name"),
-              let nameIndex = result.columns.firstIndex(of: "index_name") else {
-            return []
-        }
-        let nonUniqueIndex = result.columns.firstIndex(of: "non_unique")
-        let implicitIndex = result.columns.firstIndex(of: "implicit")
-
-        var columnsByIndex: [String: [String]] = [:]
-        var uniqueByIndex: [String: Bool] = [:]
-        var order: [String] = []
-
-        for row in result.rows {
-            guard nameIndex < row.count, columnIndex < row.count,
-                  let indexName = row[nameIndex].asText,
-                  let columnName = row[columnIndex].asText else { continue }
-
-            if let implicitIndex, implicitIndex < row.count,
-               PostgreSQLCatalogBoolean.isTrue(row[implicitIndex].asText) {
-                continue
-            }
-
-            if columnsByIndex[indexName] == nil {
-                order.append(indexName)
-                if let nonUniqueIndex, nonUniqueIndex < row.count {
-                    uniqueByIndex[indexName] = row[nonUniqueIndex].asText.map { !PostgreSQLCatalogBoolean.isTrue($0) } ?? false
-                } else {
-                    uniqueByIndex[indexName] = false
-                }
-            }
-            columnsByIndex[indexName, default: []].append(columnName)
-        }
-
-        return order.map { name in
-            PluginIndexInfo(
-                name: name,
-                columns: columnsByIndex[name] ?? [],
-                isUnique: uniqueByIndex[name] ?? false,
-                isPrimary: name.hasSuffix("_pkey") || name.lowercased() == "primary"
-            )
-        }
+        return CockroachRelationSQL.indexes(columns: result.columns, rows: result.rows)
     }
 
     var tableDDLIncludesForeignKeys: Bool { true }

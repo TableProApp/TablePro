@@ -198,6 +198,16 @@ internal struct CompareMetadataService {
         }
     }
 
+    internal func keyOrderStorage(
+        _ endpoint: DatabaseEndpoint,
+        connection: DatabaseConnection
+    ) async throws -> CompareSyncEngineFamily.KeyOrderStorage {
+        try await manager.ensureConnected(connection)
+        return try await manager.withMetadataDriver(scope: endpoint.scope) { driver in
+            CompareSyncEngineFamily.keyOrderStorage(endpoint.databaseType, serverVersion: driver.serverVersion)
+        }
+    }
+
     internal func routineReads(
         for endpoint: DatabaseEndpoint,
         connection: DatabaseConnection,
