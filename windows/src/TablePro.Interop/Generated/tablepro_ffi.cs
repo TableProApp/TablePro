@@ -3007,6 +3007,20 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -6815,6 +6829,83 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_clone_jsonimport(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_jsonimport(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_jsonimport_columns(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_jsonimport_plan(ulong @ptr,RustBuffer @path,RustBuffer @format,RustBuffer @mapping
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_jsonimport_preview(ulong @ptr,RustBuffer @path,RustBuffer @format
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_jsonimport_run(ulong @ptr,ulong @plan,sbyte @confirmed,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_jsonimport_suggest_mapping(ulong @ptr,RustBuffer @headers,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_keyreader(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9027,6 +9118,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_open_csv_import(ulong @ptr,RustBuffer @table,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_open_json_import(ulong @ptr,RustBuffer @table,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -18068,6 +18170,61 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_jsonimport_columns(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_jsonimport_plan(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_jsonimport_preview(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_jsonimport_run(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_jsonimport_suggest_mapping(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_keyreader_key(
     );
 
@@ -19895,6 +20052,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_import(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_open_json_import(
     );
 
     #if NET8_0_OR_GREATER
@@ -25613,6 +25781,36 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_jsonimport_columns();
+            if (checksum != 14497) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_jsonimport_columns` checksum `14497`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_jsonimport_plan();
+            if (checksum != 53476) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_jsonimport_plan` checksum `53476`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_jsonimport_preview();
+            if (checksum != 8092) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_jsonimport_preview` checksum `8092`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_jsonimport_run();
+            if (checksum != 25224) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_jsonimport_run` checksum `25224`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_jsonimport_suggest_mapping();
+            if (checksum != 32083) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_jsonimport_suggest_mapping` checksum `32083`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_keyreader_key();
             if (checksum != 56729) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_keyreader_key` checksum `56729`, library returned `{checksum}`");
@@ -26612,6 +26810,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_import();
             if (checksum != 26557) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_import` checksum `26557`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_open_json_import();
+            if (checksum != 33865) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_json_import` checksum `33865`, library returned `{checksum}`");
             }
         }
         {
@@ -32947,6 +33151,8 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<CsvImport> OpenCsvImport(TableName @table, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
+    Task<JsonImport> OpenJsonImport(TableName @table, CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
     Task<KeyListingInfo> Keys(string @search, CancelToken? @cancel);
     MaintenanceOpInfo[] MaintenanceOperations();
     /// <exception cref="CoreException"></exception>
@@ -33388,6 +33594,28 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
         // Lift
         (result) => FfiConverterTypeCsvImport.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<JsonImport> OpenJsonImport(TableName @table, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_open_json_import(thisPtr, FfiConverterTypeTableName.INSTANCE.Lower(@table), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterTypeJsonImport.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -39326,6 +39554,217 @@ class FfiConverterTypeHostSettings: FfiConverter<HostSettings, ulong> {
     }
 
     public override void Write(HostSettings value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+internal interface IJsonImport {
+    ImportColumnInfo[] Columns();
+    /// <exception cref="CoreException"></exception>
+    Task<CsvImportCheck> Plan(string @path, JsonImportFormatTag @format, uint?[] @mapping);
+    /// <exception cref="CoreException"></exception>
+    Task<JsonPreview> Preview(string @path, JsonImportFormatTag @format);
+    /// <exception cref="CoreException"></exception>
+    Task<CsvImportOutcome> Run(ulong @plan, bool @confirmed, CancelToken? @cancel);
+    uint?[] SuggestMapping(string[] @headers);
+}
+internal class JsonImport : IJsonImport, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public JsonImport(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~JsonImport() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_jsonimport(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_jsonimport(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public ImportColumnInfo[] Columns() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeImportColumnInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_jsonimport_columns(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<CsvImportCheck> Plan(string @path, JsonImportFormatTag @format, uint?[] @mapping) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_jsonimport_plan(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterTypeJsonImportFormatTag.INSTANCE.Lower(@format), FfiConverterSequenceOptionalUInt32.INSTANCE.Lower(@mapping));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeCsvImportCheck.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<JsonPreview> Preview(string @path, JsonImportFormatTag @format) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_jsonimport_preview(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterTypeJsonImportFormatTag.INSTANCE.Lower(@format));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeJsonPreview.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<CsvImportOutcome> Run(ulong @plan, bool @confirmed, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_jsonimport_run(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@plan), FfiConverterBoolean.INSTANCE.Lower(@confirmed), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeCsvImportOutcome.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    public uint?[] SuggestMapping(string[] @headers) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceOptionalUInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_jsonimport_suggest_mapping(thisPtr, FfiConverterSequenceString.INSTANCE.Lower(@headers), ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeJsonImport: FfiConverter<JsonImport, ulong> {
+    public static FfiConverterTypeJsonImport INSTANCE = new FfiConverterTypeJsonImport();
+
+
+    public override ulong Lower(JsonImport value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override JsonImport Lift(ulong value) {
+        return new JsonImport(value);
+    }
+
+    public override JsonImport Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(JsonImport value) {
+        return 8;
+    }
+
+    public override void Write(JsonImport value, BigEndianStream stream) {
         stream.WriteULong(Lower(value));
     }
 }
@@ -55768,6 +56207,40 @@ class FfiConverterTypeItemVersionInfo: FfiConverterRustBuffer<ItemVersionInfo> {
             FfiConverterOptionalTypeTeamLibraryItemInfo.INSTANCE.Write(value.Item, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Digest, stream);
             FfiConverterBoolean.INSTANCE.Write(value.AsksPassword, stream);
+    }
+}
+
+
+
+internal record JsonPreview (
+    string[] Headers, 
+    JsonCellPreview[][] Rows, 
+    bool Truncated
+) {
+}
+
+class FfiConverterTypeJsonPreview: FfiConverterRustBuffer<JsonPreview> {
+    public static FfiConverterTypeJsonPreview INSTANCE = new FfiConverterTypeJsonPreview();
+
+    public override JsonPreview Read(BigEndianStream stream) {
+        return new JsonPreview(
+            Headers: FfiConverterSequenceString.INSTANCE.Read(stream),
+            Rows: FfiConverterSequenceSequenceTypeJsonCellPreview.INSTANCE.Read(stream),
+            Truncated: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(JsonPreview value) {
+        return 0
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Headers)
+            + FfiConverterSequenceSequenceTypeJsonCellPreview.INSTANCE.AllocationSize(value.Rows)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Truncated);
+    }
+
+    public override void Write(JsonPreview value, BigEndianStream stream) {
+            FfiConverterSequenceString.INSTANCE.Write(value.Headers, stream);
+            FfiConverterSequenceSequenceTypeJsonCellPreview.INSTANCE.Write(value.Rows, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Truncated, stream);
     }
 }
 
@@ -75534,6 +76007,117 @@ class FfiConverterTypeItemVersionStateTag: FfiConverterRustBuffer<ItemVersionSta
             case ItemVersionStateTag.Deleted: stream.WriteInt(2); break;
             case ItemVersionStateTag.Unreadable: stream.WriteInt(3); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeItemVersionStateTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record JsonCellPreview {
+    
+    public record Missing: JsonCellPreview {}
+    
+    
+    public record Null: JsonCellPreview {}
+    
+    
+    public record Text (
+        string Value
+    ) : JsonCellPreview {}
+    
+
+    
+}
+
+class FfiConverterTypeJsonCellPreview : FfiConverterRustBuffer<JsonCellPreview>{
+    public static FfiConverterRustBuffer<JsonCellPreview> INSTANCE = new FfiConverterTypeJsonCellPreview();
+
+    public override JsonCellPreview Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new JsonCellPreview.Missing(
+                );
+            case 2:
+                return new JsonCellPreview.Null(
+                );
+            case 3:
+                return new JsonCellPreview.Text(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeJsonCellPreview.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(JsonCellPreview value) {
+        switch (value) {
+            case JsonCellPreview.Missing variant_value:
+                return 4;
+            case JsonCellPreview.Null variant_value:
+                return 4;
+            case JsonCellPreview.Text variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeJsonCellPreview.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(JsonCellPreview value, BigEndianStream stream) {
+        switch (value) {
+            case JsonCellPreview.Missing variant_value:
+                stream.WriteInt(1);
+                break;
+            case JsonCellPreview.Null variant_value:
+                stream.WriteInt(2);
+                break;
+            case JsonCellPreview.Text variant_value:
+                stream.WriteInt(3);
+                FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeJsonCellPreview.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum JsonImportFormatTag: int {
+    Array,
+    Lines
+}
+
+class FfiConverterTypeJsonImportFormatTag: FfiConverterRustBuffer<JsonImportFormatTag> {
+    public static FfiConverterTypeJsonImportFormatTag INSTANCE = new FfiConverterTypeJsonImportFormatTag();
+
+    public override JsonImportFormatTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return JsonImportFormatTag.Array;
+            case 2: return JsonImportFormatTag.Lines;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeJsonImportFormatTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(JsonImportFormatTag value) {
+        return 4;
+    }
+
+    public override void Write(JsonImportFormatTag value, BigEndianStream stream) {
+        switch (value) {
+            case JsonImportFormatTag.Array: stream.WriteInt(1); break;
+            case JsonImportFormatTag.Lines: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeJsonImportFormatTag.Write()", value));
         }
     }
 }
@@ -108090,6 +108674,52 @@ class FfiConverterSequenceTypeIndexKeyInput: FfiConverterRustBuffer<IndexKeyInpu
 
 
 
+class FfiConverterSequenceTypeJsonCellPreview: FfiConverterRustBuffer<JsonCellPreview[]> {
+    public static FfiConverterSequenceTypeJsonCellPreview INSTANCE = new FfiConverterSequenceTypeJsonCellPreview();
+
+    public override JsonCellPreview[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new JsonCellPreview[length];
+        var readFn = FfiConverterTypeJsonCellPreview.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(JsonCellPreview[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeJsonCellPreview.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(JsonCellPreview[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeJsonCellPreview.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeLocalUseInfo: FfiConverterRustBuffer<LocalUseInfo[]> {
     public static FfiConverterSequenceTypeLocalUseInfo INSTANCE = new FfiConverterSequenceTypeLocalUseInfo();
 
@@ -109417,6 +110047,52 @@ class FfiConverterSequenceSequenceTypeHostCell: FfiConverterRustBuffer<HostCell[
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterSequenceTypeHostCell.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceSequenceTypeJsonCellPreview: FfiConverterRustBuffer<JsonCellPreview[][]> {
+    public static FfiConverterSequenceSequenceTypeJsonCellPreview INSTANCE = new FfiConverterSequenceSequenceTypeJsonCellPreview();
+
+    public override JsonCellPreview[][]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new JsonCellPreview[length][];
+        var readFn = FfiConverterSequenceTypeJsonCellPreview.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(JsonCellPreview[][]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterSequenceTypeJsonCellPreview.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(JsonCellPreview[][] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterSequenceTypeJsonCellPreview.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
