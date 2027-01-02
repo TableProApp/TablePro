@@ -188,8 +188,8 @@ mod tests {
         };
         let text = "tablepro:int64:9007199254740993";
         let read = |sql: &str| {
-            let answer = serde_json::json!({ "results": { "columns": ["a \"b"], "rows": [[text]] } });
-            let statement = D1Statement::new(serde_json::from_value(answer).unwrap(), sql, LargeNumber::Marked);
+            let answer = format!(r#"{{"results":{{"columns":["a \"b"],"rows":[["{text}"]]}}}}"#);
+            let statement = D1Statement::new(serde_json::from_str(&answer).unwrap(), sql, LargeNumber::Marked);
             statement.rows[0][0].clone()
         };
 
