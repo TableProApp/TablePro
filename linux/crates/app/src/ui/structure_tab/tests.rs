@@ -9,7 +9,7 @@ use tablepro_core::column::{ColumnDefault, ColumnType};
 use tablepro_core::ddl::{
     CharacterSet, CollationName, ColumnAttributes, ColumnDefinition, ColumnKeyRoles, DraftColumn, DraftTableOptions,
     IdentityStyle, InboundForeignKey, PrimaryKeyConstraint, TableDefinition, TableDraft, TableOptions, TableSource,
-    UnmodeledAttribute,
+    UnmodeledAttribute, UnseenPart,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectInfo, ObjectKind, TableRef};
@@ -187,6 +187,7 @@ fn definition(column: &str) -> TableDefinition {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 
@@ -828,6 +829,24 @@ fn structure_retry_after_failure_hides_banner() {
 }
 
 #[gtk4::test]
+fn a_part_the_login_may_not_read_is_named_over_the_columns() {
+    for unseen in [Vec::new(), vec![UnseenPart::ColumnDefault("id".to_owned())]] {
+        let mut script = ConnectionScript::default();
+        script.fetch_table_definition.always(FakeReply::ok(TableDefinition {
+            unseen: unseen.clone(),
+            ..definition("id")
+        }));
+        let harness = Harness::open(StructureMode::Edit, script, []);
+        wait_until(WAIT, || harness.page().as_deref() == Some("editor")).expect("the structure");
+
+        let banner = harness.tab().imp().unseen_banner.get();
+
+        assert_eq!(banner.is_visible(), !unseen.is_empty());
+        assert_eq!(banner.title().contains("the default of id"), !unseen.is_empty());
+    }
+}
+
+#[gtk4::test]
 fn schema_save_shows_new_column_list() {
     let mut script = ConnectionScript::default();
     script
@@ -981,6 +1000,7 @@ fn referenced_primary_key_switch_is_insensitive_with_foreign_key_names() {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     };
     let mut script = postgres_script();
     script.fetch_table_definition.always(FakeReply::ok(users));
@@ -2328,6 +2348,7 @@ fn icon_buttons_are_labelled_without_accelerator_hints() {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     };
     let mut script = postgres_script();
     script.fetch_table_definition.always(FakeReply::ok(table));

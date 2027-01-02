@@ -73,6 +73,7 @@ fn table(name: &str, columns: Vec<ColumnDefinition>, create: &str) -> TableDefin
         }),
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 

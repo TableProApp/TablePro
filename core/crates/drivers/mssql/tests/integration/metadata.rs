@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_core::column::{ColumnDefault, ColumnKind, ReadForm, TextLength};
-use tablepro_core::ddl::{DdlDialect, IdentityStyle, TableDraft, diff_table};
+use tablepro_core::ddl::{DdlDialect, IdentityStyle, TableDraft, UnseenPart, diff_table};
 use tablepro_core::dialect::{BindTarget, LikeForm};
+use tablepro_core::dump::{DumpCatalog, DumpObjectKind, DumpScope, DumpSection, DumpSkipReason};
 use tablepro_core::meta::{EditorRefusal, ObjectInfo, ObjectKind, ObjectScope, RowIdentity, TableInfo, TableRef};
 use tablepro_core::statement::StatementBuilder;
 use tablepro_core::{Connection, Credentials, DriverError, RowLimit, UnsupportedFeature, Value, WorkspaceSettings};
@@ -725,14 +726,77 @@ async fn dial_partly(fixture: &MssqlFixture) -> Arc<dyn Connection> {
     .expect("the other login's connection")
 }
 
-/// A compare drops no table on the word of a login that misses some.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires docker"]
-async fn a_login_that_misses_tables_says_so() {
-    let fixture = start().await;
-    let connection = connect(&fixture, false).await;
+/// A new row leaves such a column to the server.
+async fn a_hidden_default_is_known_to_be_there(partly: &dyn Connection) {
+    for (table, default) in [("stated", ColumnDefault::Unseen), ("bound", ColumnDefault::None)] {
+        let table = TableRef::new(Some("other".to_owned()), table);
+        let columns = partly.fetch_columns(&table, within(CALL)).await.expect("the columns");
+        assert_eq!(columns[1].default, default, "{table:?}");
+    }
+}
+
+async fn dumped_by(partly: &dyn Connection) -> DumpCatalog {
+    partly
+        .read_dump_catalog(&DumpScope::Schema("other".to_owned()), within(CALL))
+        .await
+        .expect("the dump's catalogue")
+}
+
+fn left_out(dumped: DumpCatalog) -> Vec<(DumpObjectKind, String)> {
+    let unread = dumped
+        .skipped
+        .into_iter()
+        .filter(|skip| skip.reason == DumpSkipReason::NotReadable);
+    unread.map(|skip| (skip.kind, skip.name)).collect()
+}
+
+async fn dump_names_what_it_leaves_out(partly: &dyn Connection) {
+    let dumped = dumped_by(partly).await;
+    let computed = dumped.tables.iter().find(|table| table.table.name == "computed");
+    assert_eq!(
+        computed.expect("the table").plain_columns,
+        ["twice"],
+        "its values are kept"
+    );
+    let create = dumped.objects.iter().find(|object| object.name == "computed");
+    let create = &create.expect("the table's object").statements[0].sql;
+    assert!(
+        create.starts_with("-- This login may not read the formula of column twice"),
+        "{create}"
+    );
+    let (keys, rest): (Vec<_>, Vec<_>) = left_out(dumped)
+        .into_iter()
+        .partition(|(kind, _)| *kind == DumpObjectKind::ForeignKey);
+    assert_eq!(keys.len(), 1);
+    assert_eq!(
+        rest,
+        [
+            (DumpObjectKind::Constraint, "computed.twice".to_owned()),
+            (DumpObjectKind::Index, "few".to_owned()),
+            (DumpObjectKind::Constraint, "stated.state".to_owned()),
+        ]
+    );
+}
+
+/// Whether or not the login may read `sys.sql_expression_dependencies`.
+async fn a_bound_function_waits_for_its_table(login: &dyn Connection, may_read: i64) {
+    let right =
+        "SELECT CAST(ISNULL(HAS_PERMS_BY_NAME(N'sys.sql_expression_dependencies', 'OBJECT', 'SELECT'), 0) AS int)";
+    assert_eq!(scalar(login, right).await, Value::Int(may_read));
+    let dumped = dumped_by(login).await;
+    for (function, section) in [("counted", DumpSection::Programs), ("plain", DumpSection::BeforeData)] {
+        let object = dumped.objects.iter().find(|object| object.name == function);
+        assert_eq!(
+            object.expect("the function").section,
+            section,
+            "{function}, right {may_read}"
+        );
+    }
+}
+
+async fn make_partly(connection: &dyn Connection) {
     setup(
-        connection.as_ref(),
+        connection,
         &[
             "CREATE TABLE dbo.seen (id int, state int)",
             "CREATE TABLE dbo.hidden (id int)",
@@ -745,11 +809,14 @@ async fn a_login_that_misses_tables_says_so() {
             "CREATE TABLE other.pointing (id int REFERENCES dbo.parents (id))",
             "CREATE TABLE other.bound (id int, state int)",
             "CREATE DEFAULT other.one AS 1",
+            "CREATE FUNCTION other.counted () RETURNS int WITH SCHEMABINDING \
+             AS BEGIN RETURN (SELECT COUNT(*) FROM other.stated); END",
+            "CREATE FUNCTION other.plain (@n int) RETURNS int WITH SCHEMABINDING AS BEGIN RETURN @n + 1; END",
             "EXEC sp_bindefault N'other.one', N'other.bound.state'",
         ],
     )
     .await;
-    let admin = session(connection.as_ref()).await;
+    let admin = session(connection).await;
     for sql in [
         "CREATE LOGIN partly WITH PASSWORD = N'Partly-Pass-2026!', CHECK_POLICY = OFF",
         "CREATE USER partly FOR LOGIN partly",
@@ -760,6 +827,16 @@ async fn a_login_that_misses_tables_says_so() {
     ] {
         run_ok(admin.as_ref(), sql).await;
     }
+}
+
+/// A compare drops no table on the word of a login that misses some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    make_partly(connection.as_ref()).await;
+    let admin = session(connection.as_ref()).await;
     let partly = dial_partly(&fixture).await;
     let scope = ObjectScope::DefaultSchema;
     let tables = async || {
@@ -777,12 +854,12 @@ async fn a_login_that_misses_tables_says_so() {
     assert!(complete(connection.as_ref()).await);
     assert_eq!(tables().await, ["narrow", "seen"]);
     assert!(!complete(partly.as_ref()).await);
-    let hides = async |schema: &str, table: &str| {
+    let unseen = async |schema: &str, table: &str| {
         let table = TableRef::new(Some(schema.to_owned()), table);
-        let hides = partly.hides_parts_of(&table, within(CALL)).await;
-        hides.expect("an answer")
+        let definition = partly.fetch_table_definition(&table, within(CALL)).await;
+        definition.expect("the definition").unseen
     };
-    assert!(!hides("dbo", "seen").await);
+    assert_eq!(unseen("dbo", "seen").await, []);
     let sees_both_columns = async |name: &str| {
         let table = TableRef::new(Some("dbo".to_owned()), name);
         let columns = partly.fetch_columns(&table, within(CALL)).await;
@@ -791,13 +868,32 @@ async fn a_login_that_misses_tables_says_so() {
     for table in ["narrow", "seen"] {
         assert!(sees_both_columns(table).await, "{table}");
     }
-    for table in ["stated", "computed", "filtered", "pointing"] {
-        assert!(hides("other", table).await, "{table}");
-    }
+    assert_eq!(
+        unseen("other", "stated").await,
+        [UnseenPart::ColumnDefault("state".to_owned())]
+    );
+    assert_eq!(
+        unseen("other", "computed").await,
+        [UnseenPart::ComputedColumn("twice".to_owned())]
+    );
+    assert_eq!(
+        unseen("other", "filtered").await,
+        [UnseenPart::IndexFilter("few".to_owned())]
+    );
+    assert!(matches!(
+        unseen("other", "pointing").await[..],
+        [UnseenPart::ForeignKey(_)]
+    ));
+    dump_names_what_it_leaves_out(partly.as_ref()).await;
+    a_hidden_default_is_known_to_be_there(partly.as_ref()).await;
 
     run_ok(admin.as_ref(), "GRANT VIEW DEFINITION TO partly").await;
     for table in ["stated", "computed", "filtered", "pointing", "bound"] {
-        assert!(!hides("other", table).await, "{table}");
+        assert_eq!(unseen("other", table).await, [], "{table}");
+    }
+    assert_eq!(left_out(dumped_by(partly.as_ref()).await), []);
+    for (login, may_read) in [(connection.as_ref(), 1), (partly.as_ref(), 0)] {
+        a_bound_function_waits_for_its_table(login, may_read).await;
     }
     for sql in [
         "DENY SELECT (secret) ON dbo.narrow TO partly",
@@ -818,7 +914,58 @@ async fn a_login_that_misses_tables_says_so() {
         )
         .await;
     }
-    assert!(hides("other", "pointing").await);
+    assert!(matches!(
+        unseen("other", "pointing").await[..],
+        [UnseenPart::ForeignKey(_)]
+    ));
     assert_eq!(tables().await, ["narrow", "seen"]);
     assert!(!complete(partly.as_ref()).await);
+}
+
+/// `db_datareader` shows every table without showing what is in them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_reads_every_table_misses_none() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE dbo.seen (id int, state int DEFAULT 1)",
+            "CREATE TABLE dbo.secrets (id int)",
+        ],
+    )
+    .await;
+    let admin = session(connection.as_ref()).await;
+    for sql in [
+        "CREATE LOGIN partly WITH PASSWORD = N'Partly-Pass-2026!', CHECK_POLICY = OFF",
+        "CREATE USER partly FOR LOGIN partly",
+        "ALTER ROLE db_datareader ADD MEMBER partly",
+    ] {
+        run_ok(admin.as_ref(), sql).await;
+    }
+    let partly = dial_partly(&fixture).await;
+    let answer = async || {
+        let listed = partly.list_objects(&ObjectScope::DefaultSchema, within(CALL)).await;
+        let complete = partly
+            .lists_every_table(&ObjectScope::DefaultSchema, within(CALL))
+            .await;
+        (listed.expect("the objects").len(), complete.expect("an answer"))
+    };
+
+    assert_eq!(answer().await, (2, true));
+    let seen = TableRef::new(Some("dbo".to_owned()), "seen");
+    let definition = partly.fetch_table_definition(&seen, within(CALL)).await;
+    assert_eq!(
+        definition.expect("the definition").unseen,
+        [UnseenPart::ColumnDefault("state".to_owned())]
+    );
+
+    run_ok(admin.as_ref(), "DENY SELECT ON dbo.secrets TO partly").await;
+    assert_eq!(answer().await, (1, false));
+
+    run_ok(admin.as_ref(), "REVOKE SELECT ON dbo.secrets TO partly").await;
+    assert_eq!(answer().await, (2, true));
+    run_ok(admin.as_ref(), "DENY SELECT ON dbo.secrets TO public").await;
+    assert_eq!(answer().await, (1, false));
 }

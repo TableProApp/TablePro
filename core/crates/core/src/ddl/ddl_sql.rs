@@ -8,7 +8,8 @@ use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, IndexKey, TableRef};
 
 /// A literal default through the dialect's literal, and an expression as
-/// the catalogue or the engine's parser gave it. `None` for no default.
+/// the catalogue or the engine's parser gave it. `None` for no default, and for one
+/// the login may not read, which `TableDefinition::unseen` names.
 pub fn default_sql(
     dialect: &dyn SqlDialect,
     column: &str,
@@ -16,7 +17,7 @@ pub fn default_sql(
     column_type: &ColumnType,
 ) -> Result<Option<String>, BuildDdlError> {
     match default {
-        ColumnDefault::None => Ok(None),
+        ColumnDefault::None | ColumnDefault::Unseen => Ok(None),
         ColumnDefault::Literal(value) => {
             dialect
                 .literal(value, column_type)

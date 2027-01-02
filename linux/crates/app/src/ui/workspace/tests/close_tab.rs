@@ -435,6 +435,7 @@ fn serving_a_structure(script: &mut ConnectionScript) {
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }));
 }
 

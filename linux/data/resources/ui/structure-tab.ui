@@ -61,6 +61,13 @@
                 <property name="child">
                   <object class="AdwToolbarView">
                     <child type="top">
+                      <object class="AdwBanner" id="unseen_banner">
+                        <property name="revealed">true</property>
+                        <property name="use-markup">false</property>
+                        <property name="visible">false</property>
+                      </object>
+                    </child>
+                    <child type="top">
                       <object class="AdwClamp">
                         <property name="maximum-size">900</property>
                         <property name="tightening-threshold">700</property>

@@ -243,7 +243,7 @@ impl<'a> StructureAbilities<'a> {
         match (self.dialect, self.resolved_type(column)) {
             (Some(dialect), Some(column_type)) => default_text(dialect, &column.default, &column_type),
             _ => match &column.default {
-                ColumnDefault::None => String::new(),
+                ColumnDefault::None | ColumnDefault::Unseen => String::new(),
                 ColumnDefault::Literal(value) => crate::export::value_to_text(value).unwrap_or_default(),
                 ColumnDefault::Expression(expression) => expression.as_sql().to_owned(),
             },
@@ -360,6 +360,7 @@ mod tests {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         };
         let abilities = StructureAbilities::new(None, Some(&table), false);
         let added = IndexInfo {

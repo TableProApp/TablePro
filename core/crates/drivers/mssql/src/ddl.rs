@@ -374,6 +374,8 @@ impl MssqlDialect {
         facts: &CreateTableFacts,
     ) -> Result<TableScript, BuildDdlError> {
         let mut draft = TableDraft::from_definition(definition);
+        // Without its filter the index would be another one, and a unique one could refuse the rows.
+        draft.indexes.retain(|index| !definition.hides_filter(&index.name));
         let (stated, written): (Vec<IndexInfo>, Vec<IndexInfo>) =
             draft.indexes.into_iter().partition(|index| index.definition.is_some());
         draft.indexes = written;
@@ -756,7 +758,7 @@ mod tests {
     use tablepro_core::column::{ColumnInfo, SqlExpression};
     use tablepro_core::ddl::{
         self as catalog, CollationName, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, InboundForeignKey,
-        PrimaryKeyConstraint, SchemaDraft, TruncateTableOptions, diff_table,
+        PrimaryKeyConstraint, SchemaDraft, TruncateTableOptions, UnseenPart, diff_table, table_script_text,
     };
     use tablepro_core::value::Value;
 
@@ -812,6 +814,7 @@ mod tests {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         }
     }
 
@@ -874,6 +877,37 @@ mod tests {
                 "ALTER INDEX [cx] ON [dbo].[orders] DISABLE",
             ]
         );
+    }
+
+    #[test]
+    fn the_script_names_what_the_login_may_not_read() {
+        let mut table = orders();
+        table.indexes = vec![tablepro_core::IndexInfo {
+            schema: None,
+            name: "few".to_owned(),
+            keys: vec![tablepro_core::meta::IndexKey::Column {
+                name: "status".to_owned(),
+                descending: false,
+            }],
+            unique: true,
+            primary: false,
+            predicate: None,
+            definition: None,
+            constraint: None,
+        }];
+        table.unseen = vec![
+            UnseenPart::ColumnDefault("status".to_owned()),
+            UnseenPart::IndexFilter("few".to_owned()),
+            UnseenPart::ForeignKey("x\nDROP TABLE t".to_owned()),
+        ];
+
+        let script = table_script_text(&dialect(), &table).unwrap().unwrap();
+
+        let (notes, create) = script.split_at(script.find("CREATE").unwrap());
+        assert!(!create.contains("few"), "{create}");
+        assert_eq!(notes.lines().count(), 3, "{notes}");
+        assert!(notes.lines().all(|line| line.starts_with("-- ")), "{notes}");
+        assert!(notes.contains("the default of column status"), "{notes}");
     }
 
     #[test]

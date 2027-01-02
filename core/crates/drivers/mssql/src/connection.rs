@@ -273,15 +273,8 @@ impl Connection for MssqlConnection {
         .await
     }
 
-    async fn hides_parts_of(&self, table: &TableRef, options: CallOptions) -> Result<bool, DriverError> {
-        let relation = self.relation(table);
-        self.read(
-            options,
-            read_op(move |client, watch| {
-                Box::pin(async move { metadata::hides_parts_of(client, watch, &relation).await })
-            }),
-        )
-        .await
+    async fn hides_parts_of(&self, _table: &TableRef, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
     }
 
     async fn fetch_object_definition(

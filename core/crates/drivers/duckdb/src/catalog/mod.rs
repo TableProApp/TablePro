@@ -796,6 +796,7 @@ pub(crate) fn fetch_table_definition(
         source,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     })
 }
 

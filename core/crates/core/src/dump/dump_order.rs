@@ -403,6 +403,31 @@ mod tests {
         assert_eq!(named(&late), ["other"]);
     }
 
+    /// A schema-bound function whose tables no catalogue view told.
+    #[test]
+    fn a_function_before_the_rows_follows_the_table_its_text_reads() {
+        let counted = DumpObject::new(
+            DumpObjectKind::Function,
+            DumpSection::BeforeData,
+            Some("dbo".to_owned()),
+            "counted",
+            vec![DumpStatement::new(
+                "CREATE FUNCTION dbo.counted () RETURNS int WITH SCHEMABINDING AS BEGIN \
+                 RETURN (SELECT COUNT(*) FROM dbo.orders); END",
+            )],
+        );
+        let orders = DumpObject::table(
+            TableRef::new(Some("dbo".to_owned()), "orders"),
+            vec![DumpStatement::new("CREATE TABLE dbo.orders (id int)")],
+        );
+
+        let (before, programs) = creation_order(&[&counted, &orders], &[], &[], SqlGrammar::MsSql);
+
+        let names: Vec<&str> = before.iter().map(|object| object.name.as_str()).collect();
+        assert_eq!(names, ["orders", "counted"]);
+        assert!(programs.is_empty());
+    }
+
     #[test]
     fn a_common_table_expression_is_not_the_view_of_its_name() {
         let objects = [

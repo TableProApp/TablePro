@@ -152,6 +152,7 @@ pub(crate) async fn fetch_table_definition(
         source,
         options: None,
         partitioning,
+        unseen: Vec::new(),
     })
 }
 
