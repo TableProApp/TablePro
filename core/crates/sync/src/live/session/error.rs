@@ -20,6 +20,9 @@ pub enum LiveError {
     // The server's code, and how long it asks to wait.
     #[error("the query can't be edited together now ({code})")]
     NotJoined { code: &'static str, wait: Option<u64> },
+    // Another tab of this app edits it. Two sessions would send what the draft holds twice.
+    #[error("the query is being edited together here already")]
+    OpenHere,
     #[error(transparent)]
     Sync(#[from] SyncError),
 }
@@ -33,6 +36,7 @@ impl LiveError {
             Self::Draft(error) => error.code(),
             Self::Edit(error) => error.code(),
             Self::NotJoined { code, .. } => code,
+            Self::OpenHere => "sync.live.open_here",
             Self::Sync(error) => error.code(),
         }
     }

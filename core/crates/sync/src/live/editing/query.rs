@@ -84,6 +84,7 @@ pub struct LiveQuery {
 
 impl Drop for LiveQuery {
     fn drop(&mut self) {
+        self.inner.lock().leaving = true;
         self.task.abort();
     }
 }
@@ -209,25 +210,24 @@ impl LiveQuery {
         self.inner.lock().session.conflict().map(str::to_owned)
     }
 
-    // The person picked. Returns what the editor has to change.
-    pub fn settle_conflict(&self, take_the_saved: bool) -> Vec<Edit> {
+    // The person picked between the text here and `shown`, which `conflict` had. Returns what the editor has to change,
+    // or None when something else is the saved text by now: nothing is settled then.
+    pub fn settle_conflict(&self, shown: &str, take_the_saved: bool) -> Option<Vec<Edit>> {
         let now = self.inner.now();
         let mut state = self.inner.lock();
-        let Some(saved) = state.session.conflict().map(str::to_owned) else {
-            return Vec::new();
-        };
+        let saved = state.session.conflict().filter(|saved| *saved == shown)?.to_owned();
         let mut edits = Vec::new();
         if take_the_saved {
             edits = difference(&state.session.text().text(), &saved);
             if state.session.typed(now, &edits, &[], UndoStep::New).is_err() {
-                return Vec::new();
+                return Some(Vec::new());
             }
         }
         state.session.conflict_settled(now);
         drop(state);
         self.inner.tell();
         self.inner.look_again();
-        edits
+        Some(edits)
     }
 
     // After `LivePhase::Stopped` with `again`. The editor stays as it is meanwhile.

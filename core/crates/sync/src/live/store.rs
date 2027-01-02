@@ -118,8 +118,14 @@ impl LiveDrafts {
     // Before a session starts, joins or goes on, until `close`. Two apps would otherwise go on from one draft.
     pub async fn hold(&self) -> Result<(), SyncError> {
         let mut held = self.held.lock().await;
-        held.closed = false;
+        if held.closed {
+            return Err(SyncError::Cancelled);
+        }
         Ok(self.lock(&mut held)?)
+    }
+
+    pub async fn open_again(&self) {
+        self.held.lock().await.closed = false;
     }
 
     // A locked device store is an error, not an empty answer: the draft is still there. So is a file another process has.

@@ -1,6 +1,7 @@
 // Live editing for the apps (core ADR 0164): a vault's query someone edits together with others. Places are UTF-16
 // units and inserted text is UTF-16 itself, since an editor may hand over half of a surrogate pair.
 
+use std::fmt;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -15,11 +16,22 @@ use super::service::{SyncFailureInfo, SyncService};
 use crate::error::CoreError;
 use crate::runtime::on_runtime;
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LiveEditInfo {
     pub at: u32,
     pub delete: u32,
     pub insert: Vec<u16>,
+}
+
+// None of these write what someone typed in a log.
+impl fmt::Debug for LiveEditInfo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LiveEditInfo")
+            .field("at", &self.at)
+            .field("delete", &self.delete)
+            .field("inserted", &self.insert.len())
+            .finish()
+    }
 }
 
 // The places of the edits in one step are all in the text before it.
@@ -94,7 +106,7 @@ pub struct LiveStateInfo {
     pub people: Vec<LivePersonInfo>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LiveTakenInfo {
     // For the editor, one after the other.
     pub steps: Vec<LiveStepInfo>,
@@ -106,7 +118,17 @@ pub struct LiveTakenInfo {
     pub state: LiveStateInfo,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+impl fmt::Debug for LiveTakenInfo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LiveTakenInfo")
+            .field("steps", &self.steps)
+            .field("has_mine", &self.mine.is_some())
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct UnsentLiveTextInfo {
     pub vault: String,
     pub query_id: String,
@@ -114,6 +136,17 @@ pub struct UnsentLiveTextInfo {
     pub text: Option<String>,
     // None when it goes out once the query is open again.
     pub blocked: Option<LiveTextBlockInfo>,
+}
+
+impl fmt::Debug for UnsentLiveTextInfo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnsentLiveTextInfo")
+            .field("vault", &self.vault)
+            .field("query_id", &self.query_id)
+            .field("has_text", &self.text.is_some())
+            .field("blocked", &self.blocked)
+            .finish()
+    }
 }
 
 // Why it can't go out from here, so the app offers the text.
@@ -249,8 +282,8 @@ pub struct VaultLiveQuery {
     query: Arc<tablepro_sync_host::live::VaultLiveQuery>,
 }
 
-impl std::fmt::Debug for VaultLiveQuery {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for VaultLiveQuery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("VaultLiveQuery").finish_non_exhaustive()
     }
 }
@@ -282,7 +315,11 @@ impl VaultLiveQuery {
 
     // A word that came in as `Unrecorded` stays. `ranges` is where it is, once for each caret.
     pub fn accepted(&self, ranges: Vec<LiveRangeInfo>, joined: bool) {
-        let ranges: Vec<(u32, u32)> = ranges.iter().map(|range| (range.start, range.end)).collect();
+        // The core takes a place and a length.
+        let ranges: Vec<(u32, u32)> = ranges
+            .iter()
+            .map(|range| (range.start, range.end.saturating_sub(range.start)))
+            .collect();
         self.query.live.accepted(&ranges, joined);
     }
 
@@ -345,9 +382,10 @@ impl VaultLiveQuery {
         self.query.live.conflict()
     }
 
-    // What the editor has to change.
-    pub fn settle_conflict(&self, take_the_saved: bool) -> Vec<LiveEditInfo> {
-        edits_info(self.query.live.settle_conflict(take_the_saved))
+    // `shown` is what `conflict` said, as the person saw it. What the editor has to change, or None when another text
+    // was saved meanwhile: nothing is settled, and `conflict` has the one to ask about, or none.
+    pub fn settle_conflict(&self, shown: String, take_the_saved: bool) -> Option<Vec<LiveEditInfo>> {
+        self.query.live.settle_conflict(&shown, take_the_saved).map(edits_info)
     }
 
     pub fn join_again(&self) {
@@ -378,7 +416,8 @@ impl SyncService {
     }
 
     // `saved` is the query as the app's library has it, and `text` what the person has in the tab. When others have it
-    // open already, `attach` gives another text than `text`.
+    // open already, `attach` gives another text than `text`. While a session of the query that left still sends, this
+    // waits for it, and `sync.live.open_here` says that one runs.
     pub async fn open_live_query(
         &self,
         vault: String,
@@ -444,3 +483,7 @@ impl SyncService {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod tests;

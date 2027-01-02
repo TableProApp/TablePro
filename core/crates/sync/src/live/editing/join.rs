@@ -21,6 +21,8 @@ const STARTING_AGAIN: Duration = Duration::from_millis(1_500);
 // The server gives up on whoever starts one after 30 seconds.
 const STARTING_TRIES: u32 = 25;
 const AGAIN: Millis = 2_000;
+// Sealed. An honest log has far less after its snapshot, and its end is only the server's word.
+const MOST_TO_READ: usize = 32 << 20;
 
 // A session that has read its log to the end, with what it read.
 struct Fresh {
@@ -120,6 +122,7 @@ impl Opening<'_> {
         let session = LiveSession::join(origin, place, joined.name, me, &head, &sealed, held, newest, dice)?;
         let mut batches = VecDeque::new();
         let mut last = session.text().position();
+        let mut bytes = 0;
         loop {
             if page.epoch != joined.name.epoch {
                 return Err(gone());
@@ -129,6 +132,11 @@ impl Opening<'_> {
                     return Err(SyncError::Malformed { what: "live log" }.into());
                 }
                 last = batch.number;
+                bytes += size_of::<Came>() + batch.sealed.ct.len();
+                // As with a snapshot that doesn't open, an Owner or Admin can start over.
+                if bytes > MOST_TO_READ {
+                    return Err(LiveError::Snapshot.into());
+                }
                 let key = self.held(batch.sealed.kv).await?;
                 batches.push_back(Came { batch, key });
             }

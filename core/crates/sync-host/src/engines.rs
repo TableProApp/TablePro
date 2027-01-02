@@ -361,10 +361,11 @@ impl ServiceEngine {
         mode: ServiceMode,
         last: Option<StateIdentity>,
     ) -> Result<Self, SyncError> {
+        let identity = link.identity();
         let binding = link.binding;
         let state = tablepro_sync::keys::open_service_state(
             hosts.files.as_ref(),
-            link.identity(),
+            identity,
             &hosts.device_store,
             &link.transport,
         )

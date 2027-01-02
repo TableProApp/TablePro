@@ -65,6 +65,17 @@ pub struct VaultLiveQuery {
 }
 
 impl VaultLiveQuery {
+    // For the FFI's tests, which have no vault to open one in.
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn without_engine(live: LiveQuery, place: QueryPlace) -> Self {
+        Self {
+            live,
+            engine: Weak::new(),
+            place,
+            saved: Mutex::default(),
+        }
+    }
+
     // After the vault's queries changed here. The session looks whether the log has this copy.
     pub async fn saved_changed(&self) -> Result<(), SyncError> {
         let engine = self.engine.upgrade().ok_or(SyncError::Cancelled)?;
@@ -81,7 +92,7 @@ impl VaultLiveQuery {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UnsentLiveText {
     pub place: QueryPlace,
     // None for a draft of a later version of the app.
@@ -198,7 +209,7 @@ impl ServiceEngine {
         let outcome = match self.keys.sign_out().await {
             Ok(outcome) => outcome,
             Err(error) => {
-                live.hub.open_again();
+                live.hub.open_again().await;
                 return Err(error);
             }
         };

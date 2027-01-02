@@ -7,8 +7,10 @@ mod query;
 mod run;
 mod state;
 
+use std::collections::HashSet;
+use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use live_text::{Change, UndoStep, with_plain_line_ends};
 use tablepro_keys::encoding::{AccountId, Origin, TeamId};
@@ -66,7 +68,7 @@ impl Parts {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct OpenTexts<'a> {
     // The query as the server has it, and its change tag.
     pub saved: &'a str,
@@ -76,17 +78,44 @@ pub struct OpenTexts<'a> {
     pub tab: &'a str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UnsentText {
     pub place: QueryPlace,
     // The whole text of the tab. None for a draft of a later version of the app.
     pub text: Option<String>,
 }
 
+impl fmt::Debug for UnsentText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnsentText")
+            .field("place", &self.place)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct LiveEditing {
     parts: Arc<Parts>,
-    open: Mutex<Vec<Weak<Inner>>>,
+    open: Mutex<OpenQueries>,
+    // Read and set under `open`, so that no query opens past `close`.
     closed: AtomicBool,
+}
+
+#[derive(Default)]
+struct OpenQueries {
+    opening: HashSet<QueryPlace>,
+    here: Vec<Weak<Inner>>,
+}
+
+// While a query opens, nobody else here opens it.
+struct Alone<'a> {
+    editing: &'a LiveEditing,
+    place: QueryPlace,
+}
+
+impl Drop for Alone<'_> {
+    fn drop(&mut self) {
+        self.editing.queries().opening.remove(&self.place);
+    }
 }
 
 impl LiveEditing {
@@ -120,16 +149,14 @@ impl LiveEditing {
 
     // On the runtime. A new log starts from the saved text, and the rest goes in as the person's first edit. With a log
     // or a draft there already, `LiveQuery::attach` has another text than the tab, and the app keeps what the person
-    // typed in a tab of its own.
+    // typed in a tab of its own. It waits for a session of the query that is leaving, and refuses while one runs.
     pub async fn open(
         &self,
         place: QueryPlace,
         texts: OpenTexts<'_>,
         listener: Arc<dyn LiveListener>,
     ) -> Result<LiveQuery, LiveError> {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(SyncError::Cancelled.into());
-        }
+        let _alone = self.alone(&place).await?;
         let parts = &self.parts;
         parts.drafts.hold().await?;
         let draft = match parts.drafts.load(&place).await? {
@@ -179,15 +206,45 @@ impl LiveEditing {
         }
         let inner = Arc::new(Inner::new(Arc::clone(parts), place, state));
         {
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-            open.retain(|inner| inner.strong_count() > 0);
-            open.push(Arc::downgrade(&inner));
+            let mut open = self.queries();
+            // Sign Out came while it opened, and nothing stops this one any more.
+            if self.closed.load(Ordering::SeqCst) {
+                return Err(SyncError::Cancelled.into());
+            }
+            open.here.retain(|inner| inner.strong_count() > 0);
+            open.here.push(Arc::downgrade(&inner));
         }
         let (following, heard) = parts.feed.follow(&inner.place);
         inner.lock().following = Some(following);
         let run = Run::new(Arc::clone(&inner)).run(listener, heard);
         let task = tokio::spawn(run).abort_handle();
         Ok(LiveQuery { inner, task })
+    }
+
+    async fn alone(&self, place: &QueryPlace) -> Result<Alone<'_>, LiveError> {
+        loop {
+            let mut leaves = {
+                let mut open = self.queries();
+                if self.closed.load(Ordering::SeqCst) {
+                    return Err(SyncError::Cancelled.into());
+                }
+                let mut here = open.here.iter().filter_map(Weak::upgrade);
+                let here = here.find(|inner| inner.place == *place && !*inner.done.borrow());
+                match here {
+                    Some(inner) if inner.lock().leaving => inner.done.subscribe(),
+                    Some(_) => return Err(LiveError::OpenHere),
+                    None if !open.opening.insert(place.clone()) => return Err(LiveError::OpenHere),
+                    None => {
+                        return Ok(Alone {
+                            editing: self,
+                            place: place.clone(),
+                        });
+                    }
+                }
+            };
+            // An error says that it is gone.
+            let _ = leaves.wait_for(|done| *done).await;
+        }
     }
 
     // What Sign Out and the loss of a vault ask about: the typing that never went out.
@@ -240,7 +297,10 @@ impl LiveEditing {
 
     // The app is done with the sign-in, or opens sync again. What was typed is in the draft file.
     pub async fn close(&self) {
-        self.closed.store(true, Ordering::SeqCst);
+        {
+            let _open = self.queries();
+            self.closed.store(true, Ordering::SeqCst);
+        }
         for inner in self.running() {
             inner.lock().stop(CLOSED, false);
             Run::new(Arc::clone(&inner)).store().await;
@@ -251,13 +311,18 @@ impl LiveEditing {
     }
 
     // A Sign Out that failed leaves the person signed in.
-    pub fn open_again(&self) {
+    pub async fn open_again(&self) {
+        self.parts.drafts.open_again().await;
         self.closed.store(false, Ordering::SeqCst);
     }
 
+    fn queries(&self) -> MutexGuard<'_, OpenQueries> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn running(&self) -> Vec<Arc<Inner>> {
-        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        let held = open.iter().filter_map(Weak::upgrade);
+        let open = self.queries();
+        let held = open.here.iter().filter_map(Weak::upgrade);
         held.filter(|inner| !*inner.done.borrow()).collect()
     }
 

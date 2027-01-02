@@ -2,6 +2,7 @@
 // in the editor and the text here are never two (0164).
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -65,7 +66,7 @@ pub struct LiveState {
     pub people: Vec<LivePerson>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LiveTaken {
     // For the editor, one after the other. The edits of each are all in the text before it.
     pub steps: Vec<Vec<Edit>>,
@@ -77,6 +78,16 @@ pub struct LiveTaken {
     // One of these came under an older key.
     pub under_older_key: bool,
     pub state: LiveState,
+}
+
+impl fmt::Debug for LiveTaken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LiveTaken")
+            .field("steps", &self.steps.len())
+            .field("has_mine", &self.mine.is_some())
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 pub(super) struct Came {

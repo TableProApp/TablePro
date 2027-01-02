@@ -430,7 +430,7 @@ async fn erasing_takes_the_file_and_the_key_of_this_account_only() {
 
 // A session that stops late would make a new key and a new file after Sign Out.
 #[tokio::test]
-async fn closed_drafts_take_nothing_until_a_session_holds_them_again() {
+async fn closed_drafts_take_nothing_until_they_open_again() {
     let place = query(1, "a");
     let device = Device::with(&[(&place, true)]).await;
     let drafts = device.drafts();
@@ -438,9 +438,11 @@ async fn closed_drafts_take_nothing_until_a_session_holds_them_again() {
     drafts.close().await;
     drafts.erase().await.unwrap();
 
+    drafts.hold().await.unwrap_err();
     drafts.save(&place, &draft(true)).await.unwrap_err();
     assert!(!drafts.path().exists() && !device.store.holds(&item()));
 
+    drafts.open_again().await;
     drafts.hold().await.unwrap();
     drafts.save(&place, &draft(true)).await.unwrap();
 }

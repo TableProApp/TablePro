@@ -89,6 +89,10 @@ struct Server {
     hangs: Mutex<HashSet<u128>>,
     // What the next join says is the log's last number, as if the rest came right after it.
     joins_at: Mutex<Option<u64>>,
+    // A join waits for whoever holds it.
+    joins: tokio::sync::Mutex<()>,
+    // How many batches a log has that doesn't end where it should.
+    runs_on_to: Mutex<u64>,
 }
 
 impl Server {
@@ -102,6 +106,8 @@ impl Server {
             refuses: Mutex::default(),
             hangs: Mutex::default(),
             joins_at: Mutex::default(),
+            joins: tokio::sync::Mutex::default(),
+            runs_on_to: Mutex::default(),
         });
         server.new_key(1);
         server
@@ -253,6 +259,7 @@ impl Wire {
 impl LiveTransport for Wire {
     async fn join_live(&self, _: &QueryPlace, join: JoinLive, _: &DpopKey) -> Result<Joined, NotTaken> {
         self.call("join")?;
+        let _may = self.server.joins.lock().await;
         let mut held = self.server.log.lock().unwrap();
         let state = match held.as_ref() {
             None => LogState::New,
@@ -297,7 +304,11 @@ impl LiveTransport for Wire {
         _: &DpopKey,
     ) -> Result<LogPage, NotTaken> {
         self.call("read")?;
+        let runs_on_to = *self.server.runs_on_to.lock().unwrap();
         self.with(log, None, |log| {
+            if runs_on_to > 0 {
+                return Ok(long_page(log, after, runs_on_to));
+            }
             let snapshot = log.snapshot.clone().filter(|_| after.is_none());
             let after = after.or(snapshot.as_ref().map(|(head, _)| head.number)).unwrap_or(0);
             // Two at a time, so that a longer log is read on.
@@ -402,6 +413,23 @@ impl LiveTransport for Wire {
         self.with(log, None, |_| Ok(()))?;
         self.server.end_log();
         Ok(())
+    }
+}
+
+// One batch of a mebibyte, as many times as it takes.
+fn long_page(log: &Log, after: Option<u64>, last: u64) -> LogPage {
+    let number = after.unwrap_or(0) + 1;
+    let mut batch = log.batches[0].clone();
+    batch.number = number;
+    batch.sealed.ct = vec![0; 1 << 20];
+    LogPage {
+        epoch: log.name.epoch,
+        number: last,
+        mark: 0,
+        snapshot: log.snapshot.clone().filter(|_| after.is_none()),
+        more: number < last,
+        batches: vec![batch],
+        shown: Vec::new(),
     }
 }
 
@@ -939,7 +967,7 @@ async fn a_text_saved_while_nobody_was_there_is_shown_to_whoever_opens_the_query
     let mut mine = ana.open_with(&world.server, saved_by_mina(MINA)).await;
     asked(&mut mine, "SELECT 1, 2").await;
 
-    let edits = mine.query.settle_conflict(true);
+    let edits = mine.query.settle_conflict(MINA, true).unwrap();
     apply(&mut mine.text, &edits);
     let cleo = world.device(3);
     let sent = |query: &Editor| !query.query.state().unsent && !query.query.state().conflict;
@@ -977,6 +1005,105 @@ async fn a_text_saved_outside_is_not_forgotten_over_a_restart_or_another_session
     world.server.goes_offline(&ana, false);
     let mut mine = ana.open_with(&world.server, saved_by_mina(MINA)).await;
     asked(&mut mine, "SELECT 1, 2, 3, 4").await;
+}
+
+#[tokio::test]
+async fn the_answer_to_one_saved_text_settles_no_other() {
+    let world = World::new();
+    let (_ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    mine.query.saved_copy("mina's".to_owned(), MINA);
+    asked(&mut mine, "SELECT 1, 2").await;
+    mine.query.saved_copy("mina's second".to_owned(), "SELECT 10");
+
+    for takes in [true, false] {
+        assert_eq!(mine.query.settle_conflict(MINA, takes), None);
+        assert_eq!(mine.query.conflict().as_deref(), Some("SELECT 10"));
+    }
+
+    let edits = mine.query.settle_conflict("SELECT 10", true).unwrap();
+    apply(&mut mine.text, &edits);
+    mine.take();
+    assert_eq!((mine.text().as_str(), mine.query.conflict()), ("SELECT 10", None));
+}
+
+fn code<T>(opened: Result<T, LiveError>) -> Option<&'static str> {
+    opened.err().map(|error| error.code())
+}
+
+#[tokio::test]
+async fn a_query_has_one_session_here_and_the_next_waits_for_one_that_leaves() {
+    let world = World::new();
+    let ana = world.device(1);
+    let again = || ana.editing.open(place(), texts(SAVED), Arc::new(Silent));
+    let (first, second) = tokio::join!(again(), again());
+    assert_eq!(code(second), Some("sync.live.open_here"));
+    let first = first.unwrap();
+    assert_eq!(code(again().await), Some("sync.live.open_here"));
+    let elsewhere = QueryPlace {
+        record_id: "another query".to_owned(),
+        ..place()
+    };
+    let alone = ana.editing.alone(&elsewhere).await;
+    assert!(alone.is_ok(), "only this query");
+
+    // Its last typing gets no answer.
+    world.server.stream(&ana, true);
+    until(|| world.server.log.lock().unwrap().as_ref().unwrap().snapshot.is_some()).await;
+    world.server.hangs.lock().unwrap().insert(ana.id);
+    first.attach();
+    first.edited(&[Edit::new(8, 0, ", 2")], UndoStep::New);
+    until(|| world.server.count(&ana, "send") == 1).await;
+    let inner = Arc::clone(&first.inner);
+    let ((), next) = tokio::join!(first.leave(), async {
+        until(|| inner.lock().leaving).await;
+        world.server.hangs.lock().unwrap().clear();
+        let next = again().await.unwrap();
+        world.server.stream(&ana, true);
+        assert!(*inner.done.borrow(), "the one before is over");
+        next
+    });
+    assert_eq!(next.attach(), "SELECT 1, 2");
+    until(|| world.server.batches() == 1 && !next.state().unsent).await;
+
+    drop(next);
+    assert_eq!(code(again().await), None);
+}
+
+// The app has the person's sign-in out while the join still waits for its answer.
+#[tokio::test]
+async fn no_query_opens_past_sign_out() {
+    let world = World::new();
+    let ana = world.device(1);
+    let holds = world.server.joins.lock().await;
+    let (opened, ()) = tokio::join!(ana.editing.open(place(), texts(SAVED), Arc::new(Silent)), async {
+        until(|| world.server.count(&ana, "join") == 1).await;
+        ana.editing.close().await;
+        ana.editing.erase().await.unwrap();
+        drop(holds);
+    });
+    assert_eq!(code(opened), Some("sync.cancelled"));
+    assert!(ana.editing.open(place(), texts(SAVED), Arc::new(Silent)).await.is_err());
+    assert!(world.items.0.lock().unwrap().is_empty());
+
+    // It failed, and the person is still signed in.
+    ana.editing.open_again().await;
+    let opened = ana.editing.open(place(), texts(SAVED), Arc::new(Silent)).await;
+    assert_eq!(code(opened), None);
+}
+
+#[tokio::test]
+async fn a_log_that_doesn_t_end_is_not_read_into_memory() {
+    let world = World::new();
+    let (_ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    *world.server.runs_on_to.lock().unwrap() = 64;
+    let cleo = world.device(3);
+    let opened = cleo.editing.open(place(), texts(SAVED), Arc::new(Silent)).await;
+    assert_eq!(code(opened), Some("sync.live.snapshot"));
+    assert!(world.server.count(&cleo, "read") <= 33);
 }
 
 fn hers() -> UnsentText {

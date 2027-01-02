@@ -840,12 +840,14 @@ fn a_text_saved_outside_while_nobody_was_there_is_shown_to_whoever_comes_next() 
 #[test]
 fn a_second_text_saved_outside_does_not_hide_what_the_first_one_changed() {
     let first = "SELECT 9\nFROM t\nLIMIT 1";
+    // Made over the first one alone it would fit, and nobody would be asked about the 9.
     let second = "SELECT 9\nFROM t\nLIMIT 2";
+    let here = "SELECT 1, 2\nFROM t\nLIMIT 1";
     let mut server = Server::new();
     let (mut ana, mut ben) = server.two();
     server.later(1_000);
     saves_outside(&server, &mut [&mut ana, &mut ben], "first", TEXT);
-    types(&mut ana, server.now, 8, ", 2");
+    types(&mut ana, server.now, 8, ", 2\nFROM t\nLIMIT 1");
     settles(&mut server, &mut [&mut ana, &mut ben]);
 
     saves_outside(&server, &mut [&mut ana, &mut ben], "one", first);
@@ -856,7 +858,7 @@ fn a_second_text_saved_outside_does_not_hide_what_the_first_one_changed() {
     settles(&mut server, &mut [&mut ana, &mut ben]);
     for session in [&ana, &ben] {
         assert_eq!(session.conflict(), Some(second));
-        assert_eq!(session.text().text(), "SELECT 1, 2");
+        assert_eq!(session.text().text(), here);
     }
 
     // One of them picks for both.
