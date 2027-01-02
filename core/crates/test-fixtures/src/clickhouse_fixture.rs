@@ -149,6 +149,7 @@ impl ClickHouseFixture {
              <password>{password}</password>\n\
              <networks><ip>::/0</ip></networks>\n\
              <profile>default</profile><quota>default</quota>\n\
+             <access_management>1</access_management>\n\
              </{PASSWORD_USER}>\n\
              <{LIMITED_USER}>\n\
              <password>{password}</password>\n\
