@@ -12056,6 +12056,10 @@
         }
       }
     },
+    "%@ is a number D1 may have rounded, so the statement was not run. CAST(column AS TEXT) shows every digit." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ is a numeric field, and %@ is not a number." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -156147,6 +156151,10 @@
           }
         }
       }
+    },
+    "D1 may have rounded a whole number in %1$@. CAST(%2$@ AS TEXT) shows it with every digit." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Dameng cannot add IDENTITY to an existing column or remove it from one." : {
       "extractionState" : "manual",
