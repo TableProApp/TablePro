@@ -117,7 +117,9 @@ pub fn only_changes_the_session(sql: &str, grammar: SqlGrammar) -> bool {
             any = true;
             let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
             let code = code_of(sql, &tokens);
-            let blanks_inside = code.iter().any(|token| token.kind == Kind::Word && token.text.contains(is_blank));
+            let blanks_inside = code
+                .iter()
+                .any(|token| token.kind == Kind::Word && token.text.contains(is_blank));
             session_only(&code) && (!blanks_inside || session_only(&split_at_blanks(&code)))
         })
     });
@@ -139,12 +141,19 @@ fn part_changes_only_session(part: &[Code<'_>]) -> bool {
     }
     first.is_word(&["SET"])
         && !part.iter().any(|token| token.is_word(&SET_REACHES_BEYOND_SESSION))
-        && !part.iter().any(names_server_scope)
+        && !names_server_scope(part)
 }
 
-// `@@global.x`, the `.` read as part of the word or as a token of its own, names the server scope in one word token.
-fn names_server_scope(token: &Code<'_>) -> bool {
-    matches!(token.kind, Kind::Word | Kind::Quoted) && token.text.to_ascii_uppercase().contains("@@GLOBAL")
+// `@@global.x` names the server scope. A blank or comment between the two @ (`@ @global.x`) reads as `@@global` on the
+// server; code_of drops the trivia, so the two @ land in adjacent tokens. Join the part's tokens, skipping string
+// literals so a value like `'@@global'` does not count, and look for the two @ before `global`.
+fn names_server_scope(part: &[Code<'_>]) -> bool {
+    let joined: String = part
+        .iter()
+        .filter(|token| token.kind != Kind::Literal)
+        .map(|token| token.text)
+        .collect();
+    joined.to_ascii_uppercase().contains("@@GLOBAL")
 }
 
 #[cfg(test)]
@@ -269,6 +278,9 @@ mod tests {
             "SELECT 1",
             "SET GLOBAL query_timeout = 5",
             "SET @@global.query_timeout = 5",
+            // A blank or comment between the two @ does not make it session-only; the ambiguous form is refused.
+            "SET @ @global.query_timeout = 5",
+            "SET @/* */@global.query_timeout = 5",
             "SET PASSWORD = PASSWORD('x')",
             "SET DEFAULT ROLE ALL TO u",
             "SET PROPERTY FOR 'u' 'max_user_connections' = '100'",
