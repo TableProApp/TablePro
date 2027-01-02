@@ -23,6 +23,7 @@ internal enum SchemaOperationRefusal {
             return driver.schemaOperationRefusal(.dropIndex(old.toPlugin(asRead: true)))
                 ?? driver.schemaOperationRefusal(.modifyIndex(old: old.toPlugin(asRead: true), new: new.toPlugin()))
                 ?? driver.schemaOperationRefusal(.addIndex(new.toPlugin()))
+                ?? lostClauses(old: old, new: new)
         case .deleteIndex(let index):
             return driver.schemaOperationRefusal(.dropIndex(index.toPlugin(asRead: true)))
         case .modifyCheckConstraint(let old, let new):
@@ -41,6 +42,17 @@ internal enum SchemaOperationRefusal {
         case .deleteForeignKey, .modifyPrimaryKey, .modifyTableComment, .modifyTableCharacterSet, .modifyAutoIncrement:
             return nil
         }
+    }
+
+    // An index deleted and another added under its name is a new index, with an identity of its own.
+    private static func lostClauses(old: EditableIndexDefinition, new: EditableIndexDefinition) -> String? {
+        guard old.id == new.id else { return nil }
+        let clauses = old.clausesLost(by: new)
+        guard !clauses.isEmpty else { return nil }
+        return String(
+            format: String(localized: "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead."),
+            old.name, clauses.joined(separator: ", ")
+        )
     }
 
     // A change that drops the constraint and adds it back: the one added checks every row and is enforced, so one the

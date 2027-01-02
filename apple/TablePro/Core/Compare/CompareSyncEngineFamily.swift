@@ -67,6 +67,18 @@ internal enum CompareSyncEngineFamily {
         )
     }
 
+    // MySQL before 8.0 and MariaDB before 10.8 read `DESC` in an index and keep the key ascending. Another server in the
+    // family, or one that doesn't say its version, isn't known to.
+    internal static func ignoresKeyOrder(_ type: DatabaseType, serverVersion: String?) -> Bool {
+        guard type == .mysql || type == .mariadb, var version = serverVersion?.lowercased() else { return false }
+        let others = ["tidb", "oceanbase", "databend", "starrocks", "doris", "maxscale", "proxysql", "vitess"]
+        guard !others.contains(where: version.contains) else { return false }
+        if version.hasPrefix("5.5.5-") { version.removeFirst(6) }
+        let release = version.prefix { $0.isNumber || $0 == "." }.split(separator: ".").compactMap { Int($0) }
+        guard let major = release.first, let minor = release[safe: 1] else { return false }
+        return version.contains("mariadb") ? (major, minor) < (10, 8) : major < 8
+    }
+
     internal static func crossEngineDataWarning(from source: DatabaseType, to target: DatabaseType) -> String? {
         guard source != target else { return nil }
         return String(

@@ -233564,6 +233564,46 @@
         }
       }
     },
+    "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %1$@ utilise %2$@. Le modifier ici le ferait perdre : modifiez-le plutôt en SQL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %1$@은(는) %2$@을(를) 사용합니다. 여기에서 변경하면 사라지므로, 대신 SQL에서 변경하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ indeksi %2$@ kullanıyor. Onu burada değiştirmek bunu kaybettirir; bu yüzden SQL ile değiştirin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %1$@ dùng %2$@. Thay đổi tại đây sẽ làm mất phần đó, nên hãy thay đổi bằng SQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 使用了 %2$@。在此处更改会丢失该设置，因此请改用 SQL 更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %1$@ 使用了 %2$@。在這裡變更會遺失該設定，因此請改用 SQL 變更。"
+          }
+        }
+      }
+    },
     "Index %1$@ uses %2$@. Drop it first by running %3$@ in a query tab, then save again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -233724,6 +233764,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 的索引"
+          }
+        }
+      }
+    },
+    "Index Order Not Compared" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre des index non comparé"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 정렬 순서는 비교하지 않음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndeks Sırası Karşılaştırılmadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không so sánh thứ tự chỉ mục"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未比较索引顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未比較索引順序"
           }
         }
       }
@@ -483749,6 +483829,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "寫入來源的列之前，會先移除目標的列。"
+          }
+        }
+      }
+    },
+    "The target's server doesn't store DESC in an index, so an index that differs only in that counts as equal." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur cible n’enregistre pas DESC dans un index : un index qui ne diffère que par cela est donc considéré comme identique."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상 서버는 인덱스에 DESC를 저장하지 않으므로, 그 점만 다른 인덱스는 같은 것으로 봅니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef sunucu bir indekste DESC saklamaz; bu yüzden yalnızca bu yönden farklı olan bir indeks aynı sayılır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ đích không lưu DESC trong chỉ mục, nên chỉ mục chỉ khác ở điểm này được coi là giống nhau."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标服务器不会在索引中存储 DESC，因此仅在这一点上不同的索引视为相同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標伺服器不會在索引中儲存 DESC，因此僅在這一點上不同的索引視為相同。"
           }
         }
       }

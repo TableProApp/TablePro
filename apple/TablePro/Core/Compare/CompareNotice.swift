@@ -10,6 +10,13 @@ internal struct CompareNotice: Equatable {
     internal var severity: NoticeSeverity = .info
     internal let title: String
     internal var detail: String?
+
+    // One bar for both: the first one's title, and what each has to say.
+    internal static func joined(_ first: CompareNotice?, _ second: CompareNotice?) -> CompareNotice? {
+        guard var notice = first, let second else { return first ?? second }
+        notice.detail = [notice.detail, second.detail].compactMap { $0 }.joined(separator: "\n")
+        return notice
+    }
 }
 
 // The work an error stopped. It names the error, and the step that gets past it.

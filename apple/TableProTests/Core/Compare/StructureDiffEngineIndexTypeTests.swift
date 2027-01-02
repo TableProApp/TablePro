@@ -55,6 +55,18 @@ struct StructureDiffEngineIndexTypeTests {
             == ["INDEX items_ab (a, b DESC) USING NONCLUSTERED"])
     }
 
+    @Test("Against a server that doesn't store DESC, the same key is the same index, and is written ascending")
+    func droppedKeyOrderIsNoDifference() {
+        let source = Self.snapshot(descending: ["b"], spelling: "(`a`, `b` DESC) USING BTREE")
+        let target = Self.snapshot(descending: nil)
+        #expect(source.hasDescendingKeys)
+        #expect(!target.hasDescendingKeys)
+        #expect(StructureDiffEngine().compareTable(source: source.droppingKeyOrder(), target: target).status == .identical)
+        #expect(source.droppingKeyOrder().indexes.first?.toPlugin().ddlMethodAndKeys == nil)
+        #expect(source.droppingKeyOrder().indexes.first?.toPlugin().descendingColumns == nil)
+        #expect(target.droppingKeyOrder() == target)
+    }
+
     @Test("Where NULL goes is a difference too, read from PostgreSQL's own text whatever schema it names")
     func nullsOrderIsADifference() {
         let last = Self.snapshot(descending: ["b"], spelling: "USING btree (a public.int4_ops, b DESC NULLS LAST)")

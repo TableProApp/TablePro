@@ -50,15 +50,16 @@ internal struct CompareRunner {
                     return
                 }
                 session.activity = .comparing
+                var structureNotice: CompareNotice?
                 switch claim.mode {
                 case .structure:
-                    try await runStructureCompare(context, claim: claim)
+                    structureNotice = try await runStructureCompare(context, claim: claim)
                 case .data:
                     try await runDataCompare(context, claim: claim)
                 }
                 guard session.ownsAnswer(claim) else { return }
                 // A data comparison with no table ticked has already said so.
-                session.notice = session.notice ?? session.engineNotice
+                session.notice = session.notice ?? CompareNotice.joined(session.engineNotice, structureNotice)
                 report(.compareRun, startedAt: startedAt, outcome: .succeeded(OperationSummary()))
             } catch is CancellationError {
                 report(.compareRun, startedAt: startedAt, outcome: .cancelled)
@@ -290,9 +291,13 @@ internal struct CompareRunner {
         internal let report: CompareReport
         internal let sourceSnapshots: [String: TableStructureSnapshot]
         internal let targetSnapshots: [String: TableStructureSnapshot]
+        internal var notice: CompareNotice?
     }
 
-    private func runStructureCompare(_ context: Context, claim: CompareSyncSession.RunClaim) async throws {
+    private func runStructureCompare(
+        _ context: Context,
+        claim: CompareSyncSession.RunClaim
+    ) async throws -> CompareNotice? {
         let comparison = try await readAndCompareStructure(context)
 
         try Task.checkCancellation()
@@ -309,6 +314,7 @@ internal struct CompareRunner {
         session.invalidateScript()
         session.selectedObjectId = session.visibleResults.first?.id
         session.lastAction = .compared(Date(), differences: comparison.report.differenceCount)
+        return comparison.notice
     }
 
     /// The comparison itself, with nothing published. The script build runs it a second time so the
@@ -337,8 +343,17 @@ internal struct CompareRunner {
         let sourceTables = listedSource.map(visibility.sourceRead)
         let targetTables = listedTarget.map(visibility.targetRead)
 
-        let sourceSnapshots = sourceTables.compactMap {
+        var sourceSnapshots = sourceTables.compactMap {
             $0.sourceSnapshot?.droppingCatalogSpellings(ownSchema: context.source.schema)
+        }
+        var notice: CompareNotice?
+        if sourceSnapshots.contains(where: \.hasDescendingKeys),
+           try await metadataService.ignoresKeyOrder(context.target, connection: context.targetConnection) {
+            sourceSnapshots = sourceSnapshots.map { $0.droppingKeyOrder() }
+            notice = CompareNotice(
+                title: String(localized: "Index Order Not Compared"),
+                detail: String(localized: "The target's server doesn't store DESC in an index, so an index that differs only in that counts as equal.")
+            )
         }
         let targetSnapshots = targetTables.compactMap {
             $0.snapshot?.droppingCatalogSpellings(ownSchema: context.target.schema)
@@ -388,7 +403,8 @@ internal struct CompareRunner {
         return StructureComparison(
             report: CompareReport(results: results.map(visibility.settling)),
             sourceSnapshots: sourceByName,
-            targetSnapshots: targetByName
+            targetSnapshots: targetByName,
+            notice: notice
         )
     }
 
