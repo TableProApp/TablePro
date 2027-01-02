@@ -438,6 +438,17 @@ struct CloudflareD1OnIOSTests {
         #expect(error.message == shown)
     }
 
+    @Test("An address Cloudflare can't route is not repeated")
+    func unroutableAddressIsNotRepeated() async throws {
+        let error = try await refusal(
+            status: 400, code: 7_003,
+            message: "Could not route to /client/v4/accounts/Bearer%20abc/d1/database/x/raw, perhaps your object identifier is invalid?"
+        )
+
+        #expect(!error.message.contains("Bearer"))
+        #expect(!error.message.isEmpty)
+    }
+
     // D1 answers 429 for this too, and waiting for the next minute would not help.
     @Test("A statement past D1's CPU time is not taken for too many requests")
     func cpuLimitIsNotARateLimit() async throws {

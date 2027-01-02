@@ -16,7 +16,11 @@ pub(crate) fn is_statement_failure(error: &DriverError) -> bool {
 /// error listed still says what its status was.
 pub(crate) fn api_error(status: StatusCode, envelope: Envelope) -> DriverError {
     let first = envelope.errors.into_iter().next();
-    let message = first.as_ref().map_or_else(|| status.to_string(), message);
+    let message = match &first {
+        Some(error) if names_the_path(error) => "Cloudflare knows no such account or database ID.".to_owned(),
+        Some(error) => message(error),
+        None => status.to_string(),
+    };
     let mut diagnostics = diagnostics(&message);
     if first.is_some_and(|error| names_no_database(&error)) {
         diagnostics.hint = Some("The database is the ID Cloudflare shows for it, not its name.".to_owned());
@@ -37,6 +41,12 @@ pub(crate) fn api_error(status: StatusCode, envelope: Envelope) -> DriverError {
 /// The answer to a database given by its name, which is no UUID.
 fn names_no_database(error: &ApiError) -> bool {
     error.message.contains("databaseId") && error.message.contains("Invalid uuid")
+}
+
+/// The answer to an account or database ID Cloudflare can't route, which
+/// repeats the whole path. A token typed as the account would be in it.
+fn names_the_path(error: &ApiError) -> bool {
+    error.message.contains("/accounts/")
 }
 
 /// SQLite's own message. D1 puts `D1_ERROR: ` before it, or the result
@@ -135,6 +145,24 @@ mod tests {
                 .as_deref()
                 .is_some_and(|hint| hint.contains("50 bytes"))
         );
+    }
+
+    #[test]
+    fn an_address_cloudflare_cannot_route_is_not_repeated() {
+        let error = api_error(
+            StatusCode::NOT_FOUND,
+            body(
+                r#"{"success":false,"errors":[{"code":7003,"message":"Could not route to /client/v4/accounts/Bearer%20abc/d1/database/x/raw, perhaps your object identifier is invalid?"}]}"#,
+            ),
+        );
+
+        for text in [error.to_string(), format!("{error:?}")] {
+            assert!(!text.contains("Bearer") && !text.contains("abc"), "{text}");
+        }
+        let DriverError::Server(diagnostics) = &error else {
+            panic!("{error:?}");
+        };
+        assert!(diagnostics.message.contains("account"), "{}", diagnostics.message);
     }
 
     #[test]

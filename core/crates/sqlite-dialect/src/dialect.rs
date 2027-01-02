@@ -124,7 +124,7 @@ impl SqlDialect for SqliteDialect {
     }
 
     fn quote_identifier(&self, name: &str) -> String {
-        format!("\"{}\"", name.replace('"', "\"\""))
+        quoted(name)
     }
 
     fn placeholder(&self, _ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError> {
@@ -151,7 +151,7 @@ impl SqlDialect for SqliteDialect {
         if self.host != SqliteHost::D1 || !may_store_integers(&column.column_type.name) {
             return name;
         }
-        format!("{} AS {name}", exact_in_json(&name))
+        marked_projection(&name, &name)
     }
 
     fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
@@ -238,12 +238,11 @@ impl SqlDialect for SqliteDialect {
         match id {
             EngineRowId::SqliteRowid => {
                 let rowid = self.engine_row_id_column(EngineRowIdPart::SqliteRowid)?;
-                let value = match self.host {
-                    SqliteHost::D1 => exact_in_json(&rowid),
-                    _ => rowid,
-                };
                 let alias = self.quote_identifier(EngineRowIdPart::SqliteRowid.projection_alias());
-                Some(format!("{value} AS {alias}"))
+                Some(match self.host {
+                    SqliteHost::D1 => marked_projection(&rowid, &alias),
+                    _ => format!("{rowid} AS {alias}"),
+                })
             }
             EngineRowId::PostgresCtid | EngineRowId::PostgresTableoidCtid | EngineRowId::OracleRowid => None,
         }
@@ -301,6 +300,10 @@ const MAX_EXACT_IN_JSON: i64 = (1 << 53) - 1;
 /// untyped column would equal the integer 5.
 const D1_INTEGER_MARKER: &str = "+CAST(? AS INTEGER)";
 
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
 /// What stands before the digits of an integer `exact_in_json` sent as
 /// text. Digits alone would read as a text value.
 pub const D1_LARGE_INTEGER_PREFIX: &str = "tablepro:int64:";
@@ -312,6 +315,21 @@ fn exact_in_json(column: &str) -> String {
         "CASE WHEN typeof({column}) = 'integer' AND {column} NOT BETWEEN -{MAX_EXACT_IN_JSON} AND {MAX_EXACT_IN_JSON} \
          THEN '{D1_LARGE_INTEGER_PREFIX}' || {column} ELSE {column} END"
     )
+}
+
+fn marked_projection(column: &str, alias: &str) -> String {
+    format!("{} AS {alias}", exact_in_json(column))
+}
+
+/// Whether a read the app built asks for the large integers of this result
+/// column as marked text. In any other column the same text is stored text.
+pub fn d1_marks_integers(sql: &str, column: &str) -> bool {
+    let name = quoted(column);
+    let source = match column == EngineRowIdPart::SqliteRowid.projection_alias() {
+        true => quoted("rowid"),
+        false => name.clone(),
+    };
+    sql.contains(&marked_projection(&source, &name))
 }
 
 /// Whether the value is an integer SQLite can store. CAST would cut a
@@ -527,6 +545,12 @@ mod tests {
 
         let rowid = d1.engine_row_id(EngineRowId::SqliteRowid).expect("a row id");
         assert!(rowid.contains("THEN 'tablepro:int64:' || \"rowid\""), "{rowid}");
+        assert!(d1_marks_integers(
+            &rowid,
+            EngineRowIdPart::SqliteRowid.projection_alias()
+        ));
+        assert!(d1_marks_integers(&d1.projection(&column("INTEGER", false)), "c"));
+        assert!(!d1_marks_integers(&d1.projection(&column("TEXT", false)), "c"));
     }
 
     #[test]

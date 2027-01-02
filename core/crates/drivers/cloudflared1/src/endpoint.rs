@@ -5,7 +5,7 @@ use serde_json::Value as Json;
 use tablepro_core::{ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, TimeoutPhase, Value};
 use tablepro_net::http::{HttpRoute, RequestStage};
 use tablepro_net::tls::CertificateRequests;
-use tablepro_sqlite_dialect::reports_changes;
+use tablepro_sqlite_dialect::{d1_marks_integers, reports_changes};
 
 use crate::client::D1Client;
 use crate::value::{LargeNumber, decode};
@@ -27,14 +27,27 @@ pub(crate) struct D1Statement {
 }
 
 impl D1Statement {
-    fn new(raw: RawResult, large: LargeNumber) -> Self {
+    fn new(raw: RawResult, sql: &str, large: LargeNumber) -> Self {
+        let columns = raw.results.columns;
+        let large: Vec<LargeNumber> = columns
+            .iter()
+            .map(|name| match large {
+                LargeNumber::Marked if !d1_marks_integers(sql, name) => LargeNumber::Real,
+                _ => large,
+            })
+            .collect();
         Self {
-            columns: raw.results.columns,
+            columns,
             rows: raw
                 .results
                 .rows
                 .into_iter()
-                .map(|row| row.into_iter().map(|cell| decode(cell, large)).collect())
+                .map(|row| {
+                    row.into_iter()
+                        .zip(&large)
+                        .map(|(cell, large)| decode(cell, *large))
+                        .collect()
+                })
                 .collect(),
             changes: raw.meta.changes,
         }
@@ -95,7 +108,7 @@ impl D1Endpoint {
         {
             first.meta.changes = own;
         }
-        Ok(D1Statement::new(first, large))
+        Ok(D1Statement::new(first, sql, large))
     }
 
     /// The first request is where a refused token or a failed handshake
@@ -145,5 +158,42 @@ impl D1Endpoint {
             .next()
             .and_then(|row| row.into_iter().next())
             .ok_or_else(|| DriverError::Protocol(format!("`{sql}` gave no value")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::column::{ColumnDefault, ColumnInfo};
+    use tablepro_core::dialect::SqlDialect;
+    use tablepro_sqlite_dialect::{SqliteDialect, SqliteVersion};
+
+    use super::*;
+
+    #[test]
+    fn a_mark_counts_only_in_a_column_the_read_marks() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+        let select = |declared: &str| {
+            let column = ColumnInfo {
+                name: "a \"b".to_owned(),
+                column_type: d1.parse_type(declared).unwrap(),
+                nullable: true,
+                primary_key: false,
+                is_auto_increment: false,
+                is_generated: false,
+                partition_scoped: false,
+                default: ColumnDefault::None,
+                comment: None,
+            };
+            format!("SELECT {} FROM t", d1.projection(&column))
+        };
+        let text = "tablepro:int64:9007199254740993";
+        let read = |sql: &str| {
+            let answer = serde_json::json!({ "results": { "columns": ["a \"b"], "rows": [[text]] } });
+            let statement = D1Statement::new(serde_json::from_value(answer).unwrap(), sql, LargeNumber::Marked);
+            statement.rows[0][0].clone()
+        };
+
+        assert_eq!(read(&select("INTEGER")), Value::Int(9_007_199_254_740_993));
+        assert_eq!(read(&select("TEXT")), Value::Text(text.to_owned()));
     }
 }

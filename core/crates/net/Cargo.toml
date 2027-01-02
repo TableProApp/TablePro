@@ -12,6 +12,7 @@ http.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
 pem-rfc7468.workspace = true
+percent-encoding.workspace = true
 rustls = { workspace = true, features = ["logging"] }
 rustls-pki-types.workspace = true
 rustls-webpki.workspace = true

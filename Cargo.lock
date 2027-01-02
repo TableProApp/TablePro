@@ -9121,6 +9121,7 @@ dependencies = [
  "hyper-util",
  "libc",
  "pem-rfc7468",
+ "percent-encoding",
  "rcgen",
  "rustix",
  "rustls",

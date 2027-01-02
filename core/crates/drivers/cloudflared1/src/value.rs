@@ -70,9 +70,11 @@ const MAX_EXACT: u64 = (1 << 53) - 1;
 /// What a whole number past 2^53 in an answer can be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LargeNumber {
-    /// A real: the app's own read asked for each large integer as marked
-    /// text (`SqliteDialect::projection`).
+    /// A real: the app's own read asked for a large integer in this column
+    /// as marked text (`SqliteDialect::projection`).
     Marked,
+    /// A real, in a column of such a read that can hold no large integer.
+    Real,
     /// A real, or an integer D1 rounded. Nothing tells them apart.
     Unmarked,
 }
@@ -97,8 +99,13 @@ pub(crate) fn decode(cell: Json, large: LargeNumber) -> Value {
 
 fn marked_integer(text: &str, large: LargeNumber) -> Option<i64> {
     match large {
-        LargeNumber::Marked => text.strip_prefix(D1_LARGE_INTEGER_PREFIX)?.parse().ok(),
-        LargeNumber::Unmarked => None,
+        LargeNumber::Marked => {
+            let digits = text.strip_prefix(D1_LARGE_INTEGER_PREFIX)?;
+            let value: i64 = digits.parse().ok()?;
+            // D1 marks nothing else, so any other text was stored like this.
+            (value.unsigned_abs() > MAX_EXACT && value.to_string() == digits).then_some(value)
+        }
+        LargeNumber::Real | LargeNumber::Unmarked => None,
     }
 }
 
@@ -110,7 +117,7 @@ fn decode_number(number: &Number, large: LargeNumber) -> Value {
     }
     // `is_f64` is false for a number written without a point or an exponent.
     match number.as_f64() {
-        Some(value) if number.is_f64() || large == LargeNumber::Marked => Value::Float64(value),
+        Some(value) if number.is_f64() || large != LargeNumber::Unmarked => Value::Float64(value),
         _ => undecodable("INTEGER", UndecodableReason::OutOfRange),
     }
 }
@@ -225,6 +232,30 @@ mod tests {
         assert_eq!(exact, Value::Int(9_007_199_254_740_991));
         let real: Json = serde_json::from_str("1e+300").unwrap();
         assert_eq!(decode(real, LargeNumber::Unmarked), Value::Float64(1e300));
+    }
+
+    #[test]
+    fn stored_text_that_looks_marked_stays_text() {
+        for text in [
+            "tablepro:int64:5",
+            "tablepro:int64:-9007199254740991",
+            "tablepro:int64:+9007199254740993",
+            "tablepro:int64:x",
+        ] {
+            assert_eq!(
+                decode(Json::from(text), LargeNumber::Marked),
+                Value::Text(text.to_owned())
+            );
+        }
+        let text = "tablepro:int64:9007199254740993";
+        assert_eq!(
+            decode(Json::from(text), LargeNumber::Marked),
+            Value::Int(9_007_199_254_740_993)
+        );
+        assert_eq!(
+            decode(Json::from(text), LargeNumber::Real),
+            Value::Text(text.to_owned())
+        );
     }
 
     #[test]

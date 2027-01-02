@@ -13,7 +13,7 @@ use serde_json::Value as Json;
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
 };
-use tablepro_net::http::{HttpRoute, RequestStage, TransportConnector, network_error, secured};
+use tablepro_net::http::{HttpRoute, RequestStage, TransportConnector, network_error, path_segment, secured};
 use tablepro_net::tls::{CertificateRequests, build_client_config};
 
 use crate::errors::api_error;
@@ -63,16 +63,8 @@ impl D1Client {
             None => HttpClient::Plain(builder.build(connector)),
             Some(config) => HttpClient::Secured(builder.build(secured(connector, config, target.tls_server_name())?)),
         };
-        let account = username.trim();
-        let database = target.database.as_deref().unwrap_or_default().trim();
-        let service = route.service_url();
-        let url = |path: String| {
-            format!("{service}{path}")
-                .parse::<Uri>()
-                .map_err(|error| DriverError::Protocol(format!("{service}{path} is not a URL: {error}")))
-        };
-        let query = url(format!("/client/v4/accounts/{account}/d1/database/{database}/raw"))?;
-        let databases = url(format!("/client/v4/accounts/{account}/d1/database?per_page=1"))?;
+        let database = target.database.as_deref().unwrap_or_default();
+        let (query, databases) = addresses(&route.service_url(), username, database)?;
         let token = password.expose_secret();
         let mut authorization =
             HeaderValue::from_str(&format!("Bearer {}", token.trim())).map_err(|_| DriverError::auth(None))?;
@@ -161,6 +153,21 @@ impl D1Client {
     }
 }
 
+/// Where a statement goes, and where the account's databases are listed.
+/// An error names no address: a token typed as the account would be in it.
+fn addresses(service: &str, account: &str, database: &str) -> Result<(Uri, Uri), DriverError> {
+    let databases = format!(
+        "{service}/client/v4/accounts/{}/d1/database",
+        path_segment(account.trim())
+    );
+    let url = |text: String| {
+        text.parse::<Uri>()
+            .map_err(|_| DriverError::Protocol("the account ID or the database ID isn't valid".to_owned()))
+    };
+    let query = url(format!("{databases}/{}/raw", path_segment(database.trim())))?;
+    Ok((query, url(format!("{databases}?per_page=1"))?))
+}
+
 async fn collected(response: Response<Incoming>, stage: RequestStage) -> Result<Bytes, DriverError> {
     match Limited::new(response.into_body(), RESPONSE_LIMIT).collect().await {
         Ok(body) => Ok(body.to_bytes()),
@@ -168,5 +175,31 @@ async fn collected(response: Response<Incoming>, stage: RequestStage) -> Result<
             "the D1 answer is longer than {RESPONSE_LIMIT} bytes"
         ))),
         Err(error) => Err(network_error(error.as_ref(), stage)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_account_with_any_character_stays_one_part_of_the_path() {
+        let (query, databases) = addresses("https://api.cloudflare.com", " Bearer abc ", "a/../b").unwrap();
+
+        assert_eq!(
+            query.path(),
+            "/client/v4/accounts/Bearer%20abc/d1/database/a%2F%2E%2E%2Fb/raw"
+        );
+        assert_eq!(databases.path(), "/client/v4/accounts/Bearer%20abc/d1/database");
+        assert_eq!(databases.query(), Some("per_page=1"));
+    }
+
+    #[test]
+    fn an_address_that_cannot_be_read_is_not_repeated() {
+        let error = addresses("https://not a host", "Bearer abc", "db").unwrap_err();
+
+        for text in [error.to_string(), format!("{error:?}")] {
+            assert!(!text.contains("Bearer") && !text.contains("abc"), "{text}");
+        }
     }
 }

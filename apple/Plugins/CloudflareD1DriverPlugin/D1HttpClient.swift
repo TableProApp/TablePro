@@ -36,6 +36,9 @@ nonisolated struct D1ApiErrorDetail: Decodable {
     /// SQLite's own message, without the result code D1 puts after it, as in
     /// `UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)`.
     var text: String {
+        // An account or database Cloudflare can't route comes back with the whole path, and a token typed as the
+        // account would be in it.
+        if message.contains("/accounts/") { return String(localized: "Invalid Account ID or database identifier") }
         let code = message.range(of: #": SQLITE_[A-Z_]+( \(extended: SQLITE_[A-Z_]+\))?$"#, options: .regularExpression)
         return code.map { String(message[..<$0.lowerBound]) } ?? message
     }
