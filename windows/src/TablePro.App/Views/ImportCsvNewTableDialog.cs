@@ -201,6 +201,7 @@ internal static class ImportCsvNewTableDialog
         private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
         private readonly InfoBar _message = new() { IsClosable = false, Severity = InfoBarSeverity.Error };
         private readonly StackPanel _columnsPanel = new() { Spacing = 8, Padding = new Thickness(0, 0, ScrollBarGutter, 0) };
+        private readonly List<(CsvNewTableColumnDraft Col, ComboBox TypeBox)> _typeBoxes = [];
         private readonly List<Task> _pending = [];
         private CsvNewTableCheck.Ready? _planned;
 
@@ -313,6 +314,7 @@ internal static class ImportCsvNewTableDialog
         private void RebuildColumns()
         {
             _columnsPanel.Children.Clear();
+            _typeBoxes.Clear();
             var suggestions = _form.TypeSuggestions;
             for (var index = 0; index < _form.Columns.Count; index++)
             {
@@ -328,12 +330,12 @@ internal static class ImportCsvNewTableDialog
                 var include = new CheckBox { IsChecked = col.Include, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetAutomationId(include, "ImportNewTableInclude" + id);
                 AutomationProperties.SetName(include, col.Name);
-                include.Checked += (_, _) => { col.Include = true; UpdateState(); };
-                include.Unchecked += (_, _) => { col.Include = false; UpdateState(); };
+                include.Checked += (_, _) => { col.Include = true; col.IncludeEdited = true; UpdateState(); };
+                include.Unchecked += (_, _) => { col.Include = false; col.IncludeEdited = true; UpdateState(); };
 
                 var nameBox = new TextBox { Text = col.Name, IsSpellCheckEnabled = false, VerticalAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetAutomationId(nameBox, "ImportNewTableColumn" + id);
-                nameBox.TextChanged += (_, _) => { col.Name = nameBox.Text; UpdateState(); };
+                nameBox.TextChanged += (_, _) => { col.Name = nameBox.Text; col.NameEdited = true; UpdateState(); };
 
                 var typeBox = new ComboBox
                 {
@@ -348,15 +350,26 @@ internal static class ImportCsvNewTableDialog
                 }
 
                 AutomationProperties.SetAutomationId(typeBox, "ImportNewTableType" + id);
-                typeBox.TextSubmitted += (_, args) => { col.TypeName = args.Text; UpdateState(); };
+                typeBox.TextSubmitted += (_, args) => { col.TypeName = args.Text; col.TypeEdited = true; UpdateState(); };
+                typeBox.LostFocus += (_, _) =>
+                {
+                    if (!string.Equals(col.TypeName, typeBox.Text, StringComparison.Ordinal))
+                    {
+                        col.TypeName = typeBox.Text;
+                        col.TypeEdited = true;
+                        UpdateState();
+                    }
+                };
                 typeBox.SelectionChanged += (_, _) =>
                 {
                     if (typeBox.SelectedItem is string chosen)
                     {
                         col.TypeName = chosen;
+                        col.TypeEdited = true;
                         UpdateState();
                     }
                 };
+                _typeBoxes.Add((col, typeBox));
 
                 var nullable = new CheckBox
                 {
@@ -366,8 +379,8 @@ internal static class ImportCsvNewTableDialog
                     MinWidth = 0,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
-                nullable.Checked += (_, _) => { col.Nullable = true; UpdateState(); };
-                nullable.Unchecked += (_, _) => { col.Nullable = false; UpdateState(); };
+                nullable.Checked += (_, _) => { col.Nullable = true; col.NullableEdited = true; UpdateState(); };
+                nullable.Unchecked += (_, _) => { col.Nullable = false; col.NullableEdited = true; UpdateState(); };
 
                 var pk = new CheckBox
                 {
@@ -379,6 +392,7 @@ internal static class ImportCsvNewTableDialog
                 pk.Checked += (_, _) =>
                 {
                     col.PrimaryKey = true;
+                    col.PrimaryKeyEdited = true;
                     col.Nullable = false;
                     nullable.IsChecked = false;
                     nullable.IsEnabled = false;
@@ -387,6 +401,7 @@ internal static class ImportCsvNewTableDialog
                 pk.Unchecked += (_, _) =>
                 {
                     col.PrimaryKey = false;
+                    col.PrimaryKeyEdited = true;
                     nullable.IsEnabled = true;
                     UpdateState();
                 };
@@ -444,8 +459,21 @@ internal static class ImportCsvNewTableDialog
             }
         }
 
+        private void FlushTypeEdits()
+        {
+            foreach (var (col, typeBox) in _typeBoxes)
+            {
+                if (!string.Equals(col.TypeName, typeBox.Text, StringComparison.Ordinal))
+                {
+                    col.TypeName = typeBox.Text;
+                    col.TypeEdited = true;
+                }
+            }
+        }
+
         private async Task<bool> PlanAsync()
         {
+            FlushTypeEdits();
             if (!_form.CanImport)
             {
                 return false;

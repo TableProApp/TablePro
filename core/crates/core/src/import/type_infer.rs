@@ -125,34 +125,96 @@ fn is_decimal_literal(value: &str) -> bool {
 }
 
 /// Picks a dialect-native SQL type string matching `kind` from `ddl.type_suggestions()`.
+/// Prefers unbounded text and decimal/float types so sample values fit without truncation errors.
 pub fn suggest_sql_type(ddl: &dyn DdlDialect, kind: InferredKind) -> &'static str {
+    suggest_sql_type_for(ddl, kind, None, None, None)
+}
+
+fn suggest_sql_type_for(
+    ddl: &dyn DdlDialect,
+    kind: InferredKind,
+    needs_i64: Option<bool>,
+    max_whole: Option<u32>,
+    max_frac: Option<u32>,
+) -> &'static str {
     let dialect = ddl.sql_dialect();
-    let suggestions = ddl.type_suggestions();
-    let matches_kind = |candidate: &ColumnKind| match kind {
-        InferredKind::Integer => matches!(candidate, ColumnKind::Integer(_)),
-        InferredKind::Decimal => matches!(candidate, ColumnKind::Decimal { .. } | ColumnKind::Float(_)),
-        InferredKind::Boolean => matches!(candidate, ColumnKind::Bool(_)),
-        InferredKind::Date => matches!(candidate, ColumnKind::Date),
-        InferredKind::Text => matches!(candidate, ColumnKind::Text { .. }),
+    let parsed: Vec<(&'static str, ColumnKind)> = ddl
+        .type_suggestions()
+        .iter()
+        .copied()
+        .filter_map(|suggestion| dialect.parse_type(suggestion).ok().map(|ty| (suggestion, ty.kind)))
+        .collect();
+    choose_suggested_type(
+        &parsed,
+        kind,
+        needs_i64.unwrap_or(false),
+        max_whole.unwrap_or(0),
+        max_frac.unwrap_or(0),
+        ddl.default_column_type(),
+    )
+}
+
+fn choose_suggested_type<'a>(
+    suggestions: &[(&'a str, ColumnKind)],
+    kind: InferredKind,
+    wide_int: bool,
+    whole: u32,
+    frac: u32,
+    default_type: &'a str,
+) -> &'a str {
+    use crate::column::{IntegerWidth, TextLength};
+
+    let find_first = |predicate: &dyn Fn(&ColumnKind) -> bool| {
+        suggestions
+            .iter()
+            .find(|(_, candidate)| predicate(candidate))
+            .map(|(name, _)| *name)
     };
 
-    for suggestion in suggestions {
-        if let Ok(parsed) = dialect.parse_type(suggestion)
-            && matches_kind(&parsed.kind)
-        {
-            return suggestion;
-        }
-    }
-    if kind != InferredKind::Text {
-        for suggestion in suggestions {
-            if let Ok(parsed) = dialect.parse_type(suggestion)
-                && matches!(parsed.kind, ColumnKind::Text { .. })
-            {
-                return suggestion;
+    let chosen = match kind {
+        InferredKind::Integer => {
+            if wide_int {
+                find_first(&|candidate| {
+                    matches!(
+                        candidate,
+                        ColumnKind::Integer(int)
+                            if matches!(int.width, IntegerWidth::W64 | IntegerWidth::W128 | IntegerWidth::W256)
+                    )
+                })
+            } else {
+                find_first(&|candidate| matches!(candidate, ColumnKind::Integer(_)))
             }
         }
-    }
-    ddl.default_column_type()
+        InferredKind::Decimal => find_first(&|candidate| match candidate {
+            ColumnKind::Decimal {
+                precision: None,
+                scale: None,
+            } => true,
+            ColumnKind::Decimal {
+                precision: Some(p),
+                scale: Some(s),
+            } => *p >= *s && (*p - *s) >= whole && *s >= frac,
+            _ => false,
+        })
+        .or_else(|| find_first(&|candidate| matches!(candidate, ColumnKind::Float(_)))),
+        InferredKind::Boolean => find_first(&|candidate| matches!(candidate, ColumnKind::Bool(_))),
+        InferredKind::Date => find_first(&|candidate| matches!(candidate, ColumnKind::Date)),
+        InferredKind::Text => None,
+    };
+
+    chosen
+        .or_else(|| {
+            find_first(&|candidate| {
+                matches!(
+                    candidate,
+                    ColumnKind::Text {
+                        length: TextLength::Unbounded
+                    }
+                )
+            })
+        })
+        .or_else(|| find_first(&|candidate| matches!(candidate, ColumnKind::Text { .. })))
+        .unwrap_or(default_type)
 }
 
 /// Builds clean, unique column proposals from a CSV preview and the target dialect.
@@ -172,6 +234,34 @@ pub fn propose_columns(sheet: &CsvSheet, null_marker: &str, ddl: &dyn DdlDialect
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("column_{}", field + 1));
             let name = unique_name(&raw_name, &mut used);
+            let mut needs_i64 = false;
+            let mut max_whole = 0u32;
+            let mut max_frac = 0u32;
+            let mut inferred_count = 0usize;
+            for row in &sheet.rows {
+                let Some(raw) = row.get(field) else { continue };
+                let value = raw.trim();
+                if value.is_empty() || value == null_marker {
+                    continue;
+                }
+                if inferred_count >= MAX_INFER_ROWS {
+                    break;
+                }
+                inferred_count += 1;
+                if is_integer_literal(value) {
+                    if value.parse::<i32>().is_err() {
+                        needs_i64 = true;
+                    }
+                    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+                    max_whole = max_whole.max(u32::try_from(digits.len()).unwrap_or(u32::MAX));
+                } else if is_decimal_literal(value) {
+                    let body = value.strip_prefix(['+', '-']).unwrap_or(value);
+                    if let Some((whole, frac)) = body.split_once('.') {
+                        max_whole = max_whole.max(u32::try_from(whole.len()).unwrap_or(u32::MAX));
+                        max_frac = max_frac.max(u32::try_from(frac.len()).unwrap_or(u32::MAX));
+                    }
+                }
+            }
             let kind = infer_column_kind(
                 sheet.rows.iter().filter_map(|row| row.get(field).map(String::as_str)),
                 null_marker,
@@ -183,7 +273,7 @@ pub fn propose_columns(sheet: &CsvSheet, null_marker: &str, ddl: &dyn DdlDialect
             NewTableColumnSpec {
                 field,
                 name,
-                type_name: suggest_sql_type(ddl, kind).to_owned(),
+                type_name: suggest_sql_type_for(ddl, kind, Some(needs_i64), Some(max_whole), Some(max_frac)).to_owned(),
                 nullable: has_empty || sheet.rows.is_empty(),
                 primary_key: false,
             }
@@ -313,5 +403,67 @@ mod tests {
         assert_eq!(unique_name("id", &mut used), "id");
         assert_eq!(unique_name("ID", &mut used), "ID_2");
         assert_eq!(unique_name("id", &mut used), "id_3");
+    }
+
+    #[test]
+    fn suggest_sql_type_respects_integer_width_decimal_scale_and_unbounded_text() {
+        use crate::column::{IntegerKind, IntegerWidth, TextLength};
+
+        let suggestions = [
+            (
+                "INT",
+                ColumnKind::Integer(IntegerKind {
+                    width: IntegerWidth::W32,
+                    signed: true,
+                }),
+            ),
+            (
+                "BIGINT",
+                ColumnKind::Integer(IntegerKind {
+                    width: IntegerWidth::W64,
+                    signed: true,
+                }),
+            ),
+            (
+                "DECIMAL(10, 2)",
+                ColumnKind::Decimal {
+                    precision: Some(10),
+                    scale: Some(2),
+                },
+            ),
+            (
+                "VARCHAR(255)",
+                ColumnKind::Text {
+                    length: TextLength::Varying(255),
+                },
+            ),
+            (
+                "TEXT",
+                ColumnKind::Text {
+                    length: TextLength::Unbounded,
+                },
+            ),
+        ];
+
+        assert_eq!(
+            choose_suggested_type(&suggestions, InferredKind::Integer, false, 2, 0, "TEXT"),
+            "INT"
+        );
+        assert_eq!(
+            choose_suggested_type(&suggestions, InferredKind::Integer, true, 10, 0, "TEXT"),
+            "BIGINT"
+        );
+        assert_eq!(
+            choose_suggested_type(&suggestions, InferredKind::Decimal, false, 2, 2, "TEXT"),
+            "DECIMAL(10, 2)"
+        );
+        assert_eq!(
+            choose_suggested_type(&suggestions, InferredKind::Decimal, false, 1, 5, "TEXT"),
+            "TEXT"
+        );
+        assert_eq!(
+            choose_suggested_type(&suggestions, InferredKind::Text, false, 0, 0, "TEXT"),
+            "TEXT"
+        );
     }
 }

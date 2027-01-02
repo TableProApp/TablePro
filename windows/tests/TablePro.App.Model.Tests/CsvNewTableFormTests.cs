@@ -23,17 +23,29 @@ public sealed class CsvNewTableFormTests
             ["INTEGER", "REAL", "TEXT"]);
         Assert.True(form.Show(first, preview));
         form.Columns[0].Name = "order_id";
+        form.Columns[0].NameEdited = true;
         form.Columns[0].PrimaryKey = true;
-        form.Columns[1].Include = false;
+        form.Columns[0].PrimaryKeyEdited = true;
 
+        var reparsed = new NewTablePreview(
+            ["raw_id", "total"],
+            [["1", "12.50"]],
+            Truncated: false,
+            [
+                new NewTableColumnSpec(0, "raw_id", "INTEGER", Nullable: false, PrimaryKey: false),
+                new NewTableColumnSpec(1, "total", "TEXT", Nullable: true, PrimaryKey: false),
+            ],
+            ["INTEGER", "REAL", "TEXT"]);
         var second = form.Read(CsvDelimiter.Comma, hasHeader: true);
-        Assert.False(form.Show(first, preview));
-        Assert.True(form.Show(second, preview));
+        Assert.False(form.Show(first, reparsed));
+        Assert.True(form.Show(second, reparsed));
         Assert.Equal("order_id", form.Columns[0].Name);
         Assert.True(form.Columns[0].PrimaryKey);
-        Assert.False(form.Columns[1].Include);
+        Assert.Equal("total", form.Columns[1].Name);
+        Assert.Equal("TEXT", form.Columns[1].TypeName);
+        Assert.True(form.Columns[1].Nullable);
         Assert.True(form.CanImport);
-        Assert.Single(form.IncludedSpecs());
+        Assert.Equal(2, form.IncludedSpecs().Count);
     }
 
     [Fact]

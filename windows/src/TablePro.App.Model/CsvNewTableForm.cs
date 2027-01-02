@@ -19,13 +19,23 @@ public sealed class CsvNewTableColumnDraft
 
     public bool Include { get; set; }
 
+    public bool IncludeEdited { get; set; }
+
     public string Name { get; set; }
+
+    public bool NameEdited { get; set; }
 
     public string TypeName { get; set; }
 
+    public bool TypeEdited { get; set; }
+
     public bool Nullable { get; set; }
 
+    public bool NullableEdited { get; set; }
+
     public bool PrimaryKey { get; set; }
+
+    public bool PrimaryKeyEdited { get; set; }
 
     public NewTableColumnSpec ToSpec() =>
         new(Field, Name.Trim(), TypeName.Trim(), Nullable && !PrimaryKey, PrimaryKey);
@@ -137,11 +147,35 @@ public sealed class CsvNewTableForm
                 var draft = new CsvNewTableColumnDraft(spec);
                 if (priorByField.TryGetValue(spec.Field, out var prior))
                 {
-                    draft.Include = prior.Include;
-                    draft.Name = prior.Name;
-                    draft.TypeName = prior.TypeName;
-                    draft.Nullable = prior.Nullable;
-                    draft.PrimaryKey = prior.PrimaryKey;
+                    if (prior.IncludeEdited)
+                    {
+                        draft.Include = prior.Include;
+                        draft.IncludeEdited = true;
+                    }
+
+                    if (prior.NameEdited)
+                    {
+                        draft.Name = prior.Name;
+                        draft.NameEdited = true;
+                    }
+
+                    if (prior.TypeEdited)
+                    {
+                        draft.TypeName = prior.TypeName;
+                        draft.TypeEdited = true;
+                    }
+
+                    if (prior.PrimaryKeyEdited)
+                    {
+                        draft.PrimaryKey = prior.PrimaryKey;
+                        draft.PrimaryKeyEdited = true;
+                    }
+
+                    if (prior.NullableEdited)
+                    {
+                        draft.Nullable = prior.Nullable;
+                        draft.NullableEdited = true;
+                    }
                 }
 
                 return draft;

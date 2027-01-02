@@ -286,7 +286,11 @@ impl CsvNewTableImport {
                 )
                 .await;
             match inserted {
-                Ok(Err(refused)) => Err(refused),
+                Ok(Err(refused)) => Ok(CsvNewTableOutcome::RolledBack {
+                    error: refused.into_info(),
+                    lines: None,
+                    table_created: true,
+                }),
                 Ok(Ok(_)) => Ok(CsvNewTableOutcome::Imported {
                     rows: line_num(planned.rows),
                     table_created: true,
