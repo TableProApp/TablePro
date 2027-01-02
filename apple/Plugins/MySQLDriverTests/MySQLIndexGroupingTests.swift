@@ -63,6 +63,37 @@ struct MySQLIndexGroupingTests {
         #expect(mysqlIndexKeys(of: edited(read, type: "FULLTEXT")).allSatisfy { !$0.isDescending })
     }
 
+    @Test("A comment and a hidden index are in the spelling, and a hidden one isn't replaced by one in use")
+    func commentAndVisibilityAreRead() throws {
+        func read(comment: String?, hidden: String?) throws -> PluginIndexDefinition {
+            var row = try #require(catalogRow("i_a", column: "a"))
+            row.options = MySQLIndexRow.options(comment: comment, hidden: hidden)
+            let info = try #require(grouped([row])["i_a"])
+            return PluginIndexDefinition(
+                name: info.name, columns: info.columns, isUnique: false, indexType: "BTREE", columnPrefixes: nil,
+                whereClause: nil, expressions: nil, includedColumns: nil, ddlMethodAndKeys: info.ddlMethodAndKeys,
+                ddlWhereClause: nil, descendingColumns: nil, isConstraint: false, schema: nil
+            )
+        }
+        let plain = try read(comment: "", hidden: nil)
+        #expect(plain.ddlMethodAndKeys == nil)
+        #expect(mysqlHiddenIndexRefusal(from: plain, to: plain) == nil)
+
+        let commented = try read(comment: #"it's a \ INVISIBLE"#, hidden: nil)
+        #expect(mysqlIndexDefinitionSQL(commented) == #"INDEX `i_a` (`a`) USING BTREE COMMENT 'it''s a \\ INVISIBLE'"#)
+        #expect(mysqlHiddenIndexRefusal(from: commented, to: commented) == nil)
+        #expect(mysqlIndexExpressionRefusal(for: commented, flavor: .mysql) == nil)
+
+        for word in ["INVISIBLE", "IGNORED"] {
+            let hidden = try read(comment: "x", hidden: word)
+            #expect(hidden.ddlMethodAndKeys == "(`a`) USING BTREE COMMENT 'x' \(word)")
+            #expect(mysqlHiddenIndexRefusal(from: hidden, to: hidden)?.contains(" \(word).") == true)
+            #expect(mysqlHiddenIndexRefusal(from: plain, to: hidden) == nil)
+            #expect(mysqlHiddenIndexRefusal(from: hidden, to: plain) == nil)
+            #expect(mysqlIndexDefinitionSQL(hidden) == "INDEX `i_a` (`a`) USING BTREE COMMENT 'x'")
+        }
+    }
+
     private func edited(_ index: PluginIndexInfo, type: String) -> PluginIndexDefinition {
         PluginIndexDefinition(
             name: index.name, columns: index.columns, isUnique: index.isUnique, indexType: type,

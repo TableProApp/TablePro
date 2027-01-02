@@ -345,6 +345,19 @@ struct MSSQLSchemaQueriesTests {
         #expect(list.map(\.isUnique) == [true, false, false])
     }
 
+    @Test func testAnIndexListSaysTheOptionsNoFieldHolds() {
+        let list = MSSQLSchemaQueries.indexList(rows: [
+            ["plain", "0", "0", "a", "NONCLUSTERED", nil, "0", "0", "0", "0", "0", "0", "0"],
+            ["tuned", "1", "0", "a", "NONCLUSTERED", nil, "0", "0", "1", "1", "70", "1", "0"],
+            ["tuned", "1", "0", "b", "NONCLUSTERED", nil, "0", "1", "0", "1", "70", "1", "0"],
+            ["off", "0", "0", "a", "NONCLUSTERED", nil, "0", "0", "0", "0", "0", "0", "1"],
+        ])
+        let options = "WITH (PAD_INDEX = ON, FILLFACTOR = 70, IGNORE_DUP_KEY = ON)"
+        #expect(list.map(MSSQLSchemaQueries.indexSpelling) == [nil, "([a] DESC) INCLUDE ([b]) \(options)", "([a]) DISABLED"])
+        #expect(MSSQLSchemaQueries.indexOptions(inSpelling: "([a] DESC) INCLUDE ([b]) \(options)") == options)
+        #expect(MSSQLSchemaQueries.indexOptions(inSpelling: "([a]) DISABLED") == "DISABLED")
+    }
+
     // `sys.index_columns` lists the partition column of an index too, with `key_ordinal` 0 and not as included.
     @Test func testIndexReadsLeaveOutThePartitionColumn() {
         let isKey = "(ic.key_ordinal > 0 OR i.type NOT IN (1, 2))"

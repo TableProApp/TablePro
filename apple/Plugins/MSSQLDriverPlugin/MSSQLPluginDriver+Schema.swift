@@ -135,7 +135,7 @@ extension MSSQLPluginDriver {
                 whereClause: index.filter,
                 expressions: nil,
                 includedColumns: index.includedColumns.isEmpty ? nil : index.includedColumns,
-                ddlMethodAndKeys: nil,
+                ddlMethodAndKeys: MSSQLSchemaQueries.indexSpelling(index),
                 ddlWhereClause: nil,
                 isValid: nil,
                 descendingColumns: index.descendingColumns.isEmpty ? nil : index.descendingColumns,

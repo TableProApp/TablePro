@@ -13,6 +13,8 @@ struct MySQLIndexRow {
     let key: MySQLIndexKey
     let isNonUnique: Bool
     let type: String
+    // What no field holds, as `ADD INDEX` writes it after the keys.
+    var options: [String] = []
 
     init(table: String, index: String, key: MySQLIndexKey, isNonUnique: Bool, type: String) {
         self.table = table
@@ -48,12 +50,24 @@ struct MySQLIndexRow {
             type: type
         )
     }
+
+    // `hidden` is MySQL's INVISIBLE or MariaDB's IGNORED. A backslash is doubled: the text is respelled for the session.
+    static func options(comment: String?, hidden: String?) -> [String] {
+        let quoted = comment?.nilIfEmpty.map { text in
+            let escaped = text
+                .replacingOccurrences(of: "\\", with: "\\\\", options: .literal)
+                .replacingOccurrences(of: "'", with: "''", options: .literal)
+            return "COMMENT '\(escaped)'"
+        }
+        return [quoted, hidden].compactMap { $0 }
+    }
 }
 
 enum MySQLIndexGrouping {
     private struct Entry {
         let isUnique: Bool
         let type: String
+        let options: [String]
         var keys: [MySQLIndexKey]
     }
 
@@ -70,7 +84,7 @@ enum MySQLIndexGrouping {
         for row in rows {
             var indexes = byTable[row.table] ?? [:]
             if indexes[row.index] == nil {
-                indexes[row.index] = Entry(isUnique: !row.isNonUnique, type: row.type, keys: [])
+                indexes[row.index] = Entry(isUnique: !row.isNonUnique, type: row.type, options: row.options, keys: [])
                 order[row.table, default: []].append(row.index)
             }
             indexes[row.index]?.keys.append(row.key)
@@ -104,6 +118,7 @@ enum MySQLIndexGrouping {
             }
         }
         let descending = entry.keys.filter(\.isDescending).map(\.part.text)
+        let spelling = ([mysqlIndexKeyClause(entry.keys, type: entry.type)] + entry.options).joined(separator: " ")
         return PluginIndexInfo(
             name: name,
             columns: entry.keys.map(\.part.text),
@@ -113,7 +128,7 @@ enum MySQLIndexGrouping {
             columnPrefixes: prefixes.isEmpty ? nil : prefixes,
             expressions: expressions.isEmpty ? nil : expressions,
             includedColumns: nil,
-            ddlMethodAndKeys: descending.isEmpty ? nil : mysqlIndexKeyClause(entry.keys, type: entry.type),
+            ddlMethodAndKeys: descending.isEmpty && entry.options.isEmpty ? nil : spelling,
             ddlWhereClause: nil,
             isValid: nil,
             descendingColumns: descending.isEmpty ? nil : descending,

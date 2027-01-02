@@ -283,6 +283,15 @@ nonisolated enum MSSQLTableDefinitionSQL {
         return MSSQLDefinitionText.expression(filter).map { "\(statement) WHERE \($0)" }
     }
 
+    // Every change creates the index again, a rename too, and `indexDefinition` writes none of these options.
+    static func optionsRefusal(for index: PluginIndexDefinition) -> String? {
+        guard let spelling = index.ddlMethodAndKeys else { return nil }
+        return String(
+            format: String(localized: "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead."),
+            index.name, MSSQLSchemaQueries.indexOptions(inSpelling: spelling)
+        )
+    }
+
     // The referenced table is schema-qualified: unqualified, it resolves against the login's default schema.
     static func foreignKeyDefinition(_ foreignKey: PluginForeignKeyDefinition, defaultSchema: String) -> String? {
         guard let onDelete = MSSQLDefinitionText.referentialAction(foreignKey.onDelete),
