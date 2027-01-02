@@ -3,8 +3,9 @@ use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, 
 use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::document::OBJECT_ID_TYPE;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, array_from_json, edit_text_with, parse_edit_text,
-    parse_edit_text_with, parse_untyped_number, read_only_reason, read_only_reason_for, value_for_column,
+    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, array_from_json, edit_text_with, exact_double,
+    parse_edit_text, parse_edit_text_with, parse_untyped_number, read_only_reason, read_only_reason_for,
+    value_for_column,
 };
 use tablepro_core::export::value_to_text;
 use tablepro_core::hex::encode_lower;
@@ -128,9 +129,9 @@ fn kept_as(column: &ColumnInfo, text: &str, storage: StorageClass) -> Option<Val
     match storage {
         StorageClass::Declared => None,
         StorageClass::Integer => text.parse().ok().map(Value::Int),
-        // A key can be typed in another form than the double prints, such as 1.50.
+        // A key can be typed in another form than the double prints, such as 1.50, but never as a number it would round.
         StorageClass::Real => exact_float(text)
-            .or_else(|| text.parse().ok().filter(|real: &f64| real.is_finite()))
+            .or_else(|| exact_double(text).filter(|real| real.is_finite()))
             .map(Value::Float64),
         StorageClass::Text => Some(Value::Text(text.to_owned())),
     }
@@ -562,6 +563,20 @@ mod tests {
         );
         assert_eq!(real, CellInput::Value(Value::Float64(1.5)));
         assert_eq!(put(&loose, &stored("1.50", StorageClass::Real), None), real);
+        for rounded in [
+            "0.1234567890123456789",
+            "99999999999999999999",
+            "9223372036854775808",
+            "9007199254740993.5",
+            "1e-400",
+            "1e400",
+        ] {
+            let CellInput::Value(kept) = put(&loose, &stored(rounded, StorageClass::Real), None) else {
+                panic!("{rounded} is a value");
+            };
+            assert!(!matches!(kept, Value::Float64(_)), "{rounded} was rounded to {kept:?}");
+            assert_eq!(value_to_text(&kept).as_deref(), Some(rounded));
+        }
         for input in [&number, &text] {
             let pending = pending_cell(input, Some(&loose), None);
             assert_eq!(
