@@ -749,6 +749,33 @@ fn a_save_refused_for_an_older_key_waits_before_it_goes_again() {
 }
 
 #[test]
+fn a_save_that_keeps_coming_back_waits_and_then_goes_with_the_next_typing() {
+    let mut server = Server::new();
+    let (mut ana, _) = server.two();
+    server.later(1_000);
+    server.sends(&mut ana);
+    ana.saves(server.now, "SELECT 1");
+    for why in [Refused::Batch, Refused::Behind { from: 0 }, Refused::Batch] {
+        let Some(Out::Batch(head, _)) = ana.take(server.now, &server.key(v(1))).unwrap() else {
+            panic!("a batch");
+        };
+        ana.refused(server.now, head.count, why);
+        server.later(999);
+        assert_ne!(ana.due(server.now), Some(Due::Batch), "{why:?}");
+        server.later(1);
+    }
+    server.later(60_000);
+    assert!(!server.sends(&mut ana).contains(&Due::Batch));
+
+    types(&mut ana, server.now, 8, ", 2");
+    server.later(2_000);
+    server.sends(&mut ana);
+    server.shows(&mut ana);
+    assert_eq!(ana.saving, [sha256(b"SELECT 1")]);
+    assert_eq!(ana.going.saves_back, 0);
+}
+
+#[test]
 fn a_refused_cursor_message_is_followed_by_another_one() {
     let mut server = Server::new();
     let (mut ana, _) = server.two();

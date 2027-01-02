@@ -322,6 +322,7 @@ impl LiveSession {
     // The person asks for it after `Delivery::Stopped`.
     pub fn resume(&mut self) {
         self.text.resume();
+        self.going.saves_back = 0;
     }
 
     // The text is about to be saved. What was typed goes first, with the hash of the saved text, and then a mark. The
@@ -329,6 +330,7 @@ impl LiveSession {
     pub fn saves(&mut self, now: Millis, text: &str) {
         let hash = sha256(text.as_bytes());
         self.save = Some(hash);
+        self.going.saves_back = 0;
         self.copies.saved_here(hash);
         self.unstored.get_or_insert(now);
         self.marks.after_save = true;

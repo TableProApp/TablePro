@@ -362,6 +362,8 @@ impl State {
         let Some(next) = self.next.take() else {
             return Vec::new();
         };
+        // The person may have asked while this one was on its way.
+        self.asked_again = false;
         let before = self.session.text().text();
         let known = self.started || self.seen || self.session.text().matched();
         let old = std::mem::replace(&mut self.session, next.session);

@@ -91,6 +91,7 @@ impl LiveSession {
         if ours && self.sending.take_if(|sent| sent.count == came.head.count).is_some() {
             if applied.counted {
                 self.going.at = None;
+                self.going.saves_back = 0;
                 self.unstored.get_or_insert(now);
             } else {
                 self.came_back(now);

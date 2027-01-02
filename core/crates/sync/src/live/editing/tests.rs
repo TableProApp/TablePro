@@ -91,6 +91,8 @@ struct Server {
     joins_at: Mutex<Option<u64>>,
     // A join waits for whoever holds it, and so does a snapshot.
     joins: tokio::sync::Mutex<()>,
+    // So does a read from a number on.
+    reads: tokio::sync::Mutex<()>,
     snapshots: tokio::sync::Mutex<()>,
     // How many more snapshots get no answer.
     drops: Mutex<usize>,
@@ -112,6 +114,7 @@ impl Server {
             hangs: Mutex::default(),
             joins_at: Mutex::default(),
             joins: tokio::sync::Mutex::default(),
+            reads: tokio::sync::Mutex::default(),
             snapshots: tokio::sync::Mutex::default(),
             drops: Mutex::default(),
             collides: Mutex::default(),
@@ -327,6 +330,9 @@ impl LiveTransport for Wire {
         _: &DpopKey,
     ) -> Result<LogPage, NotTaken> {
         self.call("read")?;
+        if after.is_some() {
+            let _may = self.server.reads.lock().await;
+        }
         let runs_on_to = *self.server.runs_on_to.lock().unwrap();
         self.with(log, None, |log| {
             if log.snapshot.is_none() {
@@ -1548,6 +1554,26 @@ async fn trying_again_while_the_next_session_is_on_its_way_hides_no_later_end() 
     mine.query.join_again();
     drop(holds);
     together(&mut mine).await;
+    says_that_it_split(&mine).await;
+}
+
+#[tokio::test]
+async fn trying_again_while_the_old_session_is_read_hides_no_later_end() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    until(|| world.server.count(&ana, "show") > 0).await;
+    world.server.stream(&ana, false);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    theirs.type_at(0, "-- b\n");
+    until(|| world.server.batches() == 1).await;
+    let holds = world.server.reads.lock().await;
+    world.server.end_session(&ana);
+    mine.type_at(8, ", 2");
+    until(|| !mine.query.inner.lock().rejoined.is_empty()).await;
+    mine.query.join_again();
+    assert!(mine.query.inner.lock().asked_again);
+    drop(holds);
+    same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
     says_that_it_split(&mine).await;
 }
 

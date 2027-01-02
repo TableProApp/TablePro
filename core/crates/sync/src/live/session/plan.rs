@@ -4,6 +4,7 @@ use live_text::{Delivery, Selection, Snapshot};
 use tablepro_keys::encoding::Version;
 use tablepro_keys::live::LiveChain;
 
+use super::out::MOST_SAVES_BACK;
 use super::{LiveSession, Millis, Over};
 
 const TYPING_TOGETHER: Millis = 500;
@@ -153,7 +154,8 @@ impl LiveSession {
         if self.too_long || !matches!(delivery, Delivery::Waiting | Delivery::UpToDate) {
             return None;
         }
-        if self.save.is_some() {
+        // One that keeps coming back waits for typing, which takes it along.
+        if self.save.is_some() && self.going.saves_back < MOST_SAVES_BACK {
             return Some(0);
         }
         if delivery == Delivery::UpToDate {

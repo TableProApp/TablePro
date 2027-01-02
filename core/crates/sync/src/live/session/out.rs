@@ -11,6 +11,7 @@ use crate::api::key_flows::HeldVaultKey;
 
 const FIRST_RETRY: Millis = 1_000;
 const LAST_RETRY: Millis = 60_000;
+pub(super) const MOST_SAVES_BACK: u32 = 3;
 pub(super) const ADOPT_AGAIN: Millis = 10_000;
 
 #[derive(Debug)]
@@ -54,6 +55,8 @@ pub(super) struct Going {
     pub(super) wants: Option<Version>,
     // The hash of a saved text in the one on its way.
     pub(super) saves: Option<[u8; 32]>,
+    // How often in a row one with a saved text came back.
+    pub(super) saves_back: u32,
 }
 
 impl Going {
@@ -158,6 +161,7 @@ impl LiveSession {
             last: Some(now),
             from: self.going.from,
             wants: self.going.wants,
+            saves_back: self.going.saves_back,
             saves: if sent.adopts.is_none() { made.batch.saving } else { None },
             ..Going::default()
         };
@@ -228,6 +232,11 @@ impl LiveSession {
         if self.sending.as_ref().is_none_or(|sent| sent.count != count) {
             return;
         }
+        let names_newer = self.sending.as_ref().is_some_and(|sent| match why {
+            Refused::OtherKey(version) => version > sent.sealed.kv,
+            Refused::Behind { from } => from > sent.after,
+            _ => false,
+        });
         let refusal = match why {
             Refused::Later(wait) => {
                 self.going.at = Some(now + wait.unwrap_or_else(|| backoff(self.going.tries)));
@@ -245,15 +254,16 @@ impl LiveSession {
                 Refusal::Behind { from }
             }
             Refused::OtherKey(version) => {
-                // As for a snapshot: one with a saved text in it would go again at once.
-                if self.sending.as_ref().is_some_and(|sent| version <= sent.sealed.kv) {
-                    self.no_key(now, None);
-                }
                 self.going.wants = Some(version);
                 Refusal::ThisBatch
             }
             Refused::Adopted { .. } | Refused::MarkTooSoon | Refused::Batch => Refusal::ThisBatch,
         };
+        // A saved text waits for no typing, so it would go again at once.
+        if self.going.saves.is_some() && !names_newer {
+            self.going.saves_back += 1;
+            self.no_key(now, None);
+        }
         self.text.refused(count, refusal);
         let Some(sent) = self.sending.take() else {
             return;
