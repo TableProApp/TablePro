@@ -107,7 +107,9 @@ fn replace_datetime_time_zones(tokens: &mut [TokenWithSpan]) {
 /// Text the tokenizer refuses is left to the parser's message unless it
 /// opens a comment, such as an unterminated `/*`.
 pub(crate) fn contains_comment(grammar: SqlGrammar, text: &str) -> bool {
-    if grammar == SqlGrammar::Oracle {
+    // StarRocks opens a `--` comment with no blank after it, which the sqlparser MySQL dialect misses, so read
+    // its comments from the script tokens as Oracle does.
+    if matches!(grammar, SqlGrammar::Oracle | SqlGrammar::StarRocks) {
         return ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
             .tokens(0..text.len())
             .any(|token| {

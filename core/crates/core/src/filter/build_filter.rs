@@ -232,6 +232,7 @@ mod tests {
         ColumnDefault, ColumnInfo, ColumnKind, ColumnType, IntegerKind, IntegerWidth, ReadForm, TextLength,
     };
     use crate::dialect::{TestDialect, TestMarkers};
+    use crate::sql_syntax::{ExpressionSyntaxError, SqlGrammar};
     use crate::statement::Statement;
 
     use super::*;
@@ -457,6 +458,24 @@ mod tests {
             build(&set).expect_err("a second statement"),
             BuildFilterError::RawPredicate(_)
         ));
+    }
+
+    #[test]
+    fn starrocks_reads_a_dash_dash_with_no_blank_as_a_comment() {
+        let starrocks = TestDialect::exact().parsing_as(SqlGrammar::StarRocks);
+        for raw in ["name = 1 --'", "name = 1 --\"", "name = 1 --`"] {
+            let set = FilterSet {
+                extra_sql: Some(raw.to_owned()),
+                ..FilterSet::default()
+            };
+            assert!(
+                matches!(
+                    build_with(&starrocks, &set).expect_err("a comment"),
+                    BuildFilterError::RawPredicate(ExpressionSyntaxError::Comment)
+                ),
+                "{raw:?}"
+            );
+        }
     }
 
     #[test]
