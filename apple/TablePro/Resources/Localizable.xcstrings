@@ -233933,6 +233933,8 @@
       }
     },
     "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
