@@ -113,7 +113,9 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(outcome.changes.isEmpty)
         #expect(outcome.notes.count == 2)
         let renamed = StructureDiffEngine().indexChanges(source: [source[0]], target: [target[0]])
-        #expect(renamed.changes.count == 2)
+        #expect(renamed.changes.map(\.isDelete) == [false])
+        #expect(renamed.notes.count == 1)
+        #expect(renamed.notes.first?.contains("i2") == true)
     }
 
     @Test("An index whose filter the source can't read is never written, and nothing that may be it is dropped")
@@ -126,10 +128,52 @@ struct StructureDiffEngineIndexTypeTests {
         ] {
             let outcome = StructureDiffEngine().indexChanges(source: [source], target: [target])
             #expect(outcome.changes.isEmpty)
-            #expect(outcome.notes.count == 1)
+            #expect(outcome.notes.count == 2)
+            #expect(outcome.notes.contains { $0.contains(target.name) && $0.contains("dropped") })
+            #expect(source.notCreatedNote.map(outcome.notes.contains) == true)
         }
         let other = Self.index("NONCLUSTERED", ["b"], name: "i3")
-        #expect(StructureDiffEngine().indexChanges(source: [source], target: [other]).changes.count == 1)
+        let apart = StructureDiffEngine().indexChanges(source: [source], target: [other])
+        #expect(apart.changes.map(\.isDelete) == [true])
+        #expect(apart.notes.count == 1)
+    }
+
+    @Test("An index isn't added under a name the target keeps")
+    func takenNameIsNotAdded() {
+        let unread = String(localized: "Can't be read with this login")
+        let needed = Self.index("NONCLUSTERED", ["b"], name: "I2")
+        let hidden = StructureDiffEngine().indexChanges(
+            source: [Self.index("NONCLUSTERED", ["a"], filter: unread, name: "i1"), needed],
+            target: [Self.index("NONCLUSTERED", ["a"], filter: "([a]>(0))", name: "i2")]
+        )
+        #expect(hidden.changes.isEmpty)
+        #expect(hidden.notes.count == 3)
+        #expect(hidden.notes.last?.contains("I2") == true)
+
+        let paired = StructureDiffEngine().indexChanges(
+            source: [Self.index("NONCLUSTERED", ["a"], name: "i1"), needed],
+            target: [Self.index("NONCLUSTERED", ["a"], name: "i2")]
+        )
+        #expect(paired.changes.isEmpty)
+        #expect(paired.notes.count == 2)
+    }
+
+    @Test("A table only the source has names the index it's created without")
+    func newTableNamesTheIndexLeftOut() {
+        let snapshot = TableStructureSnapshot.from(
+            table: Self.table,
+            columns: [PluginColumnInfo(name: "a", dataType: "int")],
+            indexes: [
+                PluginIndexInfo(name: "i1", columns: ["a"], whereClause: String(localized: "Can't be read with this login")),
+                PluginIndexInfo(name: "i2", columns: ["a"], whereClause: "([a]>(0))")
+            ],
+            foreignKeys: []
+        )
+        let result = StructureDiffEngine().compare(source: [snapshot], target: []).results.first
+        #expect(result?.status == .onlyInSource)
+        #expect(result?.suggestedAction == .create)
+        #expect(result?.notes == snapshot.indexes.compactMap(\.notCreatedNote))
+        #expect(result?.notes.count == 1)
     }
 
     @Test("An index pairs with the one of its name before another takes it")

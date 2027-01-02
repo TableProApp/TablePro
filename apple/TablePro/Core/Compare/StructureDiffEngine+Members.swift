@@ -94,25 +94,14 @@ internal extension StructureDiffEngine {
                 matches[index.id] = remaining.remove(at: position)
             }
         }
-        var changes: [SchemaChange] = []
         var notes: [String] = []
-
         for index in sourceIndexes {
-            let matched = matches[index.id]
-            if index.hasUnreadFilter || matched?.hasUnreadFilter == true {
+            guard let matched = matches[index.id] else { continue }
+            if index.hasUnreadFilter || matched.hasUnreadFilter {
                 notes.append(String(
                     format: String(localized: "The filter of index %@ could not be read, so it was not compared."),
                     index.name
                 ))
-            }
-            guard let matched else {
-                // Without its filter it can't be written, so what may be the same index on the target stays.
-                if index.hasUnreadFilter {
-                    remaining.removeAll { mayBe(index, $0) }
-                } else {
-                    changes.append(.addIndex(index.besideItsTable()))
-                }
-                continue
             }
             guard options.matchKey(matched.name) != options.matchKey(index.name) else { continue }
             notes.append(String(
@@ -120,25 +109,71 @@ internal extension StructureDiffEngine {
                 index.name, matched.name
             ))
         }
-        for index in remaining {
-            changes.append(.deleteIndex(index))
-        }
-        return MemberOutcome(changes: changes, notes: notes)
+        let unpaired = unpairedIndexChanges(
+            missing: sourceIndexes.filter { matches[$0.id] == nil }, extra: remaining, target: target
+        )
+        return MemberOutcome(changes: unpaired.changes, notes: notes + unpaired.notes)
     }
 
-    private func mayBe(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
-        options.matchKey(source.name) == options.matchKey(target.name)
-            || indexSignature(source, comparesFilter: false) == indexSignature(target, comparesFilter: false)
+    // Nothing is dropped on a guess, and nothing is added that can't be written or whose name stays taken. Each index
+    // left as it is says why.
+    private func unpairedIndexChanges(
+        missing: [EditableIndexDefinition],
+        extra: [EditableIndexDefinition],
+        target: [EditableIndexDefinition]
+    ) -> MemberOutcome {
+        var notes: [String] = []
+        var dropped: [EditableIndexDefinition] = []
+        for index in extra {
+            if let twin = missing.first(where: { filterIsUnread($0, index) && sameBesidesFilter($0, index) }) {
+                notes.append(String(
+                    format: String(localized: "Index %1$@ on the target isn't dropped, because it may be the same as %2$@."),
+                    index.name, twin.name
+                ))
+            } else if missing.contains(where: { $0.hasUnreadFilter && options.matchKey($0.name) == options.matchKey(index.name) }) {
+                notes.append(String(
+                    format: String(localized: "Index %@ on the target isn't dropped, because the one to replace it can't be created."),
+                    index.name
+                ))
+            } else {
+                dropped.append(index)
+            }
+        }
+
+        let droppedIDs = Set(dropped.map(\.id))
+        let takenNames = Set(target.filter { !droppedIDs.contains($0.id) }.map { options.matchKey($0.name) })
+        var added: [EditableIndexDefinition] = []
+        for index in missing {
+            if let note = index.notCreatedNote {
+                notes.append(note)
+            } else if takenNames.contains(options.matchKey(index.name)) {
+                notes.append(String(
+                    format: String(localized: "Index %@ isn't created, because the target keeps another index of that name."),
+                    index.name
+                ))
+            } else {
+                added.append(index.besideItsTable())
+            }
+        }
+        return MemberOutcome(changes: added.map(SchemaChange.addIndex) + dropped.map(SchemaChange.deleteIndex), notes: notes)
     }
 
     // A filter one login can't read pairs only with the index of its name, where nothing else says they are the same.
     private func pairs(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition, byName: Bool) -> Bool {
         if byName, options.matchKey(source.name) != options.matchKey(target.name) { return false }
-        let bothFiltered = source.whereClause?.isEmpty == false && target.whereClause?.isEmpty == false
-        let filterUnread = bothFiltered && (source.hasUnreadFilter || target.hasUnreadFilter)
-        guard byName || !filterUnread else { return false }
-        return indexSignature(source, comparesFilter: !filterUnread) == indexSignature(target, comparesFilter: !filterUnread)
-            && Self.agree(source.keyNullsOrder, target.keyNullsOrder)
+        if filterIsUnread(source, target) { return byName && sameBesidesFilter(source, target) }
+        return sameBesidesFilter(source, target)
+            && options.normalizedText(source.whereClause) ?? "" == options.normalizedText(target.whereClause) ?? ""
+    }
+
+    // With a filter on one side only, the two differ whatever it says.
+    private func filterIsUnread(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
+        source.whereClause?.isEmpty == false && target.whereClause?.isEmpty == false
+            && (source.hasUnreadFilter || target.hasUnreadFilter)
+    }
+
+    private func sameBesidesFilter(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
+        indexSignature(source) == indexSignature(target) && Self.agree(source.keyNullsOrder, target.keyNullsOrder)
     }
 
     // A side that doesn't say its order is no difference.
@@ -279,13 +314,12 @@ private extension StructureDiffEngine {
 
     /// `INCLUDE` columns are compared on their own: they are stored in the index without being part
     /// of its key, so `(a) INCLUDE (b)` and `(a, b)` are different indexes.
-    func indexSignature(_ index: EditableIndexDefinition, comparesFilter: Bool) -> String {
+    func indexSignature(_ index: EditableIndexDefinition) -> String {
         var parts: [String] = [
             indexKey(index),
             options.columnListKey(index.columns.filter(index.descendingColumns.contains)),
             String(index.isUnique),
             options.matchKey(index.type.rawValue),
-            comparesFilter ? options.normalizedText(index.whereClause) ?? "" : "",
             options.columnListKey(index.includedColumns)
         ]
         let prefixes = index.columnPrefixes

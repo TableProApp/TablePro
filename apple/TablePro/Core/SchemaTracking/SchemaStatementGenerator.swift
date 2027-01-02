@@ -325,14 +325,17 @@ struct SchemaStatementGenerator {
     // and a driver that replaces an index in one statement does so: MySQL and MariaDB run
     // `DROP INDEX idx_a, ADD INDEX idx_a (…)` as one `ALTER TABLE`, and keep the old index when the
     // server refuses the new one. Everywhere else it splits back into the drop and the add.
-    static func replacingIndexesInPlace(_ changes: [SchemaChange]) -> [SchemaChange] {
+    static func replacingIndexesInPlace(
+        _ changes: [SchemaChange],
+        matchKey: (String) -> String = { $0 }
+    ) -> [SchemaChange] {
         var unpairedDrops: [EditableIndexDefinition] = changes.compactMap { change in
             guard case .deleteIndex(let index) = change else { return nil }
             return index
         }
         var replaced: [UUID: EditableIndexDefinition] = [:]
         for case .addIndex(let added) in changes {
-            guard let position = unpairedDrops.firstIndex(where: { $0.name == added.name }) else { continue }
+            guard let position = unpairedDrops.firstIndex(where: { matchKey($0.name) == matchKey(added.name) }) else { continue }
             replaced[added.id] = unpairedDrops.remove(at: position)
         }
         let pairedDropIDs = Set(replaced.values.map(\.id))
@@ -351,9 +354,9 @@ struct SchemaStatementGenerator {
 
     // For a script written change by change. Pairs only what the driver replaces in one statement, and only while no
     // column changes: the drop belongs before the column work and the add after it.
-    func replacingIndexesInOneStatement(_ changes: [SchemaChange]) -> [SchemaChange] {
+    func replacingIndexesInOneStatement(_ changes: [SchemaChange], matchKey: (String) -> String) -> [SchemaChange] {
         guard !changes.contains(where: Self.changesColumns) else { return changes }
-        return Self.replacingIndexesInPlace(changes).flatMap { change -> [SchemaChange] in
+        return Self.replacingIndexesInPlace(changes, matchKey: matchKey).flatMap { change -> [SchemaChange] in
             guard case .modifyIndex(let old, let new) = change, modifyIndexSQL(old: old, new: new) == nil else { return [change] }
             return [.deleteIndex(old), .addIndex(new)]
         }

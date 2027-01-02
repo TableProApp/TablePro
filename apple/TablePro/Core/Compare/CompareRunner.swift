@@ -553,6 +553,7 @@ internal struct CompareRunner {
         )
 
         let targetSchema = context.target.scope.schema
+        let options = session.structureOptions
         return try await DatabaseManager.shared.withMetadataDriver(scope: context.target.scope) { driver in
             guard let plugin = CompareMetadataService.pluginDriver(from: driver) else {
                 throw CompareSyncError.unsupportedOperation(
@@ -560,12 +561,14 @@ internal struct CompareRunner {
                 )
             }
             var statements = try SchemaSyncScriptBuilder(
-                targetDriver: plugin, targetDatabaseType: driver.connection.type, targetSchema: targetSchema
+                targetDriver: plugin, targetDatabaseType: driver.connection.type, targetSchema: targetSchema,
+                options: options
             ).build(operations: tableOperations, foreignKeysByTable: foreignKeys)
             let sourceBuilder = SourceObjectSyncBuilder(
                 targetDriver: plugin,
                 targetDatabaseType: driver.connection.type,
-                indexSchema: plugin.currentSchema
+                indexSchema: plugin.currentSchema,
+                options: options
             )
             for entry in sourceDefined {
                 statements += try sourceBuilder.build(for: entry.result, action: entry.action)

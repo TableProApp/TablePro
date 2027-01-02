@@ -75,7 +75,7 @@ internal enum CrossEngineIndexTranslator {
         from source: DatabaseType,
         to target: DatabaseType
     ) -> Result {
-        decided(indexes, table: table, from: source, to: target) { _ in nil }
+        decided(indexes, table: table, from: source, to: target) { $0.notCreatedNote }
     }
 
     private static func decided(
@@ -189,6 +189,7 @@ internal enum CrossEngineIndexTranslator {
         }
         guard let condition = index.whereClause?.nilIfEmpty else { return nil }
         if supportsPartialIndexes(family) {
+            if let note = index.notCreatedNote { return note }
             // `([state]=N'live')`: the others carry over as written.
             return source == .mssql ? String(
                 format: String(localized: "Its WHERE clause is in the source engine's SQL: %@"), condition

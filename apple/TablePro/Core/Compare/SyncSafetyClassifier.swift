@@ -89,12 +89,13 @@ internal struct SyncSafetyClassifier {
     internal func replacedIndexHazards(
         for change: SchemaChange,
         addedIndexes: Set<String>,
-        typeFamily: SQLTypeFamily
+        typeFamily: SQLTypeFamily,
+        options: StructureCompareOptions
     ) -> [SyncHazard] {
         let name: String
         switch change {
         case .modifyIndex(let old, _): name = old.name
-        case .deleteIndex(let index) where addedIndexes.contains(index.name): name = index.name
+        case .deleteIndex(let index) where addedIndexes.contains(options.matchKey(index.name)): name = index.name
         default: return []
         }
         let format: String

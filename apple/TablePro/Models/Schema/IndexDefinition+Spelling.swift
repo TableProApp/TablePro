@@ -11,6 +11,14 @@ extension EditableIndexDefinition {
     // What SQL Server's driver lists for a filter the login isn't told.
     var hasUnreadFilter: Bool { whereClause == String(localized: "Can't be read with this login") }
 
+    // Compare and Copy To show it for an index they leave out.
+    var notCreatedNote: String? {
+        guard hasUnreadFilter else { return nil }
+        return String(
+            format: String(localized: "Index %@ isn't created, because its filter can't be read with this login."), name
+        )
+    }
+
     // PostgreSQL's `NULLS FIRST` or `NULLS LAST` beside each key. Nil where the spelling isn't there or can't be cut.
     var keyNullsOrder: [String]? {
         guard let ddlMethodAndKeys else { return nil }

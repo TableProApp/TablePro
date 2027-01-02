@@ -47,6 +47,20 @@ struct CrossEngineIndexTypeTests {
         TableStructureSnapshot(name: "items", schema: "public", columns: [column("a")], indexes: indexes)
     }
 
+    @Test("A copy names the index it leaves out because its filter can't be read", arguments: [
+        DatabaseType.mssql, .postgresql, .sqlite
+    ])
+    func unreadFilterIsNamed(target: DatabaseType) throws {
+        var hidden = Self.index("items_hidden", type: "NONCLUSTERED")
+        hidden.whereClause = String(localized: "Can't be read with this login")
+        let result = CrossEngineStructureTranslator.translate(
+            Self.snapshot([hidden, Self.index("items_plain", type: "NONCLUSTERED")]), from: .mssql, to: target
+        )
+        #expect(result.snapshot.indexes.map(\.name) == ["items_plain"])
+        let note = try #require(result.notes.first { $0.subject == "items_hidden" })
+        #expect(note.reason == hidden.notCreatedNote)
+    }
+
     @Test("An access method PostgreSQL reported is left out of a MySQL copy, with a note naming it")
     func accessMethodsAreDroppedAcrossFamilies() throws {
         let result = CrossEngineStructureTranslator.translate(

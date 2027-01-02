@@ -283,6 +283,12 @@ final class SchemaSyncScriptBuilderTests: XCTestCase {
         XCTAssertEqual(replaced.map(\.hazards.count), [2, 0])
         XCTAssertTrue(replaced[0].hazards.contains { $0.explanation.contains("comment") })
 
+        let otherCase = try builder.build(
+            operations: [.alterTable(name: "t", schema: nil, changes: [.addIndex(index(["b"])), .deleteIndex(index(["a"], "IX"))])],
+            foreignKeysByTable: [:]
+        )
+        XCTAssertEqual(otherCase.map(\.sql), ["ALTER TABLE t DROP INDEX IX, ADD INDEX ix"])
+
         var column = EditableColumnDefinition.placeholder()
         column.name = "b"
         XCTAssertEqual(
@@ -296,13 +302,19 @@ final class SchemaSyncScriptBuilderTests: XCTestCase {
                 id: UUID(), name: name, columns: ["a"], type: .btree, isUnique: false, isPrimary: false, comment: nil
             )
         }
-        func said(_ change: SchemaChange, _ family: SQLTypeFamily) -> String? {
+        func said(
+            _ change: SchemaChange, _ family: SQLTypeFamily, _ options: StructureCompareOptions = .default
+        ) -> String? {
             SyncSafetyClassifier()
-                .replacedIndexHazards(for: change, addedIndexes: ["ix"], typeFamily: family).first?.explanation
+                .replacedIndexHazards(for: change, addedIndexes: ["ix"], typeFamily: family, options: options).first?.explanation
         }
         XCTAssertEqual(said(.deleteIndex(index("ix")), .mssql)?.contains("IGNORE_DUP_KEY"), true)
         XCTAssertEqual(said(.deleteIndex(index("ix")), .postgres)?.contains("replica identity"), true)
         XCTAssertEqual(said(.modifyIndex(old: index("ix"), new: index("ix")), .mysql)?.contains("comment"), true)
+        XCTAssertNotNil(said(.deleteIndex(index("IX")), .mssql))
+        var exact = StructureCompareOptions.default
+        exact.ignoreIdentifierCase = false
+        XCTAssertNil(said(.deleteIndex(index("IX")), .mssql, exact))
         XCTAssertNil(said(.deleteIndex(index("gone")), .mssql))
         XCTAssertNil(said(.addIndex(index("ix")), .mssql))
         XCTAssertNil(said(.deleteIndex(index("ix")), .sqlite))

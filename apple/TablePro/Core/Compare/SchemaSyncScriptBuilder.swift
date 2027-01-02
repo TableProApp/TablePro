@@ -17,9 +17,16 @@ internal struct SchemaSyncScriptBuilder {
     private let targetSchema: String?
     private let targetTypeFamily: SQLTypeFamily
     private let scriptText: SQLScriptText
+    private let options: StructureCompareOptions
     private let classifier = SyncSafetyClassifier()
 
-    internal init(targetDriver: any PluginDatabaseDriver, targetDatabaseType: DatabaseType, targetSchema: String?) {
+    internal init(
+        targetDriver: any PluginDatabaseDriver,
+        targetDatabaseType: DatabaseType,
+        targetSchema: String?,
+        options: StructureCompareOptions = .default
+    ) {
+        self.options = options
         self.targetDriver = targetDriver
         self.targetSchema = targetSchema
         self.targetTypeFamily = SQLTypeFamily.of(targetDatabaseType)
@@ -150,11 +157,19 @@ internal struct SchemaSyncScriptBuilder {
         additionalHazards: (SchemaChange) -> [SyncHazard] = { _ in [] }
     ) throws -> [SyncStatement] {
         let generator = SchemaStatementGenerator(tableName: relation, schema: targetSchema, pluginDriver: targetDriver)
-        let addedIndexes = Set(changes.compactMap { if case .addIndex(let index) = $0 { index.name } else { nil } })
+        let addedIndexes = Set(changes.compactMap { change -> String? in
+            guard case .addIndex(let index) = change else { return nil }
+            return options.matchKey(index.name)
+        })
+        let ordered = SchemaChangeOrdering.sorted(
+            generator.replacingIndexesInOneStatement(changes, matchKey: { options.matchKey($0) })
+        )
         var statements: [SyncStatement] = []
-        for change in SchemaChangeOrdering.sorted(generator.replacingIndexesInOneStatement(changes)) {
+        for change in ordered {
             let hazards = classifier.hazards(for: change, typeFamily: targetTypeFamily)
-                + classifier.replacedIndexHazards(for: change, addedIndexes: addedIndexes, typeFamily: targetTypeFamily)
+                + classifier.replacedIndexHazards(
+                    for: change, addedIndexes: addedIndexes, typeFamily: targetTypeFamily, options: options
+                )
                 + additionalHazards(change)
             let generated = try generator.generate(changes: [change])
             for statement in generated {
