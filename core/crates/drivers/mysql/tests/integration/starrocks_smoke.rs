@@ -748,14 +748,18 @@ async fn starrocks_pk_editing() {
             "json {id} stored"
         );
     }
+    // StarRocks is lenient: a plain string casts to a JSON string rather than being rejected. The grid
+    // sends the value escaped and lets the server decide; the point here is that nothing raw leaks through.
     let not_json = [
         CellInput::Value(Value::Int(291)),
         CellInput::Value(Value::Text("this is not json".to_owned())),
     ];
     let insert = build_insert(dialect, &pkj, &colsj, &not_json).expect("build insert");
-    assert!(
-        save(connection.as_ref(), &pkj, insert).await.is_err(),
-        "a non-JSON value is refused"
+    save(connection.as_ref(), &pkj, insert).await.expect("lenient cast stores the value");
+    assert_eq!(
+        count(connection.as_ref(), &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 291 AND j IS NOT NULL")).await,
+        1,
+        "the coerced value is stored, not NULL"
     );
     let sql_null = [CellInput::Value(Value::Int(292)), CellInput::Value(Value::Null)];
     save(
@@ -807,6 +811,23 @@ async fn starrocks_pk_editing() {
         1,
         "the first statement is already committed"
     );
+
+    // A read-only connection refuses a write before it reaches the server.
+    let read_only = connect(TlsConfig::disabled(), true).await.expect("read-only connection");
+    let refused = build_insert(
+        dialect,
+        &pk1,
+        &cols1,
+        &[CellInput::Value(Value::Int(199)), CellInput::Value(Value::Text("no".to_owned()))],
+    )
+    .expect("build insert");
+    assert!(save(read_only.as_ref(), &pk1, refused).await.is_err(), "read-only refuses a write");
+    assert_eq!(
+        count(connection.as_ref(), &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 199")).await,
+        0,
+        "the refused write left nothing behind"
+    );
+    read_only.close().await.expect("close read-only");
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {EDB}")).await;
     connection.close().await.expect("close");
