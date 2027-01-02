@@ -1498,7 +1498,9 @@ async fn a_start_nobody_sends_leaves_the_next_one_waiting_only_until_the_server_
 }
 
 // The end that only the person can go on from is said, and no session takes the place of this one by itself.
-async fn says_that_it_split(editor: &Editor) {
+async fn says_that_it_split(editor: &mut Editor) {
+    // This split is only said, so a cursor message still needs a text that is all numbered.
+    until(|| !editor.take().state.unsent).await;
     let inner = &editor.query.inner;
     inner.lock().session.ends(Over::Split);
     inner.kick.notify_one();
@@ -1537,7 +1539,7 @@ async fn joining_that_takes_too_long_says_why_and_goes_on_when_the_person_tries_
     mine.query.join_again();
     together(&mut mine).await;
     until(|| world.server.batches() == 1).await;
-    says_that_it_split(&mine).await;
+    says_that_it_split(&mut mine).await;
 }
 
 #[tokio::test]
@@ -1556,7 +1558,7 @@ async fn trying_again_while_the_next_session_is_on_its_way_hides_no_later_end() 
     mine.query.join_again();
     drop(holds);
     together(&mut mine).await;
-    says_that_it_split(&mine).await;
+    says_that_it_split(&mut mine).await;
 }
 
 #[tokio::test]
@@ -1576,7 +1578,7 @@ async fn trying_again_while_the_old_session_is_read_hides_no_later_end() {
     assert!(mine.query.inner.lock().asked_again);
     drop(holds);
     same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
-    says_that_it_split(&mine).await;
+    says_that_it_split(&mut mine).await;
 }
 
 #[tokio::test]
