@@ -14,6 +14,12 @@ pub(crate) struct QueryBody<'a> {
     pub params: &'a [Json],
 }
 
+/// Statements that run one after the other, all kept or none.
+#[derive(Debug, Serialize)]
+pub(crate) struct BatchBody<'a> {
+    pub batch: &'a [QueryBody<'a>],
+}
+
 /// The envelope every Cloudflare API answer carries. `result` is null on
 /// a failure, so it is optional and read through `results`.
 #[derive(Debug, Default, Deserialize)]
@@ -51,7 +57,8 @@ pub(crate) struct RawRows {
 
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct Meta {
-    /// Rows the statement changed, as SQLite's `changes()` counts them.
+    /// Rows the statement changed, those of its triggers and cascades
+    /// among them, which SQLite's `changes()` leaves out.
     #[serde(default)]
     pub changes: u64,
 }

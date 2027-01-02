@@ -9,6 +9,8 @@ public struct R2SQLAPIError: Decodable, Sendable, Equatable {
         self.message = message
     }
 
+    static let unknownAddress = "Cloudflare knows no such account ID or bucket"
+
     private enum CodingKeys: String, CodingKey {
         case code, message
     }
@@ -16,7 +18,8 @@ public struct R2SQLAPIError: Decodable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         code = try container.decodeIfPresent(Int.self, forKey: .code) ?? 0
-        message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+        let text = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+        message = R2SQLError.repeatsAddress(text) ? Self.unknownAddress : text
     }
 }
 
@@ -39,7 +42,8 @@ public enum R2SQLError: Error, LocalizedError, Equatable {
         case .notConnected:
             return "Not connected to R2 SQL."
         case .authentication(let status, let errors):
-            let reason = Self.joined(errors) ?? "HTTP \(status)"
+            // The token is at fault here, not the address.
+            let reason = Self.joined(errors.filter { $0.message != R2SQLAPIError.unknownAddress }) ?? "HTTP \(status)"
             return "\(reason). The API token needs the R2 SQL, R2 Data Catalog and R2 Storage permissions for this account."
         case .api(let status, let errors):
             return Self.joined(errors) ?? "R2 SQL returned HTTP \(status) with no error message."
@@ -53,5 +57,10 @@ public enum R2SQLError: Error, LocalizedError, Equatable {
     private static func joined(_ errors: [R2SQLAPIError]) -> String? {
         let messages = errors.map(\.message).filter { !$0.isEmpty }
         return messages.isEmpty ? nil : messages.joined(separator: "\n")
+    }
+
+    /// An answer that repeats the request's path holds the account, and a token typed as the account would be in it.
+    static func repeatsAddress(_ text: String) -> Bool {
+        text.contains(R2SQLConnectionConfig.accountsPath)
     }
 }

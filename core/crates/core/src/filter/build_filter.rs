@@ -1,5 +1,5 @@
 use crate::column::ColumnInfo;
-use crate::dialect::{BindTarget, LikeForm, SqlDialect};
+use crate::dialect::{BindTarget, LikeForm, SqlDialect, TextPlace, find_text};
 use crate::edit::{parse_filter_text, parse_untyped_number};
 use crate::statement::StatementBuilder;
 use crate::value::Value;
@@ -72,7 +72,7 @@ fn rule_sql(
     rule: &FilterRule,
 ) -> Result<String, BuildFilterError> {
     let column_sql = dialect.quote_identifier(&column.name);
-    let text_sql = dialect.text_operand(column).unwrap_or_else(|| column_sql.clone());
+    let text_sql = text_operand(dialect, column);
     let compared_sql = dialect.compared_operand(column).unwrap_or_else(|| column_sql.clone());
     let equality_as_text = dialect.equality_as_text(column);
     match rule.op {
@@ -96,15 +96,15 @@ fn rule_sql(
             Ok(format!("{compared_sql} {} {marker}", comparison_operator(rule.op)))
         }
         FilterOp::Contains | FilterOp::StartsWith | FilterOp::EndsWith => {
-            // The app is building the pattern, so what the user typed
-            // is data: a search for "50%" must not match everything.
-            let escaped = dialect.escape_like_text(require_single(rule)?);
-            let pattern = match rule.op {
-                FilterOp::Contains => format!("%{escaped}%"),
-                FilterOp::StartsWith => format!("{escaped}%"),
-                _ => format!("%{escaped}"),
+            let place = match rule.op {
+                FilterOp::Contains => TextPlace::Anywhere,
+                FilterOp::StartsWith => TextPlace::Start,
+                _ => TextPlace::End,
             };
-            like_sql(builder, dialect, column, pattern, LikeForm::contains())
+            let text = require_single(rule)?;
+            find_text(dialect, &text_sql, text, place, LikeForm::contains(), |compared| {
+                bind_text(builder, dialect, compared)
+            })
         }
         // The user typed the wildcards, so they stay.
         FilterOp::Like | FilterOp::NotLike => {
@@ -161,8 +161,11 @@ pub fn contains_ignoring_case(
         false if operators.contains(&FilterOp::Contains) => LikeForm::contains(),
         false => return Ok(None),
     };
-    let pattern = format!("%{}%", dialect.escape_like_text(text));
-    like_sql(builder, dialect, column, pattern, form).map(Some)
+    let operand = text_operand(dialect, column);
+    find_text(dialect, &operand, text, TextPlace::Anywhere, form, |compared| {
+        bind_text(builder, dialect, compared)
+    })
+    .map(Some)
 }
 
 fn like_sql(
@@ -172,11 +175,14 @@ fn like_sql(
     pattern: String,
     form: LikeForm,
 ) -> Result<String, BuildFilterError> {
-    let operand = dialect
+    let marker = bind_text(builder, dialect, &pattern)?;
+    Ok(dialect.like_predicate(&text_operand(dialect, column), &marker, form))
+}
+
+fn text_operand(dialect: &dyn SqlDialect, column: &ColumnInfo) -> String {
+    dialect
         .text_operand(column)
-        .unwrap_or_else(|| dialect.quote_identifier(&column.name));
-    let marker = builder.bind(dialect, Value::Text(pattern), BindTarget::Pattern)?;
-    Ok(dialect.like_predicate(&operand, &marker, form))
+        .unwrap_or_else(|| dialect.quote_identifier(&column.name))
 }
 
 fn comparison_operator(op: FilterOp) -> &'static str {

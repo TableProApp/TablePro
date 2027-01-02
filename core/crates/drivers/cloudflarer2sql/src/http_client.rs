@@ -11,7 +11,7 @@ use secrecy::ExposeSecret;
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
 };
-use tablepro_net::http::{HttpRoute, RequestStage, TransportConnector, network_error, secured};
+use tablepro_net::http::{HttpRoute, RequestStage, TransportConnector, network_error, path_segment, secured};
 use tablepro_net::tls::{CertificateRequests, build_client_config};
 
 /// A reused connection a proxy let go would wait for an answer that never
@@ -24,6 +24,9 @@ const REPLY_LIMIT: usize = 64 << 20;
 
 /// Enough for any refusal, from a proxy's error page too.
 const REFUSAL_LIMIT: usize = 64 << 10;
+
+/// What stands before the account in every request's path.
+pub(crate) const ACCOUNTS_PATH: &str = "/api/v1/accounts/";
 
 // Cloudflare renamed the query API path from `r2-sql` to `basin-sql` when R2 SQL became Basin SQL at GA; `r2-sql` is
 // undocumented now and deprecated. https://developers.cloudflare.com/r2-sql/query-data/
@@ -70,10 +73,7 @@ impl HttpClient {
             Some(config) => Inner::Secured(builder.build(secured(connector, config, target.tls_server_name())?)),
             None => Inner::Plain(builder.build(connector)),
         };
-        let path = format!("/api/v1/accounts/{account}/{QUERY_PATH_SEGMENT}/query/{bucket}");
-        let query = format!("{}{path}", route.service_url())
-            .parse::<Uri>()
-            .map_err(|error| DriverError::Protocol(format!("the R2 SQL query URL is not valid: {error}")))?;
+        let query = address(&route.service_url(), &account, bucket)?;
         let mut authorization =
             HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| DriverError::auth(None))?;
         authorization.set_sensitive(true);
@@ -111,6 +111,17 @@ impl HttpClient {
         };
         Ok((status, collected(response, limit, stage).await?))
     }
+}
+
+/// Where a query goes. An error names no address: a token typed as the
+/// account would be in it.
+fn address(service: &str, account: &str, bucket: &str) -> Result<Uri, DriverError> {
+    let invalid = |what: &str| DriverError::Protocol(format!("the {what} isn't valid"));
+    let account = path_segment(account).ok_or_else(|| invalid("account ID"))?;
+    let bucket = path_segment(bucket).ok_or_else(|| invalid("bucket's name"))?;
+    format!("{service}{ACCOUNTS_PATH}{account}/{QUERY_PATH_SEGMENT}/query/{bucket}")
+        .parse()
+        .map_err(|_| invalid("address of R2 SQL"))
 }
 
 async fn collected(response: Response<Incoming>, limit: usize, stage: RequestStage) -> Result<Bytes, DriverError> {
@@ -154,6 +165,22 @@ mod tests {
             account_and_token(&credentials).expect("credentials"),
             ("1a2b".to_owned(), "tok-123".to_owned())
         );
+    }
+
+    #[test]
+    fn an_account_with_any_character_stays_one_part_of_the_path() {
+        let query = address("https://api.sql.cloudflarestorage.com", "Bearer abc", "logs/../x").expect("an address");
+
+        assert_eq!(
+            query.path(),
+            "/api/v1/accounts/Bearer%20abc/basin-sql/query/logs%2F..%2Fx"
+        );
+        assert!(address("https://api.sql.cloudflarestorage.com", "..", "logs").is_err());
+        assert!(address("https://api.sql.cloudflarestorage.com", "1a2b", ".").is_err());
+        let error = address("https://not a host", "Bearer abc", "logs").expect_err("no address");
+        for text in [error.to_string(), format!("{error:?}")] {
+            assert!(!text.contains("Bearer") && !text.contains("abc"), "{text}");
+        }
     }
 
     #[test]

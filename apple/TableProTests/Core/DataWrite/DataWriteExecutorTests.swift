@@ -205,7 +205,7 @@ struct DataWriteExecutorTests {
 
     @Test("A keyed UPDATE that matched no row fails where the count is the rows matched")
     func keyedUpdateThatMatchedNothingFails() async throws {
-        let engines: [DatabaseType] = [.postgresql, .sqlite, .duckdb, .mysql, .mariadb, .tidb, .oceanbase]
+        let engines: [DatabaseType] = [.postgresql, .sqlite, .cloudflareD1, .duckdb, .mysql, .mariadb, .tidb, .oceanbase]
         for databaseType in engines {
             let counting = CountingDriver(affectedRows: 0)
             await #expect(throws: DataWriteError.self) {

@@ -1,8 +1,8 @@
 use tablepro_core::column::{ColumnInfo, ColumnKind, ColumnType, SqlExpression};
 use tablepro_core::ddl::DdlDialect;
 use tablepro_core::dialect::{
-    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LikeCase, LikeForm, LiteralError,
-    Placeholder, SqlDialect,
+    BindError, BindTarget, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection, LikeCase, LikeForm,
+    LiteralError, LongTextSearch, Placeholder, SqlDialect, TextPlace, TextSearch,
 };
 use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
@@ -15,7 +15,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::Value;
 
-use crate::catalog::{SqliteVersion, declared_column_type};
+use crate::catalog::{SqliteVersion, declared_column_type, may_store_integers};
 
 /// How SQLite spells SQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +68,24 @@ impl SqliteDialect {
     }
 }
 
+/// D1 refuses a longer one with "LIKE or GLOB pattern too complex".
+const D1_PATTERN_BYTES: usize = 50;
+
+/// `LOWER` folds the ASCII letters alone, as LIKE does. The end is compared
+/// by itself, since `instr` gives only the first place.
+fn find_without_like(search: &TextSearch<'_>) -> String {
+    let column = format!("LOWER({})", search.column_sql);
+    let text = format!("LOWER({})", search.text_sql);
+    match (search.place, search.negated) {
+        (TextPlace::Anywhere, false) => format!("instr({column}, {text}) > 0"),
+        (TextPlace::Anywhere, true) => format!("instr({column}, {text}) = 0"),
+        (TextPlace::Start, false) => format!("instr({column}, {text}) = 1"),
+        (TextPlace::Start, true) => format!("instr({column}, {text}) <> 1"),
+        (TextPlace::End, false) => format!("substr({column}, -{}) = {text}", search.characters),
+        (TextPlace::End, true) => format!("substr({column}, -{}) <> {text}", search.characters),
+    }
+}
+
 impl SqlDialect for SqliteDialect {
     /// main's objects are listed with no schema.
     fn unqualified_default_schema(&self) -> bool {
@@ -106,7 +124,7 @@ impl SqlDialect for SqliteDialect {
     }
 
     fn quote_identifier(&self, name: &str) -> String {
-        format!("\"{}\"", name.replace('"', "\"\""))
+        quoted(name)
     }
 
     fn placeholder(&self, _ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError> {
@@ -121,7 +139,19 @@ impl SqlDialect for SqliteDialect {
             }
             BindTarget::Column(column) => column_param(value, column)?,
         };
-        Ok(Placeholder::bound("?", BoundParam::new(value, param_type)?))
+        let marker = match self.host {
+            SqliteHost::D1 if is_i64(&value) => D1_INTEGER_MARKER,
+            _ => "?",
+        };
+        Ok(Placeholder::bound(marker, BoundParam::new(value, param_type)?))
+    }
+
+    fn projection(&self, column: &ColumnInfo) -> String {
+        let name = self.quote_identifier(&column.name);
+        if self.host != SqliteHost::D1 || !may_store_integers(&column.column_type.name) {
+            return name;
+        }
+        marked_projection(&name, &name)
     }
 
     fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
@@ -181,6 +211,13 @@ impl SqlDialect for SqliteDialect {
         }
     }
 
+    fn long_text_search(&self) -> Option<LongTextSearch> {
+        (self.host == SqliteHost::D1).then_some(LongTextSearch {
+            pattern_bytes: D1_PATTERN_BYTES,
+            predicate: find_without_like,
+        })
+    }
+
     fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
         match order_by.map(str::trim).filter(|order| !order.is_empty()) {
             Some(order) => format!(" ORDER BY {order} LIMIT {limit} OFFSET {offset}"),
@@ -199,11 +236,14 @@ impl SqlDialect for SqliteDialect {
 
     fn engine_row_id(&self, id: EngineRowId) -> Option<String> {
         match id {
-            EngineRowId::SqliteRowid => Some(format!(
-                "{} AS {}",
-                self.engine_row_id_column(EngineRowIdPart::SqliteRowid)?,
-                self.quote_identifier(EngineRowIdPart::SqliteRowid.projection_alias())
-            )),
+            EngineRowId::SqliteRowid => {
+                let rowid = self.engine_row_id_column(EngineRowIdPart::SqliteRowid)?;
+                let alias = self.quote_identifier(EngineRowIdPart::SqliteRowid.projection_alias());
+                Some(match self.host {
+                    SqliteHost::D1 => marked_projection(&rowid, &alias),
+                    _ => format!("{rowid} AS {alias}"),
+                })
+            }
             EngineRowId::PostgresCtid | EngineRowId::PostgresTableoidCtid | EngineRowId::OracleRowid => None,
         }
     }
@@ -231,12 +271,75 @@ impl SqlDialect for SqliteDialect {
         SqlGrammar::Sqlite.history_recording(sql)
     }
 
+    /// D1 takes 100 parameters in a statement.
+    fn insert_batch_limits(&self) -> InsertBatchLimits {
+        match self.host {
+            SqliteHost::D1 => InsertBatchLimits {
+                rows: 100,
+                params: 100,
+                ..InsertBatchLimits::DEFAULT
+            },
+            _ => InsertBatchLimits::DEFAULT,
+        }
+    }
+
     fn ddl(&self) -> Option<&dyn DdlDialect> {
         Some(self)
     }
 
     fn dump(&self) -> Option<&dyn DumpDialect> {
         Some(self)
+    }
+}
+
+/// The integers a double holds without rounding.
+const MAX_EXACT_IN_JSON: i64 = (1 << 53) - 1;
+
+/// D1 binds every JSON number as a real, so an integer is turned back into
+/// one. The plus takes the cast's affinity away: with it, a text '5' in an
+/// untyped column would equal the integer 5.
+const D1_INTEGER_MARKER: &str = "+CAST(? AS INTEGER)";
+
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// What stands before the digits of an integer `exact_in_json` sent as
+/// text. Digits alone would read as a text value.
+pub const D1_LARGE_INTEGER_PREFIX: &str = "tablepro:int64:";
+
+/// D1 answers in JSON, whose numbers are doubles, so it rounds an integer
+/// past 2^53. Such a one is asked for as marked text.
+fn exact_in_json(column: &str) -> String {
+    format!(
+        "CASE WHEN typeof({column}) = 'integer' AND {column} NOT BETWEEN -{MAX_EXACT_IN_JSON} AND {MAX_EXACT_IN_JSON} \
+         THEN '{D1_LARGE_INTEGER_PREFIX}' || {column} ELSE {column} END"
+    )
+}
+
+fn marked_projection(column: &str, alias: &str) -> String {
+    format!("{} AS {alias}", exact_in_json(column))
+}
+
+/// Whether a read the app built asks for the large integers of this result
+/// column as marked text. In any other column the same text is stored text.
+pub fn d1_marks_integers(sql: &str, column: &str) -> bool {
+    let name = quoted(column);
+    let source = match column == EngineRowIdPart::SqliteRowid.projection_alias() {
+        true => quoted("rowid"),
+        false => name.clone(),
+    };
+    sql.contains(&marked_projection(&source, &name))
+}
+
+/// Whether the value is an integer SQLite can store. CAST would cut a
+/// larger one to the nearest it can.
+fn is_i64(value: &Value) -> bool {
+    match value {
+        Value::Bool(_) | Value::Int32(_) | Value::Int(_) => true,
+        Value::UInt(value) => i64::try_from(*value).is_ok(),
+        Value::WideInt(value) => value.to_i128().is_some_and(|wide| i64::try_from(wide).is_ok()),
+        _ => false,
     }
 }
 
@@ -311,6 +414,8 @@ fn value_param(value: Value) -> Result<(Value, ParamType), BindError> {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{BoolStorage, ColumnDefault, ReadForm, TextLength};
+    use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter, contains_ignoring_case};
+    use tablepro_core::statement::StatementBuilder;
     use tablepro_core::value::OtherValue;
 
     use super::*;
@@ -399,6 +504,56 @@ mod tests {
     }
 
     #[test]
+    fn d1_binds_an_integer_as_an_integer_and_nothing_else_differently() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+        let untyped = column("", false);
+        let marker = |value| {
+            d1.placeholder(0, value, BindTarget::Column(&untyped))
+                .expect("a placeholder")
+                .sql
+        };
+
+        assert_eq!(marker(Value::Int(9_007_199_254_740_993)), "+CAST(? AS INTEGER)");
+        assert_eq!(marker(Value::Bool(true)), "+CAST(? AS INTEGER)");
+        assert_eq!(marker(Value::UInt(u64::MAX)), "?", "a cast would cut it to i64::MAX");
+        assert_eq!(marker(Value::Float64(5.0)), "?");
+        assert_eq!(marker(Value::Text("5".to_owned())), "?");
+        assert_eq!(
+            dialect()
+                .placeholder(0, Value::Int(5), BindTarget::Column(&untyped))
+                .expect("a placeholder")
+                .sql,
+            "?"
+        );
+    }
+
+    #[test]
+    fn d1_marks_a_large_integer_where_a_column_can_hold_one() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+
+        for declared in ["INTEGER", "NUMERIC", ""] {
+            let projection = d1.projection(&column(declared, false));
+            assert!(
+                projection.contains("THEN 'tablepro:int64:' || \"c\""),
+                "{declared}: {projection}"
+            );
+            assert!(projection.ends_with("END AS \"c\""), "{declared}: {projection}");
+        }
+        assert_eq!(d1.projection(&column("TEXT", false)), "\"c\"");
+        assert_eq!(d1.projection(&column("REAL", false)), "\"c\"");
+        assert_eq!(dialect().projection(&column("INTEGER", false)), "\"c\"");
+
+        let rowid = d1.engine_row_id(EngineRowId::SqliteRowid).expect("a row id");
+        assert!(rowid.contains("THEN 'tablepro:int64:' || \"rowid\""), "{rowid}");
+        assert!(d1_marks_integers(
+            &rowid,
+            EngineRowIdPart::SqliteRowid.projection_alias()
+        ));
+        assert!(d1_marks_integers(&d1.projection(&column("INTEGER", false)), "c"));
+        assert!(!d1_marks_integers(&d1.projection(&column("TEXT", false)), "c"));
+    }
+
+    #[test]
     fn a_strict_column_refuses_another_class_before_the_server_does() {
         let strict_integer = column("INTEGER", true);
 
@@ -427,6 +582,87 @@ mod tests {
         assert_eq!(
             dialect().like_predicate("\"a\"", "?", LikeForm::insensitive(true)),
             "LOWER(\"a\") NOT LIKE LOWER(?)"
+        );
+    }
+
+    #[test]
+    fn a_text_too_long_for_d1s_like_is_found_without_it() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+        let long = d1.long_text_search().expect("D1 limits a pattern");
+        let find = |place, negated| {
+            (long.predicate)(&TextSearch {
+                column_sql: "\"a\"",
+                text_sql: "?",
+                characters: 60,
+                place,
+                negated,
+            })
+        };
+
+        assert_eq!(long.pattern_bytes, 50);
+        assert_eq!(find(TextPlace::Anywhere, false), "instr(LOWER(\"a\"), LOWER(?)) > 0");
+        assert_eq!(find(TextPlace::Anywhere, true), "instr(LOWER(\"a\"), LOWER(?)) = 0");
+        assert_eq!(find(TextPlace::Start, false), "instr(LOWER(\"a\"), LOWER(?)) = 1");
+        assert_eq!(find(TextPlace::End, false), "substr(LOWER(\"a\"), -60) = LOWER(?)");
+        assert!(
+            dialect().long_text_search().is_none(),
+            "a local file takes a long pattern"
+        );
+    }
+
+    #[test]
+    fn a_filter_leaves_like_only_once_its_pattern_is_past_the_limit() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+        let columns = [column("TEXT", false)];
+        let filtered = |op, text: &str| {
+            let filter = FilterSet {
+                rules: vec![FilterRule {
+                    column: "c".to_owned(),
+                    op,
+                    value: Some(FilterValue::Single(text.to_owned())),
+                }],
+                ..FilterSet::default()
+            };
+            let mut builder = StatementBuilder::new();
+            assert!(build_filter(&mut builder, &d1, &columns, &filter).expect("a filter"));
+            let statement = builder.finish();
+            (statement.sql().to_owned(), statement.params()[0].value().clone())
+        };
+        let (fits, long) = ("a".repeat(48), "\u{e9}".repeat(25));
+
+        assert_eq!(
+            filtered(FilterOp::Contains, &fits),
+            ("\"c\" LIKE ? ESCAPE '!'".to_owned(), Value::Text(format!("%{fits}%")))
+        );
+        assert_eq!(
+            filtered(FilterOp::Contains, &long),
+            (
+                "instr(LOWER(\"c\"), LOWER(?)) > 0".to_owned(),
+                Value::Text(long.clone())
+            )
+        );
+        assert_eq!(
+            filtered(FilterOp::EndsWith, &long),
+            (
+                "substr(LOWER(\"c\"), -25) = LOWER(?)".to_owned(),
+                Value::Text(long.clone())
+            )
+        );
+        let mut builder = StatementBuilder::new();
+        assert_eq!(
+            contains_ignoring_case(&mut builder, &d1, &columns[0], &long).expect("a search"),
+            Some("instr(LOWER(\"c\"), LOWER(?)) > 0".to_owned()),
+            "the search box goes the same way"
+        );
+        let escaped = "%".repeat(24);
+        assert_eq!(
+            filtered(FilterOp::StartsWith, &escaped).0,
+            "\"c\" LIKE ? ESCAPE '!'",
+            "49 bytes still fit"
+        );
+        assert_eq!(
+            filtered(FilterOp::StartsWith, &format!("{escaped}%")).0,
+            "instr(LOWER(\"c\"), LOWER(?)) = 1"
         );
     }
 

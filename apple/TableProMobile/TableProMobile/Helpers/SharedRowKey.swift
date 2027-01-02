@@ -2,12 +2,30 @@ import Foundation
 import TableProDatabase
 import TableProModels
 import TableProMSSQLCore
+import TableProQuery
 
 // A SQLite column with no type can hold the number 5 and the text '5' as two keys that both read as 5.
 nonisolated enum SharedRowKey {
     // Invalid bytes in a SQL Server *_UTF8 column read as U+FFFD, the text a real U+FFFD reads as, so the key can
     // match a second row.
-    static func unreadableKeyError(key: [(column: String, value: String)], type: DatabaseType) -> AppError? {
+    static func unreadableKeyError(
+        key: [(column: String, value: String)],
+        columns: [ColumnInfo],
+        type: DatabaseType
+    ) -> AppError? {
+        if type == .cloudflareD1, let pair = key.first(where: { pair in
+            RoundedNumberText.isRounded(
+                pair.value, columnType: FilterColumnKind.column(named: pair.column, in: columns)?.typeName
+            )
+        }) {
+            return AppError(
+                category: .query,
+                title: String(localized: "Unreadable Key"),
+                message: RoundedNumberText.refusal(column: pair.column),
+                recovery: nil,
+                underlying: nil
+            )
+        }
         guard type == .mssql, let pair = key.first(where: { !MSSQLRowMatch.identifiesRow($0.value) }) else { return nil }
         return AppError(
             category: .query,

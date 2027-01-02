@@ -21,7 +21,7 @@ pub use catalog::{
     MAIN_SCHEMA, SQLITE_MIN_VERSION, SqliteVersion, check_runtime_version, declared_result_type, result_column_type,
 };
 pub use catalog_reader::{CatalogParam, CatalogQuery, CatalogReader, CatalogRow, RowVisitor};
-pub use dialect::SqliteDialect;
+pub use dialect::{D1_LARGE_INTEGER_PREFIX, SqliteDialect, d1_marks_integers};
 pub use dump::read_dump_catalog;
 pub use foreign_key_check::ForeignKeyVerification;
 pub use pending_column::PendingColumns;

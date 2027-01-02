@@ -36,6 +36,9 @@ nonisolated struct D1ApiErrorDetail: Decodable {
     /// SQLite's own message, without the result code D1 puts after it, as in
     /// `UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)`.
     var text: String {
+        // An account or database Cloudflare can't route comes back with the whole path, and a token typed as the
+        // account would be in it.
+        if message.contains("/client/v4/accounts/") { return String(localized: "Invalid Account ID or database identifier") }
         let code = message.range(of: #": SQLITE_[A-Z_]+( \(extended: SQLITE_[A-Z_]+\))?$"#, options: .regularExpression)
         return code.map { String(message[..<$0.lowerBound]) } ?? message
     }
@@ -467,12 +470,17 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
 
     // MARK: - Private Helpers
 
+    // A server can read `.` and `..` as steps in the path however they are written.
+    private static func pathSegment(_ name: String) -> String? {
+        name == "." || name == ".." ? nil : name.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed)
+    }
+
     private func baseURL(
         databaseId: String?,
         endpoint: String? = nil,
         queryItems: [URLQueryItem] = []
     ) throws -> URL {
-        guard let encodedAccount = accountId.addingPercentEncoding(withAllowedCharacters: Self.pathSegmentAllowed) else {
+        guard let encodedAccount = Self.pathSegment(accountId) else {
             throw D1HttpError(message: String(localized: "Invalid Account ID"))
         }
         var components = URLComponents()
@@ -480,7 +488,7 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
         components.host = "api.cloudflare.com"
         var path = "/client/v4/accounts/\(encodedAccount)/d1/database"
         if let databaseId {
-            guard let encodedDb = databaseId.addingPercentEncoding(withAllowedCharacters: Self.pathSegmentAllowed) else {
+            guard let encodedDb = Self.pathSegment(databaseId) else {
                 throw D1HttpError(message: String(localized: "Invalid Account ID or database identifier"))
             }
             path += "/\(encodedDb)"
@@ -569,8 +577,10 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
                 throw D1HttpError(message: error.text, statusCode: statusCode)
             }
             Self.logger.error("D1 HTTP error (\(statusCode))")
-            let bodyText = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw D1HttpError(message: bodyText.trimmingCharacters(in: .whitespacesAndNewlines), statusCode: statusCode)
+            throw D1HttpError(
+                message: String(format: String(localized: "Cloudflare D1 returned HTTP %lld."), statusCode),
+                statusCode: statusCode
+            )
         }
     }
 

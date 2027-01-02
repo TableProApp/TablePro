@@ -436,7 +436,7 @@ final class RowDetailViewModel {
             return false
         }
 
-        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, type: databaseType) {
+        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, columns: columnDetails, type: databaseType) {
             operationError = unreadable
             return false
         }

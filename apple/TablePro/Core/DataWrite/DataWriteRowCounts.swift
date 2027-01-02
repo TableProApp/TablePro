@@ -12,13 +12,14 @@ import Foundation
 /// from the server, but a driver that reports a constant would fail every such save, so an engine
 /// has to earn its way onto this list by a driver that actually asks: MySQL's `mysql_affected_rows`
 /// on a session opened with `CLIENT_FOUND_ROWS`, libpq's `PQcmdTuples`, `sqlite3_changes`, db-lib's
-/// `dbcount`, and the count Oracle sends with a finished statement. A driver can also vouch for one
-/// statement's count through `PluginRowWrite.expectedRowCount`.
+/// `dbcount`, the `changes()` D1 is asked for with each write, and the count Oracle sends with a
+/// finished statement. A driver can also vouch for one statement's count through
+/// `PluginRowWrite.expectedRowCount`.
 enum DataWriteRowCounts {
     private static let enginesCountingMatchedRows: Set<DatabaseType> = [
         .mysql, .mariadb, .tidb, .oceanbase,
         .postgresql, .redshift, .cockroachdb, .pglite, .kingbasees,
-        .sqlite, .libsql, .turso, .duckdb,
+        .sqlite, .libsql, .turso, .cloudflareD1, .duckdb,
         .mssql, .oracle,
     ]
 

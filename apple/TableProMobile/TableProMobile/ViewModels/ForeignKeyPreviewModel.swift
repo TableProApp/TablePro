@@ -117,7 +117,7 @@ final class ForeignKeyPreviewModel {
             Self.logger.warning("Foreign key preview could not read columns: \(error.localizedDescription, privacy: .private)")
         }
         let key = reference.parts.map { (column: $0.column, value: $0.value) }
-        if let unreadable = SharedRowKey.unreadableKeyError(key: key, type: databaseType) {
+        if let unreadable = SharedRowKey.unreadableKeyError(key: key, columns: keyColumns, type: databaseType) {
             phase = .failed(unreadable)
             return
         }

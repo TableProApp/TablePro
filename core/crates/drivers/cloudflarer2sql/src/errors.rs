@@ -3,6 +3,7 @@
 use http::StatusCode;
 use tablepro_core::{DriverError, ServerDiagnostics};
 
+use crate::http_client::ACCOUNTS_PATH;
 use crate::wire::ApiError;
 
 /// The Cloudflare account scopes an R2 SQL token needs, named in the
@@ -16,7 +17,7 @@ const TOKEN_SCOPES: &str = "The API token needs the Basin SQL (formerly R2 SQL),
 /// The Cloudflare error code is folded into the message, because the core
 /// has no `ServerCode` for this engine yet.
 pub(crate) fn api_error(status: StatusCode, errors: &[ApiError]) -> DriverError {
-    let message = joined(errors).unwrap_or_else(|| format!("R2 SQL returned HTTP {}", status.as_u16()));
+    let message = joined(status, errors).unwrap_or_else(|| format!("R2 SQL returned HTTP {}", status.as_u16()));
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
             let diagnostics = ServerDiagnostics {
@@ -32,19 +33,35 @@ pub(crate) fn api_error(status: StatusCode, errors: &[ApiError]) -> DriverError 
 /// A body the driver could not read as an R2 SQL answer.
 pub(crate) fn malformed(status: StatusCode, body: &[u8]) -> DriverError {
     let snippet = String::from_utf8_lossy(&body[..body.len().min(300)]);
-    let snippet = snippet.trim();
-    let detail = if snippet.is_empty() { "empty body" } else { snippet };
+    let detail = match snippet.trim() {
+        "" => "empty body",
+        // A slash can be written in many ways here, so the word alone counts.
+        _ if String::from_utf8_lossy(body).contains("accounts") => "a body that may repeat the address",
+        text => text,
+    };
     DriverError::Protocol(format!(
         "R2 SQL returned a response TablePro could not read (HTTP {}): {detail}",
         status.as_u16()
     ))
 }
 
-fn joined(errors: &[ApiError]) -> Option<String> {
+/// An answer that repeats the request's path holds the account, and a
+/// token typed as the account would be in it.
+fn names_the_path(text: &str) -> bool {
+    text.contains(ACCOUNTS_PATH)
+}
+
+fn joined(status: StatusCode, errors: &[ApiError]) -> Option<String> {
     let messages: Vec<String> = errors
         .iter()
         .map(|error| match (error.code, error.message.trim()) {
             (_, "") => String::new(),
+            (code, message) if names_the_path(message) => match status {
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                    format!("Cloudflare refused the API token (code {code})")
+                }
+                _ => format!("Cloudflare knows no such account ID or bucket (code {code})"),
+            },
             (0, message) => message.to_owned(),
             (code, message) => format!("{message} (code {code})"),
         })
@@ -97,6 +114,31 @@ mod tests {
         let error = api_error(StatusCode::INTERNAL_SERVER_ERROR, &[]);
 
         assert_eq!(message(&error), "R2 SQL returned HTTP 500");
+    }
+
+    #[test]
+    fn an_answer_that_repeats_the_address_is_not_shown() {
+        let path = "/api/v1/accounts/Bearer%20abc/basin-sql/query/logs";
+        let long = format!("{}{path}", "x".repeat(280));
+        for failure in [
+            api_error(
+                StatusCode::NOT_FOUND,
+                &[error(7003, &format!("Could not route to {path}"))],
+            ),
+            malformed(StatusCode::NOT_FOUND, path.as_bytes()),
+            malformed(StatusCode::NOT_FOUND, path.replace('/', "\\/").as_bytes()),
+            malformed(StatusCode::NOT_FOUND, path.replace('/', "\\u002f").as_bytes()),
+            malformed(StatusCode::NOT_FOUND, path.replace('/', "%2F").as_bytes()),
+            malformed(StatusCode::NOT_FOUND, long.as_bytes()),
+        ] {
+            for text in [failure.to_string(), format!("{failure:?}")] {
+                assert!(!text.contains("Bearer") && !text.contains("accounts"), "{text}");
+            }
+        }
+        let refused = api_error(StatusCode::FORBIDDEN, &[error(10000, &format!("No access to {path}"))]);
+        assert_eq!(message(&refused), "Cloudflare refused the API token (code 10000)");
+        let own = api_error(StatusCode::BAD_REQUEST, &[error(0, "no table /accounts/x")]);
+        assert_eq!(message(&own), "no table /accounts/x");
     }
 
     #[test]

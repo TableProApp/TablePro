@@ -5,7 +5,7 @@ use super::browse::closed;
 use super::one_statement::goes_on_after;
 use super::parameter::{AppValueKind, said_text};
 use crate::column::{ColumnKind, ColumnType, TemporalZone};
-use crate::dialect::{LikeCase, LikeForm, SqlDialect};
+use crate::dialect::{LikeCase, LikeForm, SqlDialect, TextPlace, find_text};
 use crate::filter::Combinator;
 use crate::value::{OffsetTimestamp, Temporal, Value};
 
@@ -130,18 +130,19 @@ impl AppFilterRule {
             let (column, values) = compared(&[operand(value)?]);
             Ok(format!("{column} {operator} {}", values.join("")))
         };
-        let like = |before: &str, after: &str, negated: bool| -> Result<String, AppSqlError> {
-            let pattern = format!("{before}{}{after}", dialect.escape_like_text(value));
+        let like = |place: TextPlace, negated: bool| {
+            let case = match ignores_case {
+                true => LikeCase::Insensitive,
+                false => LikeCase::EngineDefault,
+            };
             let form = LikeForm {
                 negated,
-                case: if ignores_case {
-                    LikeCase::Insensitive
-                } else {
-                    LikeCase::EngineDefault
-                },
+                case,
                 escaped: true,
             };
-            Ok(dialect.like_predicate(&column, &text_literal(dialect, &pattern)?, form))
+            find_text(dialect, &column, value, place, form, |compared| {
+                text_literal(dialect, compared)
+            })
         };
         let list = |keyword: &str| -> Result<Option<String>, AppSqlError> {
             let operands = value
@@ -168,10 +169,10 @@ impl AppFilterRule {
             AppFilterOp::IsNotEmpty if has_empty_text => format!("({column} IS NOT NULL AND {column} <> '')"),
             AppFilterOp::IsNull | AppFilterOp::IsEmpty => format!("{column} IS NULL"),
             AppFilterOp::IsNotNull | AppFilterOp::IsNotEmpty => format!("{column} IS NOT NULL"),
-            AppFilterOp::Contains => like("%", "%", false)?,
-            AppFilterOp::NotContains => like("%", "%", true)?,
-            AppFilterOp::StartsWith => like("", "%", false)?,
-            AppFilterOp::EndsWith => like("%", "", false)?,
+            AppFilterOp::Contains => like(TextPlace::Anywhere, false)?,
+            AppFilterOp::NotContains => like(TextPlace::Anywhere, true)?,
+            AppFilterOp::StartsWith => like(TextPlace::Start, false)?,
+            AppFilterOp::EndsWith => like(TextPlace::End, false)?,
             AppFilterOp::In => return list("IN"),
             AppFilterOp::NotIn => return list("NOT IN"),
             AppFilterOp::Between => {

@@ -28,6 +28,9 @@ public enum R2SQLResponseDecoder {
         // swiftlint:disable:next optional_data_string_conversion
         let text = String(decoding: body.prefix(300), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        // A slash can be written in many ways here, so the word alone counts.
+        // swiftlint:disable:next optional_data_string_conversion
+        if String(decoding: body, as: UTF8.self).contains("accounts") { return "a body that may repeat the address" }
         return text.isEmpty ? "empty body" : text
     }
 }

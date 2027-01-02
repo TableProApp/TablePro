@@ -12138,7 +12138,45 @@
     },
     "%@ is a number D1 may have rounded, so the statement was not run. CAST(column AS TEXT) shows every digit." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est un nombre que D1 a pu arrondir, l’instruction n’a donc pas été exécutée. CAST(column AS TEXT) affiche tous les chiffres."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@은(는) D1이 반올림했을 수 있는 숫자이므로 구문을 실행하지 않았습니다. CAST(column AS TEXT)를 사용하면 모든 자릿수가 표시됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, D1'in yuvarlamış olabileceği bir sayı, bu yüzden deyim çalıştırılmadı. CAST(column AS TEXT) tüm basamakları gösterir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ là số mà D1 có thể đã làm tròn, nên câu lệnh chưa được chạy. CAST(column AS TEXT) hiển thị đủ mọi chữ số."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 是 D1 可能已舍入的数字，因此未运行该语句。CAST(column AS TEXT) 可显示所有数位。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 是 D1 可能已捨入的數字，因此未執行該陳述式。CAST(column AS TEXT) 可顯示所有位數。"
+          }
+        }
+      }
     },
     "%@ is a numeric field, and %@ is not a number." : {
       "extractionState" : "manual",
@@ -116983,6 +117021,48 @@
         }
       }
     },
+    "Cloudflare D1 returned HTTP %lld." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 a renvoyé le statut HTTP %lld."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1이 HTTP %lld 응답을 반환했습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 HTTP %lld döndürdü."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 trả về HTTP %lld."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 返回了 HTTP %lld。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudflare D1 傳回了 HTTP %lld。"
+          }
+        }
+      }
+    },
     "Cloudflare hostname is required" : {
       "localizations" : {
         "fr" : {
@@ -156594,7 +156674,45 @@
     },
     "D1 may have rounded a whole number in %1$@. CAST(%2$@ AS TEXT) shows it with every digit." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D1 a pu arrondir un nombre entier dans %1$@. CAST(%2$@ AS TEXT) l’affiche avec tous ses chiffres."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D1이 %1$@의 정수를 반올림했을 수 있습니다. CAST(%2$@ AS TEXT)를 사용하면 모든 자릿수가 표시됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D1, %1$@ içindeki bir tam sayıyı yuvarlamış olabilir. CAST(%2$@ AS TEXT) onu tüm basamaklarıyla gösterir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D1 có thể đã làm tròn một số nguyên trong %1$@. CAST(%2$@ AS TEXT) hiển thị số đó với đủ mọi chữ số."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D1 可能已舍入 %1$@ 中的整数。CAST(%2$@ AS TEXT) 可显示其所有数位。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D1 可能已捨入 %1$@ 中的整數。CAST(%2$@ AS TEXT) 可顯示其所有位數。"
+          }
+        }
+      }
     },
     "Dameng cannot add IDENTITY to an existing column or remove it from one." : {
       "extractionState" : "manual",
@@ -466083,6 +466201,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "節點遺失了 $key。請重新開啟它。"
+          }
+        }
+      }
+    },
+    "The number in %@ was rounded on its way from the database, so the change was not saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nombre dans %@ a été arrondi en arrivant de la base de données, la modification n’a donc pas été enregistrée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 숫자가 데이터베이스에서 전송되는 중에 반올림되어 변경 사항을 저장하지 않았습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içindeki sayı veritabanından gelirken yuvarlandı, bu yüzden değişiklik kaydedilmedi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Số trong %@ đã bị làm tròn trên đường từ cơ sở dữ liệu về, nên thay đổi chưa được lưu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 中的数字在从数据库传来时被舍入，因此未保存此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 中的數字在從資料庫傳來時被捨入，因此未儲存此變更。"
           }
         }
       }

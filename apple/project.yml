@@ -1076,6 +1076,7 @@ targets:
       principalClass: CloudflareD1Plugin
     sources:
       - Plugins/SharedHTTP
+      - Plugins/SQLiteDriverPlugin/SQLiteCheckConstraintParser.swift
     dependencies:
       - package: TableProCore
         product: TableProSQLGrammar

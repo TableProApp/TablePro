@@ -13,7 +13,7 @@ use crate::value::Value;
 
 use super::{
     BindError, BindTarget, DatabaseLayout, DialectCapabilities, InsertBatchLimits, KeysetDirection, LikeCase, LikeForm,
-    LiteralError, Placeholder, TablePaging,
+    LiteralError, LongTextSearch, Placeholder, TablePaging,
 };
 
 /// How one engine spells SQL.
@@ -320,6 +320,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
             true => format!("{column_sql} {operator} {pattern_sql} ESCAPE '!'"),
             false => format!("{column_sql} {operator} {pattern_sql}"),
         }
+    }
+
+    /// How to find a text whose LIKE pattern the engine would refuse for
+    /// its length. `None` when it takes any pattern.
+    fn long_text_search(&self) -> Option<LongTextSearch> {
+        None
     }
 
     fn update_statement(&self, table_sql: &str, assignments_sql: &str, predicate_sql: &str) -> String {

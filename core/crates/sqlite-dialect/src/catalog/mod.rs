@@ -285,6 +285,12 @@ fn affinity(declared: &str) -> Affinity {
     }
 }
 
+/// Whether a column declared so can hold an integer. SQLite turns one into
+/// text or a real where the column has that affinity.
+pub(crate) fn may_store_integers(declared: &str) -> bool {
+    !matches!(affinity(declared), Affinity::Text | Affinity::Real)
+}
+
 fn declared_kind(declared: &str) -> ColumnKind {
     match affinity(declared) {
         // SQLite keeps any 64-bit integer whatever width is declared.
