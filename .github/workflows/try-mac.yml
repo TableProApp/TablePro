@@ -1,0 +1,75 @@
+name: Try the picker Enter rule
+on:
+  push:
+    branches: [try/fk-enter-rule]
+permissions:
+  contents: read
+jobs:
+  mac:
+    name: Foreign key picker tests
+    runs-on: xcode-27
+    timeout-minutes: 110
+    env:
+      NSUnbufferedIO: "YES"
+    defaults:
+      run:
+        working-directory: apple
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-xcode
+
+      - uses: ./.github/actions/prepare-build
+        with:
+          core-lto: false
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project TablePro.xcodeproj -scheme TablePro \
+            -clonedSourcePackagesDirPath ~/.spm-cache -skipPackagePluginValidation
+
+      - name: Write the steps' script
+        run: |
+          cat > "$RUNNER_TEMP/picker.sh" <<'SH'
+          # picker.sh <name> <class>...: build, run the classes, list the failed tests in failed-<name>.txt
+          set -o pipefail
+          name=$1; shift
+          flags=(-project TablePro.xcodeproj -scheme TablePro -testPlan Unit -destination platform=macOS
+            -derivedDataPath DerivedData -clonedSourcePackagesDirPath "$HOME/.spm-cache" -skipPackagePluginValidation)
+          xcodebuild build-for-testing "${flags[@]}" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=NO | xcbeautify --renderer github-actions || exit 1
+          only=(); for c in "$@"; do only+=("-only-testing:TableProTests/$c"); done
+          xcodebuild test-without-building "${flags[@]}" "${only[@]}" -resultBundlePath "$name.xcresult" | xcbeautify
+          xcrun xcresulttool get test-results tests --path "$name.xcresult" > "$name.json" || exit 1
+          jq -r '.. | objects | select(.nodeType? == "Test Case") | "\(.result) \(.nodeIdentifier)"' "$name.json" | sort | tee "all-$name.txt"
+          grep '^Failed' "all-$name.txt" > "failed-$name.txt"
+          echo "$name: $(grep -c . "all-$name.txt") tests, $(grep -c . "failed-$name.txt") failed"
+          exit 0
+          SH
+
+      - name: The new code passes
+        run: |
+          bash "$RUNNER_TEMP/picker.sh" new ForeignKeyPickerEntryTests ForeignKeyLookupServiceTests ForeignKeyLookupQueryTests
+          [ ! -s failed-new.txt ]
+          for t in typedTermIsSelectedWithoutRows keyInAnotherCaseIsSelected uncheckedTermIsSelected numberKeyPastThePage textKeyPastThePage missingKeyTakesTheFirstRow keyReadThatFailsKeepsTheTerm exactKeyIsComparedAlone; do grep "^Passed.*$t" all-new.txt; done
+
+      - name: Without the key's own read the 60-row tests fail
+        run: |
+          f=TablePro/Core/Services/Query/ForeignKeyLookupService.swift
+          perl -0pi -e 's/(        guard let lookup = query\(\.exactKey\))/        if databaseType == .sqlite { return .rows(found, keyWasChecked: true) }\n$1/' $f
+          git diff --stat -- $f | grep ForeignKeyLookupService
+          bash "$RUNNER_TEMP/picker.sh" unread ForeignKeyLookupServiceTests
+          for t in numberKeyPastThePage textKeyPastThePage; do grep "$t" failed-unread.txt; done
+
+      - name: The old code fails the two first tests
+        run: |
+          git fetch -q --depth=1 origin 052ac4ed3a9ca36a57611e18a724a8b281f71d73 c61738db3a79f4f1600613c0f760c816bb654923
+          git checkout -q -f 052ac4ed3a9ca36a57611e18a724a8b281f71d73 -- TablePro TableProTests/Core/Database/SQL/ForeignKeyLookupQueryTests.swift
+          git checkout -q c61738db3a79f4f1600613c0f760c816bb654923 -- TableProTests/Views/Results/ForeignKeyPickerEntryTests.swift
+          rm TableProTests/Core/Services/Query/ForeignKeyLookupServiceTests.swift
+          [ ! -e TablePro.xcodeproj/project.pbxproj ] || perl -ni -e 'print unless /ForeignKeyLookupServiceTests/' TablePro.xcodeproj/project.pbxproj
+          bash "$RUNNER_TEMP/picker.sh" old ForeignKeyPickerEntryTests
+          for t in typedTermIsSelectedWithoutRows keyInAnotherCaseIsSelected; do grep "$t" failed-old.txt; done
