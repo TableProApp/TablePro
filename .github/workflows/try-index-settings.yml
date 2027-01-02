@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["postgres:9.6", "postgres:13", "postgres:18"]
+        image: ["postgres:9.6", "postgres:18"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,14 +19,18 @@ jobs:
       - run: |
           docker run -d --name pg -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=shop ${{ matrix.image }} -c wal_level=logical
           for i in $(seq 60); do docker exec pg psql -h127.0.0.1 -Upostgres shop -c 'select 1' >/dev/null 2>&1 && break; sleep 2; done
-          docker exec -i -e PGPASSWORD=pw pg psql -h127.0.0.1 -Upostgres -a shop < .github/probe/pg.sql 2>&1
+          docker exec -i -e PGPASSWORD=pw pg psql -h127.0.0.1 -Upostgres -a shop < .github/probe/pg2.sql 2>&1
   mysql:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        image: ["mysql:5.6", "mysql:5.7", "mysql:8.0", "mysql:8.4", "mysql:9", "mariadb:10.5", "mariadb:10.6", "mariadb:11.4", "mariadb:12"]
+        include:
+          - {image: "mysql:8.0", sql: mysql8}
+          - {image: "mysql:5.6", sql: mysql5}
+          - {image: "mariadb:10.6", sql: maria}
+          - {image: "mariadb:10.5", sql: mysql5}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,29 +39,4 @@ jobs:
           docker run -d --name my -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=shop ${{ matrix.image }}
           client=$(docker exec my sh -c 'command -v mysql || command -v mariadb')
           for i in $(seq 60); do docker exec my $client -h127.0.0.1 -uroot -ppw shop -e 'select 1' >/dev/null 2>&1 && break; sleep 2; done
-          docker exec -i my $client -h127.0.0.1 -uroot -ppw --force -vvv shop < .github/probe/my.sql 2>&1
-  tidb:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: |
-          docker run -d --name db --network host pingcap/tidb:v8.5.0
-          for i in $(seq 60); do docker run --rm --network host mysql:8.4 mysql -h127.0.0.1 -P4000 -uroot -e 'select 1' >/dev/null 2>&1 && break; sleep 2; done
-          docker run --rm --network host mysql:8.4 mysql -h127.0.0.1 -P4000 -uroot -e 'create database if not exists shop'
-          docker run --rm -i --network host mysql:8.4 mysql -h127.0.0.1 -P4000 -uroot --force -vvv shop < .github/probe/my.sql 2>&1
-  oceanbase:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: |
-          docker run -d --name db --network host -e MODE=mini oceanbase/oceanbase-ce:latest
-          for i in $(seq 200); do docker run --rm --network host mysql:8.4 mysql -h127.0.0.1 -P2881 -uroot@test -e 'select 1' >/dev/null 2>&1 && break; sleep 5; done
-          docker logs db 2>&1 | tail -5
-          docker run --rm --network host mysql:8.4 mysql -h127.0.0.1 -P2881 -uroot@test -e 'create database if not exists shop'
-          docker run --rm -i --network host mysql:8.4 mysql -h127.0.0.1 -P2881 -uroot@test --force -vvv shop < .github/probe/my.sql 2>&1
+          docker exec -i my $client -h127.0.0.1 -uroot -ppw --force -vvv shop < .github/probe/${{ matrix.sql }}.sql 2>&1
