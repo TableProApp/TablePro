@@ -40,7 +40,7 @@ struct MSSQLTemporaryTableQueriesTests {
 
     @Test("The temporary index read takes tempdb's catalog")
     func indexesReadTempdb() {
-        let sql = MSSQLSchemaQueries.temporaryIndexes(table: "#t")
+        let sql = MSSQLSchemaQueries.indexesWithFilters(schema: "dbo", table: "#t")
         #expect(sql.contains("FROM tempdb.sys.indexes i"))
         #expect(sql.contains("WHERE i.object_id = OBJECT_ID(N'tempdb..' + QUOTENAME(N'#t'))"))
     }

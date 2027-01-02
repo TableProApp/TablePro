@@ -175,9 +175,9 @@ struct MSSQLSchemaQueriesTests {
 
     @Test func testAllColumnsQueryCarriesTheTableNameAfterTheParsedColumns() {
         let sql = MSSQLSchemaQueries.allColumns(schema: "dbo")
-        #expect(sql.contains("AS COLUMN_COMMENT,\n    c.TABLE_NAME"))
+        #expect(sql.contains("AS HAS_DEFAULT,\n    c.TABLE_NAME"))
         #expect(sql.contains("c.TABLE_SCHEMA = N'dbo'"))
-        #expect(MSSQLSchemaQueries.allColumnsTableNameIndex == 17)
+        #expect(MSSQLSchemaQueries.allColumnsTableNameIndex == 18)
     }
 
     // Without COLLATION_NAME the Structure editor never knew a column's collation, and ALTER COLUMN reset it.
@@ -267,6 +267,23 @@ struct MSSQLSchemaQueriesTests {
         #expect(sql.contains("WHERE cc.parent_object_id = OBJECT_ID(N'[dbo].[orders]')"))
     }
 
+    // Without the right to the view, reading it fails the whole read.
+    @Test func testCheckColumnsAskBeforeReadingTheDependencies() throws {
+        let sql = MSSQLSchemaQueries.checkConstraintColumns(schema: "sales", table: "o'rders")
+        #expect(sql.hasPrefix("IF HAS_PERMS_BY_NAME(N'sys.sql_expression_dependencies', 'OBJECT', 'SELECT') = 1\n"))
+        let branches = sql.components(separatedBy: "\nELSE\n")
+        #expect(branches.count == 2)
+        let withoutRight = try #require(branches.last)
+        #expect(!withoutRight.contains("sql_expression_dependencies"))
+        #expect(branches.allSatisfy { $0.contains("COL_NAME(cc.parent_object_id, cc.parent_column_id)") })
+        #expect(branches.allSatisfy { $0.contains("WHERE cc.parent_object_id = OBJECT_ID(N'[sales].[o''rders]')") })
+    }
+
+    @Test func testACheckWithNoTextIsStillShown() {
+        #expect(MSSQLSchemaQueries.checkExpression(definition: "([n]>(1))") == "[n]>(1)")
+        #expect(MSSQLSchemaQueries.checkExpression(definition: nil) == MSSQLSchemaQueries.unreadCheck)
+    }
+
     @Test func testDatabaseCollationIsTempdbsForATemporaryTable() {
         #expect(MSSQLSchemaQueries.databaseCollation(forTable: "orders")
             == "SELECT CONVERT(nvarchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation'))")
@@ -281,6 +298,35 @@ struct MSSQLSchemaQueriesTests {
         #expect(sql.contains("AND i.is_unique_constraint = 0"))
         #expect(sql.contains("WHERE i.object_id = OBJECT_ID(N'[dbo].[orders]')"))
         #expect(sql.contains("ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal"))
+    }
+
+    // Read as no default, a new row in the grid would write NULL over it.
+    @Test func testADefaultThatIsNotShownIsKnown() throws {
+        func column(default text: String?, exists: String) throws -> MSSQLColumnRow {
+            var row = [String?](repeating: nil, count: MSSQLSchemaQueries.allColumnsTableNameIndex)
+            row[0] = "state"
+            row[1] = "int"
+            row[6] = text
+            row[17] = exists
+            return try #require(MSSQLSchemaQueries.parseColumnRow(row))
+        }
+        #expect(try column(default: nil, exists: "1").hasUnreadDefault)
+        #expect(try !column(default: nil, exists: "0").hasUnreadDefault)
+        #expect(try !column(default: "((4))", exists: "1").hasUnreadDefault)
+        #expect(MSSQLSchemaQueries.columns(schema: "dbo", table: "orders")
+            .contains("CASE WHEN sc.default_object_id <> 0 THEN 1 ELSE 0 END AS HAS_DEFAULT"))
+    }
+
+    // Written without its WHERE, a unique filtered index refuses rows the source holds.
+    @Test func testAnIndexWhoseFilterIsNotShownIsListedAndNotWritten() {
+        #expect(MSSQLSchemaQueries.indexDefinitions(schema: "dbo", table: "orders")
+            .contains("AND NOT (i.has_filter = 1 AND i.filter_definition IS NULL)"))
+        #expect(MSSQLSchemaQueries.partsNotShown(schema: "dbo", table: "orders").contains("SELECT N'index', i.name"))
+
+        #expect(!MSSQLSchemaQueries.indexesWithFilters(schema: "dbo", table: "orders").contains("NOT ("))
+        #expect(MSSQLSchemaQueries.indexFilter(definition: nil, hasFilter: true) == MSSQLSchemaQueries.unreadIndexFilter)
+        #expect(MSSQLSchemaQueries.indexFilter(definition: "([a]>(0))", hasFilter: true) == "([a]>(0))")
+        #expect(MSSQLSchemaQueries.indexFilter(definition: nil, hasFilter: false) == nil)
     }
 
     @Test func testParseKeyConstraintRow() throws {

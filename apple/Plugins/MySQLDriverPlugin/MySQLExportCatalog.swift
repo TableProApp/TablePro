@@ -491,11 +491,38 @@ nonisolated struct MySQLExportCatalog: Sendable {
             )
         }
 
-        return MySQLForeignKeyCatalog.group(
-            columnRows: columnRows,
-            actionRows: actionRows.filter { !$0.onDelete.isEmpty && !$0.onUpdate.isEmpty },
-            defaultAction: omittedForeignKeyAction
-        )
+        let known = actionRows.filter { !$0.onDelete.isEmpty && !$0.onUpdate.isEmpty }
+        let unknown = MySQLForeignKeyCatalog.withoutActions(columnRows: columnRows, actionRows: known)
+        let declared = try await declaredActions(of: unknown, database: database)
+        return try MySQLForeignKeyCatalog.group(columnRows: columnRows, actionRows: known + declared)
+    }
+
+    private func declaredActions(
+        of keys: [MySQLForeignKeyCatalog.ColumnRow],
+        database: String
+    ) async throws -> [MySQLForeignKeyCatalog.ActionRow] {
+        var actions: [MySQLForeignKeyCatalog.ActionRow] = []
+        var read: Set<String> = []
+        for key in keys where read.insert(key.table).inserted {
+            let ddl: String?
+            do {
+                ddl = try await tableDDL(table: key.table, schema: database)
+            } catch {
+                try Task.checkCancellation()
+                throw MySQLForeignKeyCatalog.UnreadRules(
+                    table: key.table, constraint: key.constraint, reason: error.localizedDescription
+                )
+            }
+            let declared = MySQLForeignKeyClause.parse(
+                createTable: ddl ?? "", database: database, omittedAction: omittedForeignKeyAction
+            )
+            actions += declared.map {
+                MySQLForeignKeyCatalog.ActionRow(
+                    table: key.table, constraint: $0.name, onDelete: $0.onDelete, onUpdate: $0.onUpdate
+                )
+            }
+        }
+        return actions
     }
 
     // MARK: - Columns

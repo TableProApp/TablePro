@@ -385,6 +385,28 @@ struct CrossEngineStructureTranslatorTests {
         #expect(result.notes.contains { $0.subject == "live_idx" })
     }
 
+    @Test(arguments: [DatabaseType.mysql, .mssql, .oracle])
+    func aUniquePartialIndexIsLeftOutWhereTheEngineHasNone(target: DatabaseType) {
+        let source = snapshot(
+            columns: [column("code", "integer")],
+            indexes: [index("live_code", ["code"], unique: true, whereClause: "code > 0")]
+        )
+        let result = CrossEngineStructureTranslator.translate(source, from: .postgresql, to: target)
+        #expect(result.snapshot.indexes.isEmpty)
+        #expect(result.notes.contains { $0.subject == "live_code" && $0.summary.contains("left out") })
+    }
+
+    @Test
+    func aSQLServerFilterIsNotWrittenInAnotherEnginesSQL() {
+        let source = snapshot(
+            columns: [column("code", "int")],
+            indexes: [index("live_code", ["code"], whereClause: "([code]>(0))")]
+        )
+        let result = CrossEngineStructureTranslator.translate(source, from: .mssql, to: .postgresql)
+        #expect(result.snapshot.indexes.isEmpty)
+        #expect(result.notes.contains { $0.subject == "live_code" && $0.reason.contains("([code]>(0))") })
+    }
+
     @Test
     func thePrimaryKeyIndexIsKeptForTheTargetToWrite() {
         let source = snapshot(

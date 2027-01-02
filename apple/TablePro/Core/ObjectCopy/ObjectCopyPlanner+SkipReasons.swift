@@ -5,8 +5,11 @@
 
 import Foundation
 
-// The reasons a plan gives for an object it leaves out.
+// The reasons a plan gives for an object it leaves out, or copies in part.
 extension ObjectCopyPlanner {
+    nonisolated static let partlyShownSource = String(
+        localized: "The source's login may not see all of this table, so the copy can lack columns, defaults, checks, keys or indexes."
+    )
     // Read from inside the scoped-driver closures, which run off the main actor.
     nonisolated static let missingInSource = String(localized: "Not found in the source.")
     nonisolated static let unreadable = String(localized: "Its structure could not be read.")

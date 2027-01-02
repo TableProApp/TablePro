@@ -178,6 +178,65 @@ final class CompareRunClaimTests: XCTestCase {
         XCTAssertEqual(session.actions.count, 0)
     }
 
+    func testATickGoesAwayWhenTheNextComparisonWouldDropTheObject() {
+        let session = makeSession()
+        let before = CompareReport(results: [result(name: "orders", status: .differs)])
+        session.report = before
+        session.setIncluded(true, for: before.results[0])
+
+        session.adoptActions(
+            for: CompareReport(results: [result(name: "orders", status: .onlyInTarget)]), replacing: before
+        )
+
+        XCTAssertTrue(session.actions.isEmpty)
+    }
+
+    func testATickStaysForADropThePersonChose() {
+        let session = makeSession()
+        let report = CompareReport(results: [result(name: "orders", status: .onlyInTarget)])
+        session.report = report
+        session.setIncluded(true, for: report.results[0])
+
+        session.adoptActions(for: report, replacing: report)
+
+        XCTAssertEqual(session.action(for: report.results[0]), .drop)
+    }
+
+    func testATickGoesAwayWhenTheChangeNowDropsAnotherColumn() {
+        let session = makeSession()
+        let before = CompareReport(results: [
+            result(name: "orders", status: .differs, changes: [.deleteColumn(column("a"))]),
+        ])
+        let after = { (names: [String]) in
+            CompareReport(results: [
+                self.result(name: "orders", status: .differs, changes: names.map { .deleteColumn(self.column($0)) }),
+            ])
+        }
+        session.report = before
+        session.setIncluded(true, for: before.results[0])
+
+        session.adoptActions(for: after(["a"]), replacing: before)
+        XCTAssertEqual(session.action(for: before.results[0]), .alter, "what it takes away was on screen")
+
+        session.adoptActions(for: after(["a", "b"]), replacing: before)
+        XCTAssertTrue(session.actions.isEmpty)
+    }
+
+    func testALoadedSetupTicksNothingThatTakesSomethingAway() {
+        let session = makeSession()
+        let report = CompareReport(results: [
+            result(name: "gone", status: .onlyInTarget),
+            result(name: "less", status: .differs, changes: [.deleteColumn(column("a"))]),
+            result(name: "more", status: .differs, changes: [.addColumn(column("a"))]),
+            result(name: "new", status: .onlyInSource),
+        ])
+        session.pendingSelection = Set(report.results.map(\.id))
+
+        session.adoptActions(for: report)
+
+        XCTAssertEqual(session.actions.values.sorted { $0.rawValue < $1.rawValue }, [.alter, .create])
+    }
+
     // MARK: - Failing
 
     /// The activity is idle again before the error is on screen, so the error remembers what it stopped.
@@ -296,10 +355,21 @@ final class CompareRunClaimTests: XCTestCase {
         )
     }
 
-    private func result(name: String) -> CompareObjectResult {
+    private func result(
+        name: String,
+        status: TableDiffStatus = .onlyInSource,
+        changes: [SchemaChange] = []
+    ) -> CompareObjectResult {
         CompareObjectResult(
-            identity: CompareObjectIdentity(kind: .table, schema: nil, name: name),
-            status: .onlyInSource
+            identity: CompareObjectIdentity(kind: .table, schema: nil, name: name), status: status, changes: changes
+        )
+    }
+
+    private func column(_ name: String) -> EditableColumnDefinition {
+        EditableColumnDefinition(
+            id: UUID(), name: name, dataType: "int", isNullable: true, defaultValue: nil,
+            autoIncrement: false, unsigned: false, comment: nil, collation: nil,
+            onUpdate: nil, charset: nil, extra: nil, isPrimaryKey: false
         )
     }
 

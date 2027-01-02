@@ -55,6 +55,7 @@ internal struct ObjectCopyPlanner {
         // Every scope is read and drafted before any index is named, because a table a later scope
         // replaces frees its index names for an earlier one: every drop runs before any create.
         var passes: [ScopePass] = []
+        var partlyShown: [ObjectCopySelection] = []
         var isStructureReadPinned = true
 
         for scope in Self.scopes(of: request) {
@@ -96,6 +97,9 @@ internal struct ObjectCopyPlanner {
                 sourceReads: sourceReads,
                 targetReads: targetReads,
                 skipped: &tableSkips
+            )
+            partlyShown += try await partlyShownTables(
+                drafts, endpoint: sourceEndpoint, connection: connections.source
             )
             passes.append(ScopePass(
                 scope: scope,
@@ -156,7 +160,9 @@ internal struct ObjectCopyPlanner {
             definitionSteps += built.steps
             recreated.formUnion(built.recreated)
         }
-        let triggerNotes = Self.triggerRemovalNotes(passes: passes, recreated: recreated)
+        let notes = Self.triggerRemovalNotes(passes: passes, recreated: recreated).merging(
+            partlyShown.map { ($0, Self.partlyShownSource) }, uniquingKeysWith: { "\($1) \($0)" }
+        )
 
         // Every source scope of a copy to a chosen target lands in the one schema that was chosen,
         // so the names its indexes take are allocated across scopes, not afresh for each.
@@ -181,7 +187,7 @@ internal struct ObjectCopyPlanner {
                 sourceEndpoint: pass.sourceEndpoint,
                 targetEndpoint: pass.targetEndpoint,
                 indexNames: &indexNames,
-                notes: triggerNotes
+                notes: notes
             )
             indexNamesByEndpoint[endpoint] = indexNames
         }
@@ -238,6 +244,19 @@ internal struct ObjectCopyPlanner {
             passes[index].drafts.sort { parentsFirst($0.selection, $1.selection) }
         }
         return parentsFirst
+    }
+
+    private func partlyShownTables(
+        _ drafts: [ObjectCopyTableDraft],
+        endpoint: DatabaseEndpoint,
+        connection: DatabaseConnection
+    ) async throws -> [ObjectCopySelection] {
+        let created = drafts.filter(\.writesStructure)
+        guard !created.isEmpty else { return [] }
+        let visibility = try await metadata.catalogVisibility(
+            for: endpoint, connection: connection, tables: created.map(\.read.table.name)
+        )
+        return created.filter { visibility.showsOnlyPart(of: $0.read.table.name) }.map(\.selection)
     }
 
     private func sourceTableReads(
