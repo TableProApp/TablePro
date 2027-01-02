@@ -90,6 +90,7 @@ pub mod terminal_abi;
 mod test_session;
 mod ui_model;
 pub mod window_abi;
+mod xlsx_import;
 
 pub use account::{
     AccessTokenInfo, AccountConfig, AccountListener, AccountService, AccountStateTag, AccountStatusInfo, AppClientTag,
@@ -363,6 +364,7 @@ pub use ui_model::{
     table_auto_refresh_interval_seconds, table_auto_refresh_intervals, table_auto_refresh_pause_has_note,
     transfer_outcome,
 };
+pub use xlsx_import::{XlsxImport, XlsxReadOptions, XlsxSheetRecord};
 
 use secrecy::{ExposeSecret, SecretString};
 

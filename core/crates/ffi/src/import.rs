@@ -128,18 +128,18 @@ pub struct CsvImport {
 
 // The last plan begun and the one ready to run, changed together so a slower plan never replaces a later one.
 #[derive(Default)]
-struct Plans {
-    last: u64,
-    ready: Option<Planned>,
+pub(crate) struct Plans {
+    pub(crate) last: u64,
+    pub(crate) ready: Option<Planned>,
 }
 
-struct Planned {
-    id: u64,
-    batch: Arc<WriteBatch>,
-    step_rows: Vec<Range<usize>>,
-    first_line: usize,
-    rows: usize,
-    gate: SaveGate,
+pub(crate) struct Planned {
+    pub(crate) id: u64,
+    pub(crate) batch: Arc<WriteBatch>,
+    pub(crate) step_rows: Vec<Range<usize>>,
+    pub(crate) first_line: usize,
+    pub(crate) rows: usize,
+    pub(crate) gate: SaveGate,
 }
 
 #[uniffi::export]
@@ -405,7 +405,7 @@ fn plan_file(
     })))
 }
 
-fn read_file(path: &str) -> Result<Vec<u8>, CoreError> {
+pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CoreError> {
     let path = PathBuf::from(path);
     let unreadable = |error: std::io::Error| {
         let mut failed = CoreError::failed("import.unreadable", format!("{}: {error}", path.display()));
@@ -440,7 +440,7 @@ fn read_error(error: ImportError) -> CoreError {
     CoreError::failed(code, error.to_string())
 }
 
-fn with_time_for(options: CallOptions, statements: usize) -> CallOptions {
+pub(crate) fn with_time_for(options: CallOptions, statements: usize) -> CallOptions {
     let extra = TIME_PER_STATEMENT.saturating_mul(u32::try_from(statements).unwrap_or(u32::MAX));
     CallOptions::new(
         options.deadline().map(|deadline| deadline + extra),
@@ -448,7 +448,7 @@ fn with_time_for(options: CallOptions, statements: usize) -> CallOptions {
     )
 }
 
-fn safe_mode_changed() -> CoreError {
+pub(crate) fn safe_mode_changed() -> CoreError {
     CoreError::failed(
         "import.safe_mode_changed",
         "the connection's Safe Mode changed after the import was planned",
@@ -456,7 +456,7 @@ fn safe_mode_changed() -> CoreError {
 }
 
 // As the Linux import words a failure: by the lines of the file the failed statement held.
-fn failed(error: &OperationError, planned: &Planned) -> CsvImportOutcome {
+pub(crate) fn failed(error: &OperationError, planned: &Planned) -> CsvImportOutcome {
     let info = || CoreError::from(error).into_info();
     let lines = |step: usize| {
         planned.step_rows.get(step).map(|rows| LineSpan {
@@ -513,7 +513,7 @@ fn line(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
-async fn blocking<T, F>(tasks: &Tasks, work: F) -> Result<T, CoreError>
+pub(crate) async fn blocking<T, F>(tasks: &Tasks, work: F) -> Result<T, CoreError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, CoreError> + Send + 'static,
