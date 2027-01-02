@@ -203,8 +203,10 @@ const CLICKHOUSE_FUNCTIONS: &[&str] = &[
 
 const CLICKHOUSE_FAMILIES: &[&str] = &["azureblobstorage", "iceberg", "deltalake", "hudi", "paimon"];
 
-// StarRocks reads external object storage through the FILES table function. LOAD is caught as a first-word keyword.
-const STARROCKS_FUNCTIONS: &[&str] = &["files"];
+// StarRocks reaches outside the database through the FILES table function, TO_FILE (a file on object storage) and
+// the AI functions. LOAD is caught as a first-word keyword.
+const STARROCKS_FUNCTIONS: &[&str] = &["files", "to_file"];
+const STARROCKS_FAMILIES: &[&str] = &["ai_"];
 
 // Oracle's packages that open a file, a connection or a program on the server, beyond FILESYSTEM_NAMES. A `*` ends the
 // name of a family.
@@ -627,7 +629,7 @@ fn calls_outside(part: &[Code<'_>], index: usize, grammar: SqlGrammar, selected:
         || match grammar {
             SqlGrammar::DuckDb => is(name, DUCKDB_FUNCTIONS) || starts_with_any(name, DUCKDB_FAMILIES),
             SqlGrammar::ClickHouse => is(name, CLICKHOUSE_FUNCTIONS) || starts_with_any(name, CLICKHOUSE_FAMILIES),
-            SqlGrammar::StarRocks => is(name, STARROCKS_FUNCTIONS),
+            SqlGrammar::StarRocks => is(name, STARROCKS_FUNCTIONS) || starts_with_any(name, STARROCKS_FAMILIES),
             _ => false,
         };
     listed && !declares_columns(part, index)
