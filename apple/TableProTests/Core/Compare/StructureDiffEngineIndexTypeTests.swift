@@ -65,6 +65,53 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(source.droppingKeyOrder().indexes.first?.toPlugin().ddlMethodAndKeys == nil)
         #expect(source.droppingKeyOrder().indexes.first?.toPlugin().descendingColumns == nil)
         #expect(target.droppingKeyOrder() == target)
+        #expect(StructureDiffEngine().compareTable(source: target, target: source.droppingKeyOrder()).status == .identical)
+    }
+
+    private static func index(_ type: String, _ columns: [String], filter: String? = nil, name: String = "ix")
+        -> EditableIndexDefinition {
+        EditableIndexDefinition(
+            id: UUID(), name: name, columns: columns, type: .init(rawValue: type), isUnique: false, isPrimary: false,
+            comment: nil, whereClause: filter
+        )
+    }
+
+    private static func changes(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Int {
+        StructureDiffEngine().indexChanges(source: [source], target: [target]).changes.count
+    }
+
+    @Test("A clustered columnstore index is the same whatever columns the table has, and no columnstore has an order")
+    func columnstoreColumns() {
+        let clustered = "CLUSTERED COLUMNSTORE", nonclustered = "NONCLUSTERED COLUMNSTORE"
+        #expect(Self.changes(Self.index(clustered, ["a", "b"]), Self.index(clustered, ["a"])) == 0)
+        #expect(Self.changes(Self.index(nonclustered, ["a", "b"]), Self.index(nonclustered, ["b", "a"])) == 0)
+        #expect(Self.changes(Self.index(nonclustered, ["a", "b"]), Self.index(nonclustered, ["a"])) == 2)
+        #expect(Self.changes(Self.index("NONCLUSTERED", ["a", "b"]), Self.index("NONCLUSTERED", ["b", "a"])) == 2)
+    }
+
+    @Test("An index whose filter one login can't read is left as it is, with the reason")
+    func unreadFilterIsNotCompared() {
+        let unread = String(localized: "Can't be read with this login")
+        let read = Self.index("NONCLUSTERED", ["a"], filter: "([a]>(0))")
+        let hidden = Self.index("NONCLUSTERED", ["a"], filter: unread)
+        for (source, target) in [(read, hidden), (hidden, read)] {
+            let outcome = StructureDiffEngine().indexChanges(source: [source], target: [target])
+            #expect(outcome.changes.isEmpty)
+            #expect(outcome.notes.count == 1)
+            #expect(outcome.notes.first?.contains("ix") == true)
+        }
+        #expect(Self.changes(Self.index("NONCLUSTERED", ["a"]), hidden) == 2)
+        #expect(Self.changes(read, Self.index("NONCLUSTERED", ["a"], filter: "([a]>(1))")) == 2)
+    }
+
+    @Test("Two indexes alike but for filters nobody can read pair by name")
+    func unreadFiltersPairByName() {
+        let unread = String(localized: "Can't be read with this login")
+        let source = [Self.index("NONCLUSTERED", ["a"], filter: "x", name: "i1"), Self.index("NONCLUSTERED", ["a"], filter: "y", name: "i2")]
+        let target = [Self.index("NONCLUSTERED", ["a"], filter: unread, name: "i2"), Self.index("NONCLUSTERED", ["a"], filter: unread, name: "i1")]
+        let outcome = StructureDiffEngine().indexChanges(source: source, target: target)
+        #expect(outcome.changes.isEmpty)
+        #expect(outcome.notes.count == 2)
     }
 
     @Test("Where NULL goes is a difference too, read from PostgreSQL's own text whatever schema it names")
@@ -79,6 +126,9 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(changes(last, plain) == 2)
         #expect(changes(last, lastElsewhere) == 0)
         #expect(changes(last, unread) == 0)
+        let uncut = Self.snapshot(descending: ["b"], spelling: "USING btree (a, b DESC NULLS LAST, c)")
+        #expect(uncut.indexes.first?.keyNullsOrder == nil)
+        #expect(changes(last, uncut) == 0)
         #expect(TableDefinitionRenderer.indexLines(for: last.indexes)
             == ["INDEX items_ab (a, b DESC NULLS LAST) USING NONCLUSTERED"])
     }

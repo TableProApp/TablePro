@@ -31,7 +31,7 @@ internal struct SyncSafetyClassifier {
                 severity: .refusedByDefault,
                 explanation: String(localized: "Changing the primary key rebuilds the table and can fail on duplicate values.")
             )]
-        case .deleteIndex(let index):
+        case .deleteIndex(let index), .modifyIndex(let index, _):
             return [SyncHazard(
                 kind: .tableRebuild,
                 severity: .warning,
@@ -79,7 +79,7 @@ internal struct SyncSafetyClassifier {
                     localized: "Converting the table's character set rewrites every text column and loses characters the new one cannot hold."
                 )
             )]
-        case .deleteForeignKey, .addForeignKey, .modifyForeignKey, .addColumn, .addIndex, .modifyIndex,
+        case .deleteForeignKey, .addForeignKey, .modifyForeignKey, .addColumn, .addIndex,
              .modifyTableComment, .modifyTableCharacterSet, .modifyAutoIncrement:
             return []
         }

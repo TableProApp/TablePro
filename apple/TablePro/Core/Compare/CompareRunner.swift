@@ -346,17 +346,24 @@ internal struct CompareRunner {
         var sourceSnapshots = sourceTables.compactMap {
             $0.sourceSnapshot?.droppingCatalogSpellings(ownSchema: context.source.schema)
         }
-        var notice: CompareNotice?
-        if sourceSnapshots.contains(where: \.hasDescendingKeys),
-           try await metadataService.ignoresKeyOrder(context.target, connection: context.targetConnection) {
-            sourceSnapshots = sourceSnapshots.map { $0.droppingKeyOrder() }
-            notice = CompareNotice(
-                title: String(localized: "Index Order Not Compared"),
-                detail: String(localized: "The target's server doesn't store DESC in an index, so an index that differs only in that counts as equal.")
-            )
-        }
-        let targetSnapshots = targetTables.compactMap {
+        var targetSnapshots = targetTables.compactMap {
             $0.snapshot?.droppingCatalogSpellings(ownSchema: context.target.schema)
+        }
+        var notice: CompareNotice?
+        if (sourceSnapshots + targetSnapshots).contains(where: \.hasDescendingKeys) {
+            async let sourceOrder = metadataService.keyOrderStorage(context.source, connection: context.sourceConnection)
+            async let targetOrder = metadataService.keyOrderStorage(context.target, connection: context.targetConnection)
+            if try await !CompareSyncEngineFamily.comparesKeyOrder(sourceOrder, targetOrder) {
+                sourceSnapshots = sourceSnapshots.map { $0.droppingKeyOrder() }
+                targetSnapshots = targetSnapshots.map { $0.droppingKeyOrder() }
+                notice = CompareNotice(
+                    title: String(localized: "Index Order Not Compared"),
+                    detail: String(localized: """
+                        One of the two servers doesn't store DESC in an index, or isn't known to. Indexes that differ only \
+                        in that count as equal, and the script writes them ascending.
+                        """)
+                )
+            }
         }
 
         let options = session.structureOptions

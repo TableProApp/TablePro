@@ -151,7 +151,7 @@ internal struct SchemaSyncScriptBuilder {
     ) throws -> [SyncStatement] {
         let generator = SchemaStatementGenerator(tableName: relation, schema: targetSchema, pluginDriver: targetDriver)
         var statements: [SyncStatement] = []
-        for change in SchemaChangeOrdering.sorted(changes) {
+        for change in SchemaChangeOrdering.sorted(generator.replacingIndexesInOneStatement(changes)) {
             let hazards = classifier.hazards(for: change, typeFamily: targetTypeFamily) + additionalHazards(change)
             let generated = try generator.generate(changes: [change])
             for statement in generated {

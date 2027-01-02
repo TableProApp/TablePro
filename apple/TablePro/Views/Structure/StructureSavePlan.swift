@@ -18,6 +18,15 @@ internal enum StructureSavePlan {
             prepared.scriptStatements
         }
     }
+
+    static func warning(for changes: [SchemaChange]) -> String? {
+        let changesIndex = changes.contains { if case .modifyIndex = $0 { true } else { false } }
+        guard changesIndex else { return nil }
+        return String(localized: """
+            Changing an index creates it again. A setting this tab doesn't show, such as its tablespace, filegroup or \
+            compression, isn't kept.
+            """)
+    }
 }
 
 internal extension StructureEditingSession {
@@ -86,7 +95,9 @@ internal extension StructureEditingSession {
         case .alter:
             let triggerStatements = await stagedTriggerStatements()
             guard mayPresentPreview(on: coordinator) else { return }
-            coordinator.presentChangeReview(plan.displayStatements + triggerStatements)
+            coordinator.presentChangeReview(
+                plan.displayStatements + triggerStatements, warning: StructureSavePlan.warning(for: changes)
+            )
         case .rebuild(let prepared):
             coordinator.tableRebuildRequest = TableRebuildReviewRequest(
                 tableName: prepared.tableName,

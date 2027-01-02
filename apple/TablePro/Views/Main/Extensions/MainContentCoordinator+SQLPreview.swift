@@ -56,9 +56,15 @@ extension MainContentCoordinator {
     }
 
     // All are written each time, so one review's failure or rows never show with the next one's statements.
-    func presentChangeReview(_ statements: [String], changes: ChangeReview? = nil, failure: String? = nil) {
+    func presentChangeReview(
+        _ statements: [String],
+        changes: ChangeReview? = nil,
+        warning: String? = nil,
+        failure: String? = nil
+    ) {
         toolbarState.previewStatements = statements
         toolbarState.previewChanges = changes
+        toolbarState.previewWarning = warning
         toolbarState.previewFailure = failure
         activeSheet = .sqlPreview
     }

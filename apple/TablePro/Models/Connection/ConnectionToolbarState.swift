@@ -169,6 +169,9 @@ final class ConnectionToolbarState: ObservableObject {
     /// Why some or all of the statements couldn't be built. Such a review offers no Save Changes.
     @Published var previewFailure: String?
 
+    // What the statements do that their text doesn't say.
+    @Published var previewWarning: String?
+
     // MARK: - Initialization
 
     init() {}

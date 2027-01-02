@@ -91,15 +91,19 @@ internal extension StructureDiffEngine {
         var notes: [String] = []
 
         for index in sourceIndexes {
-            let signature = indexSignature(index)
-            let nullsOrder = index.keyNullsOrder
-            guard let position = remaining.firstIndex(where: {
-                indexSignature($0) == signature && Self.agree(nullsOrder, $0.keyNullsOrder)
-            }) else {
+            let position = remaining.firstIndex { options.matchKey($0.name) == options.matchKey(index.name) && sameIndex(index, $0) }
+                ?? remaining.firstIndex { sameIndex(index, $0) }
+            guard let position else {
                 changes.append(.addIndex(index.besideItsTable()))
                 continue
             }
             let matched = remaining.remove(at: position)
+            if index.hasUnreadFilter || matched.hasUnreadFilter {
+                notes.append(String(
+                    format: String(localized: "The filter of index %@ could not be read, so it was not compared."),
+                    index.name
+                ))
+            }
             guard options.matchKey(matched.name) != options.matchKey(index.name) else { continue }
             notes.append(String(
                 format: String(localized: "Index %@ matches %@ on the target but the names differ."),
@@ -110,6 +114,13 @@ internal extension StructureDiffEngine {
             changes.append(.deleteIndex(index))
         }
         return MemberOutcome(changes: changes, notes: notes)
+    }
+
+    private func sameIndex(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
+        let bothFiltered = source.whereClause?.isEmpty == false && target.whereClause?.isEmpty == false
+        let comparesFilter = !bothFiltered || !(source.hasUnreadFilter || target.hasUnreadFilter)
+        return indexSignature(source, comparesFilter: comparesFilter) == indexSignature(target, comparesFilter: comparesFilter)
+            && Self.agree(source.keyNullsOrder, target.keyNullsOrder)
     }
 
     // A side that doesn't say its order is no difference.
@@ -239,15 +250,24 @@ private extension StructureDiffEngine {
         return parts.joined(separator: "\u{1F}")
     }
 
+    // A clustered columnstore index holds every column of its table, and no columnstore index has a key with an order.
+    func indexKey(_ index: EditableIndexDefinition) -> String {
+        switch index.type.rawValue {
+        case "CLUSTERED COLUMNSTORE": ""
+        case "NONCLUSTERED COLUMNSTORE": index.columns.map { options.matchKey($0) }.sorted().joined(separator: "\u{1F}")
+        default: options.columnListKey(index.columns)
+        }
+    }
+
     /// `INCLUDE` columns are compared on their own: they are stored in the index without being part
     /// of its key, so `(a) INCLUDE (b)` and `(a, b)` are different indexes.
-    func indexSignature(_ index: EditableIndexDefinition) -> String {
+    func indexSignature(_ index: EditableIndexDefinition, comparesFilter: Bool) -> String {
         var parts: [String] = [
-            options.columnListKey(index.columns),
+            indexKey(index),
             options.columnListKey(index.columns.filter(index.descendingColumns.contains)),
             String(index.isUnique),
             options.matchKey(index.type.rawValue),
-            options.normalizedText(index.whereClause) ?? "",
+            comparesFilter ? options.normalizedText(index.whereClause) ?? "" : "",
             options.columnListKey(index.includedColumns)
         ]
         let prefixes = index.columnPrefixes

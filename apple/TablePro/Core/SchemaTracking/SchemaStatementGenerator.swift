@@ -349,6 +349,16 @@ struct SchemaStatementGenerator {
         }
     }
 
+    // For a script written change by change. Pairs only what the driver replaces in one statement, and only while no
+    // column changes: the drop belongs before the column work and the add after it.
+    func replacingIndexesInOneStatement(_ changes: [SchemaChange]) -> [SchemaChange] {
+        guard !changes.contains(where: Self.changesColumns) else { return changes }
+        return Self.replacingIndexesInPlace(changes).flatMap { change -> [SchemaChange] in
+            guard case .modifyIndex(let old, let new) = change, modifyIndexSQL(old: old, new: new) == nil else { return [change] }
+            return [.deleteIndex(old), .addIndex(new)]
+        }
+    }
+
     // MARK: - Statement Generation
 
     private func generateStatements(for change: SchemaChange) throws -> [SchemaStatement] {

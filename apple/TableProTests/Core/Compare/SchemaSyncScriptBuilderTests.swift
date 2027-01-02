@@ -13,6 +13,7 @@ import XCTest
 private final class StubSyncDriver: PluginDriverStub, @unchecked Sendable {
     var createTableStatements: [String]?
     var modifyColumnSQL: String?
+    var replacesIndexesInPlace = false
 
     func execute(query: String) async throws -> PluginQueryResult {
         PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
@@ -52,6 +53,10 @@ private final class StubSyncDriver: PluginDriverStub, @unchecked Sendable {
 
     func generateDropIndexSQL(table: String, indexName: String) -> String? {
         "DROP INDEX \(indexName) ON \(table)"
+    }
+
+    func generateModifyIndexSQL(table: String, oldIndexName: String, newIndex: PluginIndexDefinition) -> String? {
+        replacesIndexesInPlace ? "ALTER TABLE \(table) DROP INDEX \(oldIndexName), ADD INDEX \(newIndex.name)" : nil
     }
 
     func generateAddForeignKeySQL(table: String, fk: PluginForeignKeyDefinition) -> String? {
@@ -252,6 +257,36 @@ final class SchemaSyncScriptBuilderTests: XCTestCase {
             }
         }
         XCTAssertEqual(positions, positions.sorted(), "changes must be emitted in dependency-safe order")
+    }
+
+    // In two statements, an add the server refuses leaves the table without the index.
+    func testAnIndexIsReplacedInOneStatementWhereTheDriverCan() throws {
+        func index(_ columns: [String], _ name: String = "ix") -> EditableIndexDefinition {
+            EditableIndexDefinition(
+                id: UUID(), name: name, columns: columns, type: .btree, isUnique: false, isPrimary: false, comment: nil
+            )
+        }
+        func script(_ extra: [SchemaChange] = []) throws -> [SyncStatement] {
+            try builder.build(
+                operations: [.alterTable(name: "t", schema: nil, changes: [
+                    .addIndex(index(["b"])), .addIndex(index(["c"], "other")), .deleteIndex(index(["a"]))
+                ] + extra)],
+                foreignKeysByTable: [:]
+            )
+        }
+        let apart = ["DROP INDEX ix ON t", "CREATE INDEX ix ON t", "CREATE INDEX other ON t"]
+        XCTAssertEqual(try script().map(\.sql), apart)
+
+        driver.replacesIndexesInPlace = true
+        let replaced = try script()
+        XCTAssertEqual(replaced.map(\.sql), ["ALTER TABLE t DROP INDEX ix, ADD INDEX ix", "CREATE INDEX other ON t"])
+        XCTAssertEqual(replaced.first?.hazards.map(\.kind), [.tableRebuild])
+
+        var column = EditableColumnDefinition.placeholder()
+        column.name = "b"
+        XCTAssertEqual(
+            try script([.addColumn(column)]).map(\.sql), [apart[0], "ALTER TABLE t ADD b", apart[1], apart[2]]
+        )
     }
 
     // MARK: - Hazards

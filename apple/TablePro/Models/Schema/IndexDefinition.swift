@@ -190,53 +190,6 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
         catalogPredicate = nil
     }
 
-    // PostgreSQL's `NULLS FIRST` or `NULLS LAST` beside each key, which no field holds. Nil without its spelling.
-    var keyNullsOrder: [String]? {
-        guard let ddlMethodAndKeys else { return nil }
-        let parts = ddlMethodAndKeys.contains(" NULLS ") ? spelledKeyParts : []
-        return columns.indices.map { Self.nullsOrder(of: parts[safe: $0] ?? "") }
-    }
-
-    // What the server's spelling says and no field does, such as `COLLATE "C"`, `NULLS LAST` or an operator class.
-    // `edited` is written from its fields and would lose it. Another type has other operator classes, and no order.
-    func clausesLost(by edited: EditableIndexDefinition) -> [String] {
-        guard let ddlMethodAndKeys, edited.ddlMethodAndKeys == nil, edited.type == type else { return [] }
-        var clauses = zip(columns, spelledKeyParts)
-            .filter { column, _ in edited.columns.contains(column) }
-            .map { clause(besides: $0, in: $1) }
-        if edited.isUnique, ddlMethodAndKeys.contains(") NULLS NOT DISTINCT") { clauses.append("NULLS NOT DISTINCT") }
-        return clauses.filter { !$0.isEmpty }
-    }
-
-    private func clause(besides column: String, in part: String) -> String {
-        let nullsOrder = Self.nullsOrder(of: part)
-        let body = String(part.dropLast(nullsOrder.count)).trimmingCharacters(in: .whitespaces)
-        let sorted = SQLIndexKeyList.withoutSortOrder(body, lexicalFeatures: spellingFeatures)
-        let doubled = column.replacingOccurrences(of: "\"", with: "\"\"", options: .literal)
-        let names = expressions.contains(column) ? [] : [column, "\"\(doubled)\"", "`\(column)`", "[\(column)]"]
-        let name = names.first { sorted.range(of: "\($0) ", options: [.anchored, .caseInsensitive]) != nil }
-        let beside = name.map { sorted.dropFirst($0.count).trimmingCharacters(in: .whitespaces) } ?? ""
-        return [beside, nullsOrder].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    private static func nullsOrder(of part: String) -> String {
-        ["NULLS FIRST", "NULLS LAST"].first { part.hasSuffix(" \($0)") } ?? ""
-    }
-
-    private var spelledKeyParts: [String] {
-        guard let ddlMethodAndKeys,
-              let parts = SQLIndexKeyList.statement(ddlMethodAndKeys, lexicalFeatures: spellingFeatures)?.keyParts,
-              parts.count == columns.count else { return [] }
-        return parts
-    }
-
-    // PostgreSQL's spelling starts with the access method, MySQL's and SQLite's with the keys.
-    private var spellingFeatures: SQLLexicalFeatures {
-        ddlMethodAndKeys?.hasPrefix("USING ") == true
-            ? [.escapeStringPrefix, .taggedDollarQuotes]
-            : [.backtickQuotes, .bracketQuotedIdentifiers]
-    }
-
     // For a server that reads `DESC` and keeps every key ascending.
     mutating func dropKeyOrder() {
         guard !descendingColumns.isEmpty else { return }

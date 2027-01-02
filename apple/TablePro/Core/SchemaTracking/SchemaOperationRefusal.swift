@@ -47,7 +47,12 @@ internal enum SchemaOperationRefusal {
     // An index deleted and another added under its name is a new index, with an identity of its own.
     private static func lostClauses(old: EditableIndexDefinition, new: EditableIndexDefinition) -> String? {
         guard old.id == new.id else { return nil }
-        let clauses = old.clausesLost(by: new)
+        guard let clauses = old.clausesLost(by: new) else {
+            return String(
+                format: String(localized: "Index %@ may have options TablePro can't read. Changing it here could lose them, so change it in SQL instead."),
+                old.name
+            )
+        }
         guard !clauses.isEmpty else { return nil }
         return String(
             format: String(localized: "Index %1$@ uses %2$@. Changing it here would lose that, so change it in SQL instead."),
