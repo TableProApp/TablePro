@@ -1,7 +1,7 @@
 use tablepro_core::column::{ColumnDefault, ColumnInfo};
 use tablepro_core::ddl::{ColumnVisibility, IdentityStyle, ReferentialAction, TableDefinition};
 use tablepro_core::dialect::KeysetDirection;
-use tablepro_core::meta::{IndexKey, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate};
+use tablepro_core::meta::{IndexKey, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate, TableRef};
 use tablepro_core::statement::{BoundParam, ParamType, StatementBuilder};
 use tablepro_core::value::Temporal;
 use tablepro_core::{Connection, RowLimit, Value, WorkspaceSettings};
