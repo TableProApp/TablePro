@@ -3070,6 +3070,16 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -13028,6 +13038,61 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_display_as_detect_timestamp_unit(RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_display_as_embedded_json(RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_display_as_unix_timestamp(RustBuffer @text,RustBuffer @unit,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_display_as_uuid_bytes(RustBuffer @bytes,sbyte @swappedTime,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_display_as_uuid_text(RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_func_connect_engine(RustBuffer @options,RustBuffer @password,RustBuffer @forwarder,RustBuffer @cancel
     );
 
@@ -14657,6 +14722,61 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_range(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_display_as_detect_timestamp_unit(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_display_as_embedded_json(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_display_as_unix_timestamp(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_display_as_uuid_bytes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_display_as_uuid_text(
     );
 
     #if NET8_0_OR_GREATER
@@ -24194,6 +24314,36 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_range();
             if (checksum != 13898) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_range` checksum `13898`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_display_as_detect_timestamp_unit();
+            if (checksum != 21362) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_display_as_detect_timestamp_unit` checksum `21362`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_display_as_embedded_json();
+            if (checksum != 1628) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_display_as_embedded_json` checksum `1628`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_display_as_unix_timestamp();
+            if (checksum != 61483) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_display_as_unix_timestamp` checksum `61483`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_display_as_uuid_bytes();
+            if (checksum != 57732) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_display_as_uuid_bytes` checksum `57732`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_display_as_uuid_text();
+            if (checksum != 13740) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_display_as_uuid_text` checksum `13740`, library returned `{checksum}`");
             }
         }
         {
@@ -52608,6 +52758,39 @@ class FfiConverterTypeDiagramZoomLevels: FfiConverterRustBuffer<DiagramZoomLevel
             FfiConverterDouble.INSTANCE.Write(value.Min, stream);
             FfiConverterDouble.INSTANCE.Write(value.Max, stream);
             FfiConverterDouble.INSTANCE.Write(value.Detail, stream);
+    }
+}
+
+
+
+/// <summary>
+/// A labelled Display As output entry exposed over FFI.
+/// </summary>
+internal record DisplayAsEntryRecord (
+    string Label, 
+    string Value
+) {
+}
+
+class FfiConverterTypeDisplayAsEntryRecord: FfiConverterRustBuffer<DisplayAsEntryRecord> {
+    public static FfiConverterTypeDisplayAsEntryRecord INSTANCE = new FfiConverterTypeDisplayAsEntryRecord();
+
+    public override DisplayAsEntryRecord Read(BigEndianStream stream) {
+        return new DisplayAsEntryRecord(
+            Label: FfiConverterString.INSTANCE.Read(stream),
+            Value: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DisplayAsEntryRecord value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Label)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Value);
+    }
+
+    public override void Write(DisplayAsEntryRecord value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Label, stream);
+            FfiConverterString.INSTANCE.Write(value.Value, stream);
     }
 }
 
@@ -89367,6 +89550,51 @@ class FfiConverterTypeTimeoutPhaseTag: FfiConverterRustBuffer<TimeoutPhaseTag> {
 
 
 
+/// <summary>
+/// Supported Unix epoch units exposed over FFI.
+/// </summary>
+internal enum TimestampUnitTag: int {
+    Seconds,
+    Milliseconds,
+    Microseconds,
+    Nanoseconds
+}
+
+class FfiConverterTypeTimestampUnitTag: FfiConverterRustBuffer<TimestampUnitTag> {
+    public static FfiConverterTypeTimestampUnitTag INSTANCE = new FfiConverterTypeTimestampUnitTag();
+
+    public override TimestampUnitTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return TimestampUnitTag.Seconds;
+            case 2: return TimestampUnitTag.Milliseconds;
+            case 3: return TimestampUnitTag.Microseconds;
+            case 4: return TimestampUnitTag.Nanoseconds;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTimestampUnitTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(TimestampUnitTag value) {
+        return 4;
+    }
+
+    public override void Write(TimestampUnitTag value, BigEndianStream stream) {
+        switch (value) {
+            case TimestampUnitTag.Seconds: stream.WriteInt(1); break;
+            case TimestampUnitTag.Milliseconds: stream.WriteInt(2); break;
+            case TimestampUnitTag.Microseconds: stream.WriteInt(3); break;
+            case TimestampUnitTag.Nanoseconds: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTimestampUnitTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal enum TlsFailureTag: int {
     UnknownIssuer,
     NameMismatch,
@@ -98823,6 +99051,37 @@ class FfiConverterOptionalTypeTimeoutPhaseTag: FfiConverterRustBuffer<TimeoutPha
 
 
 
+class FfiConverterOptionalTypeTimestampUnitTag: FfiConverterRustBuffer<TimestampUnitTag?> {
+    public static FfiConverterOptionalTypeTimestampUnitTag INSTANCE = new FfiConverterOptionalTypeTimestampUnitTag();
+
+    public override TimestampUnitTag? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeTimestampUnitTag.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TimestampUnitTag? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeTimestampUnitTag.INSTANCE.AllocationSize((TimestampUnitTag)value);
+        }
+    }
+
+    public override void Write(TimestampUnitTag? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeTimestampUnitTag.INSTANCE.Write((TimestampUnitTag)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeTlsFailureTag: FfiConverterRustBuffer<TlsFailureTag?> {
     public static FfiConverterOptionalTypeTlsFailureTag INSTANCE = new FfiConverterOptionalTypeTlsFailureTag();
 
@@ -101229,6 +101488,52 @@ class FfiConverterSequenceTypeDiagramTableInfo: FfiConverterRustBuffer<DiagramTa
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeDiagramTableInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDisplayAsEntryRecord: FfiConverterRustBuffer<DisplayAsEntryRecord[]> {
+    public static FfiConverterSequenceTypeDisplayAsEntryRecord INSTANCE = new FfiConverterSequenceTypeDisplayAsEntryRecord();
+
+    public override DisplayAsEntryRecord[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DisplayAsEntryRecord[length];
+        var readFn = FfiConverterTypeDisplayAsEntryRecord.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DisplayAsEntryRecord[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDisplayAsEntryRecord.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DisplayAsEntryRecord[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDisplayAsEntryRecord.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
@@ -112534,6 +112839,62 @@ internal static class CoreMethods {
         return FfiConverterTypeDiagramZoomLevels.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_range( ref _status)
+));
+    }
+
+
+    /// <summary>
+    /// Guesses a Unix timestamp's unit from an integer string.
+    /// </summary>
+    public static TimestampUnitTag? DisplayAsDetectTimestampUnit(string @text) {
+        return FfiConverterOptionalTypeTimestampUnitTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_display_as_detect_timestamp_unit(FfiConverterString.INSTANCE.Lower(@text), ref _status)
+));
+    }
+
+
+    /// <summary>
+    /// Finds and pretty-prints JSON embedded in text (whole object/array, escaped JSON string, or prose).
+    /// </summary>
+    public static string? DisplayAsEmbeddedJson(string @text) {
+        return FfiConverterOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_display_as_embedded_json(FfiConverterString.INSTANCE.Lower(@text), ref _status)
+));
+    }
+
+
+    /// <summary>
+    /// Formats an integer Unix timestamp string as ISO-8601 UTC in the requested unit.
+    /// </summary>
+    public static string? DisplayAsUnixTimestamp(string @text, TimestampUnitTag @unit) {
+        return FfiConverterOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_display_as_unix_timestamp(FfiConverterString.INSTANCE.Lower(@text), FfiConverterTypeTimestampUnitTag.INSTANCE.Lower(@unit), ref _status)
+));
+    }
+
+
+    /// <summary>
+    /// Formats UUID forms from 16 raw bytes. When `swapped_time` is true, interprets bytes in MySQL
+    /// `UUID_TO_BIN(u, 1)` order. Empty if `bytes.len() != 16`.
+    /// </summary>
+    public static DisplayAsEntryRecord[] DisplayAsUuidBytes(byte[] @bytes, bool @swappedTime) {
+        return FfiConverterSequenceTypeDisplayAsEntryRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_display_as_uuid_bytes(FfiConverterByteArray.INSTANCE.Lower(@bytes), FfiConverterBoolean.INSTANCE.Lower(@swappedTime), ref _status)
+));
+    }
+
+
+    /// <summary>
+    /// Formats UUID forms from text (hyphenated, compact, braced, or URN). Empty if not a UUID.
+    /// </summary>
+    public static DisplayAsEntryRecord[] DisplayAsUuidText(string @text) {
+        return FfiConverterSequenceTypeDisplayAsEntryRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_display_as_uuid_text(FfiConverterString.INSTANCE.Lower(@text), ref _status)
 ));
     }
 
