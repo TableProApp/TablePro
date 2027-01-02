@@ -1,5 +1,5 @@
 import Foundation
-import TableProSQLGrammar
+@testable import TableProSQLGrammar
 import Testing
 
 struct SQLOutsideReachStatementTests {
@@ -10,6 +10,43 @@ struct SQLOutsideReachStatementTests {
 
     private static func reaches(_ sql: String, _ engine: String = "DuckDB") -> Bool {
         classify(sql, engine).reachesFilesystemOrExecutesCode
+    }
+
+    private static let starRocksServer = SQLSessionLexicalFacts(
+        determined: SQLLexicalProfile.mySQLServerFacts, enabled: []
+    )
+
+    private static func reachesOnStarRocks(_ sql: String, _ engine: String) -> Bool {
+        let readings = SQLLexicalReadings.resolve(databaseTypeId: engine, declared: nil, session: starRocksServer)
+        return SQLStatementClassifier.classify(sql, databaseTypeId: engine, readings: readings)
+            .reachesFilesystemOrExecutesCode
+    }
+
+    @Test("StarRocks' file and AI functions, and a hint that sets a variable, reach outside", arguments: [
+        "SELECT * FROM FILES('path' = 's3://bucket/x.parquet', 'format' = 'parquet')",
+        "SELECT * FROM files ('path' = 's3://bucket/x')",
+        "INSERT INTO FILES('path' = 's3://bucket/x') SELECT 1",
+        "SELECT to_file(a) FROM t",
+        "SELECT ai_query('model', a) FROM t",
+        "SELECT /*+ SET_USER_VARIABLE(@x = 1) */ @x",
+    ])
+    func starRocksReachesOutside(sql: String) {
+        #expect(Self.reaches(sql, "StarRocks"))
+        #expect(Self.reachesOnStarRocks(sql, "StarRocks"))
+        #expect(Self.reachesOnStarRocks(sql, "MySQL"))
+        #expect(!Self.reaches(sql, "MySQL"))
+    }
+
+    @Test("Names and hints like them on StarRocks stay inside", arguments: [
+        "SELECT files FROM notes",
+        "SELECT * FROM notes WHERE files > 1",
+        "SELECT /*+ SET_VAR(query_timeout = 5) */ 1",
+        "SELECT 1 -- set_user_variable in a note",
+        "SELECT '/*+ SET_USER_VARIABLE(@x = 1) */'",
+    ])
+    func starRocksStaysInside(sql: String) {
+        #expect(!Self.reachesOnStarRocks(sql, "StarRocks"))
+        #expect(!Self.reachesOnStarRocks(sql, "MySQL"))
     }
 
     @Test("A DuckDB statement that loads code, writes a file or reaches a service does so whatever its first word", arguments: [

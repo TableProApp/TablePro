@@ -35,6 +35,7 @@ extension SQLStatementTiering {
             "REMOTE", "REMOTESECURE", "MYSQL", "POSTGRESQL", "MONGODB", "REDIS", "SQLITE", "JDBC", "ODBC", "EXECUTABLE",
             "ARROWFLIGHT", "YTSAURUS"
         ],
+        starRocks: ["FILES", "TO_FILE"],
         // SurrealQL runs `function() { ... }` as JavaScript on a server with scripting on.
         surrealDB: ["FUNCTION"]
     ]
@@ -45,7 +46,8 @@ extension SQLStatementTiering {
             "READ_", "PARQUET_", "ST_READ", "ICEBERG_", "DELTA_", "SQLITE_", "POSTGRES_", "MYSQL_", "PROMPT_", "MD_",
             "__MD_"
         ],
-        clickHouse: ["AZUREBLOBSTORAGE", "ICEBERG", "DELTALAKE", "HUDI", "PAIMON"]
+        clickHouse: ["AZUREBLOBSTORAGE", "ICEBERG", "DELTALAKE", "HUDI", "PAIMON"],
+        starRocks: ["AI_"]
     ]
 
     // Not in filesystemNames: `prompt_query` is a plausible column name on other engines.
@@ -156,7 +158,9 @@ extension SQLStatementTiering {
         }) {
             return true
         }
-        guard let names = Self.functionsReachingOutside[databaseTypeId] else { return false }
+        let engine = functionEngine
+        guard let names = Self.functionsReachingOutside[engine] else { return false }
+        if engine == Self.starRocks, Self.hintSetsVariable(in: code.text, grammar: grammar) { return true }
         if databaseTypeId == Self.duckDB,
            SQLFileNamedAsTable.appears(in: code.statement, grammar: grammar)
                || Self.namesDuckDBPragmaReachingOutside(code, grammar: grammar)
@@ -164,12 +168,38 @@ extension SQLStatementTiering {
                || Self.copiesInCommonTableExpression(code.tokens) {
             return true
         }
-        let families = Self.functionFamiliesReachingOutside[databaseTypeId] ?? []
+        let families = Self.functionFamiliesReachingOutside[engine] ?? []
         return calls.contains { call in
             guard case .named(let name, _) = call.callee else { return true }
             let function = SQLNameFold.folded(name)
             return names.contains(function) || families.contains(where: function.hasPrefix)
         }
+    }
+
+    // A StarRocks server may answer a connection of a MySQL type; once it did, its statements are split as StarRocks'.
+    private var functionEngine: String {
+        guard let profile = SQLLexicalProfile.curated(forDatabaseTypeId: databaseTypeId),
+              profile.decidedByServer.contains(.hashLineComments), !readings.execution.contains(.hashLineComments)
+        else { return databaseTypeId }
+        return Self.starRocks
+    }
+
+    // StarRocks runs the assignment in a SET_USER_VARIABLE hint, which reads as a comment.
+    private static func hintSetsVariable(in text: NSString, grammar: SQLLexicalGrammar) -> Bool {
+        var index = 0
+        while index < text.length {
+            guard let span = SQLNonCodeSpan.span(at: index, in: text, grammar: grammar) else {
+                index += 1
+                continue
+            }
+            let end = max(span.end, index + 1)
+            if span.kind == .blockComment {
+                let hint = text.substring(with: NSRange(location: index, length: end - index)).lowercased()
+                if hint.hasPrefix("/*+"), hint.contains("set_user_variable") { return true }
+            }
+            index = end
+        }
+        return false
     }
 
     // SurrealQL's fn:: and api:: calls run a body the database stores, which can define, grant or write, and file::

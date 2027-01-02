@@ -257,6 +257,7 @@ extension SQLStatementTiering {
 
     static let duckDB = "DuckDB"
     static let clickHouse = "ClickHouse"
+    static let starRocks = "StarRocks"
     static let surrealDB = "SurrealDB"
 
     // DuckDB reads with `FROM t`, `PIVOT t ...` and `UNPIVOT t ...` too.
