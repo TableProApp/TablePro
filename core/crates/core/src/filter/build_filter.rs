@@ -486,6 +486,12 @@ mod tests {
         refused("name = 1 /* dropped */");
         // A `delimiter` line is a client directive that could hide a comment on it.
         refused("delimiter $$ name = 1");
+        // A `b'...'` / `b"..."` reads as a closed byte string to sqlparser but as the name `b` and a string to the
+        // StarRocks lexer, so the two disagree on where the text ends; a filter is refused unless it ends where it
+        // should under every reading.
+        for raw in ["name = b'\\'", "name = b\"\\\"", "flag = b'1' and name = b'\\'"] {
+            refused(raw);
+        }
 
         // A plain predicate with no comment still reads.
         let plain = FilterSet {

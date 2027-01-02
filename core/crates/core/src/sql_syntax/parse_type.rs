@@ -137,9 +137,10 @@ fn is_sqlparser_comment(token: &TokenWithSpan) -> bool {
     )
 }
 
-// StarRocks reads a `#` comment, which its own lexer does not open, and a `--` comment with no blank after it, which
-// the sqlparser MySQL dialect misses; either hides the clause after it, so read both ways. A `delimiter` line is a
-// client directive that could hide a `--`, so refuse it too, across every server reading of the text.
+// A raw filter or type is one clean expression. sqlparser and the StarRocks lexer split some text differently, so
+// read it both ways and refuse unless every reading ends where it should: no comment (the `#` its lexer does not open,
+// the `--` with no blank the sqlparser dialect misses, or a block comment), no client directive such as `delimiter`,
+// no token that breaks off unterminated, nothing past a `;`, and every parenthesis opened and closed in order.
 fn starrocks_contains_comment(text: &str) -> bool {
     let grammar = SqlGrammar::StarRocks;
     let sqlparser_comment = grammar.parser_dialect().is_some_and(|dialect| {
@@ -150,18 +151,30 @@ fn starrocks_contains_comment(text: &str) -> bool {
     if sqlparser_comment {
         return true;
     }
-    let script_comment = |plan: &ScriptPlan| {
-        plan.tokens(0..text.len()).any(|token| {
-            let open = token.kind == ScriptTokenKind::Unterminated;
-            matches!(
-                token.kind,
-                ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment | ScriptTokenKind::Directive
-            ) || (open && text.get(token.range).is_some_and(|text| text.starts_with("/*")))
-        })
+    let unclean = |plan: &ScriptPlan| {
+        let mut depth: i64 = 0;
+        for token in plan.tokens(0..text.len()) {
+            match token.kind {
+                ScriptTokenKind::LineComment
+                | ScriptTokenKind::BlockComment
+                | ScriptTokenKind::Directive
+                | ScriptTokenKind::Semicolon
+                | ScriptTokenKind::Unterminated => return true,
+                ScriptTokenKind::OpenParen => depth += 1,
+                ScriptTokenKind::CloseParen => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        depth != 0
     };
     match ScriptPlan::server_readings(text, grammar) {
-        Some(mut plans) => plans.any(|plan| script_comment(&plan)),
-        None => script_comment(&ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))),
+        Some(mut plans) => plans.any(|plan| unclean(&plan)),
+        None => unclean(&ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))),
     }
 }
 
