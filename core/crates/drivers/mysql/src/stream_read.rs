@@ -3,6 +3,7 @@ use std::sync::Arc;
 use futures_util::TryStreamExt;
 use sqlx::mysql::{MySqlConnection, MySqlDatabaseError};
 use sqlx::{AssertSqlSafe, Either, Executor as _, Row as _, Statement as _};
+use tablepro_core::app_sql::one_statement;
 use tablepro_core::column::ResultColumn;
 use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 use tablepro_core::{DriverError, ReadEmitter, ReadOnlyRefusal, ReadStatement, ResultSink, StreamSummary};
@@ -28,6 +29,7 @@ pub(crate) async fn stream(
         // StarRocks can't prepare reliably, so it never prepares to learn an empty result's columns;
         // the grid falls back to the table's own columns.
         ReadStatement::User(sql) => {
+            refuse_several(sql.as_str(), flavour.grammar())?;
             refuse_writes(sql.as_str(), flavour.grammar())?;
             match flavour.is_starrocks() {
                 true => Vec::new(),
@@ -110,6 +112,16 @@ pub(crate) fn refuse_writes(sql: &str, grammar: SqlGrammar) -> Result<(), Driver
         StatementAccess::Write | StatementAccess::Destructive => {
             Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))
         }
+    }
+}
+
+/// A read is one statement. Text the server reads as more than one would
+/// run a statement the read did not ask for, so it is refused here. The
+/// prepare refuses it too, but StarRocks does not prepare.
+fn refuse_several(sql: &str, grammar: SqlGrammar) -> Result<(), DriverError> {
+    match one_statement(sql, grammar) {
+        Ok(()) => Ok(()),
+        Err(_) => Err(DriverError::server("a read runs as a single statement")),
     }
 }
 
@@ -232,5 +244,18 @@ mod tests {
     fn a_bang_comment_does_not_run_on_starrocks() {
         let sealed = "SELECT 1 /*! ; COMMIT; DELETE FROM t */";
         assert!(refuse_writes(sealed, SqlGrammar::StarRocks).is_ok());
+    }
+
+    #[test]
+    fn a_user_read_runs_as_a_single_statement() {
+        for grammar in [SqlGrammar::MySql, SqlGrammar::StarRocks] {
+            assert!(
+                matches!(refuse_several("SELECT 1; SELECT 2", grammar), Err(DriverError::Server(_))),
+                "{grammar:?}"
+            );
+            assert!(refuse_several("SELECT 1", grammar).is_ok(), "{grammar:?}");
+        }
+        // StarRocks reads -- as a comment with no blank after it, so -- ; adds no statement.
+        assert!(refuse_several("SELECT 1 --; SELECT 2", SqlGrammar::StarRocks).is_ok());
     }
 }
