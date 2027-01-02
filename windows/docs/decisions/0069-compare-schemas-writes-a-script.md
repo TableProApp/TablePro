@@ -1,4 +1,4 @@
-# 0068: Compare schemas writes a script and runs nothing
+# 0069: Compare schemas writes a script and runs nothing
 
 - **Status**: Accepted
 - **Date**: 2027-01-01

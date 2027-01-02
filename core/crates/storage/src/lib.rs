@@ -17,6 +17,7 @@ mod document_problem;
 pub mod drafts;
 mod error;
 pub mod favourites;
+pub mod filter_presets;
 pub mod fs;
 mod group_name_error;
 mod group_tree;

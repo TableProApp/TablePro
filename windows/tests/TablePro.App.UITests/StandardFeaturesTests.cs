@@ -116,7 +116,16 @@ public sealed partial class ShellTests
             () => app.Find("SshJumpHostsBox", form).Properties.FullDescription.ValueOrDefault is { Length: > 0 },
             AppSession.Wait,
             throwOnTimeout: false).Success);
+        // UI Automation cuts a rectangle at the page's edge, so a message that ends above it shows whole.
+        var message = app.Find("SshJumpHostsBox", form).Properties.FullDescription.Value;
+        var page = app.Find("DetailsPage", form);
+        var whole = Retry.WhileFalse(
+            () => AppSession.Holds(() => app.FindByName(message, page) is { IsOffscreen: false } text
+                && text.BoundingRectangle.Bottom < page.BoundingRectangle.Bottom),
+            AppSession.Wait,
+            throwOnTimeout: false).Success;
         app.Screenshot("122-jump-hosts-refused", form);
+        Assert.True(whole, "The form's footer hides the message under Jump hosts.");
 
         jumps.Text = "ops@jump1:2200, jump2";
         app.Find("SshJumpHostsBox", form).Focus();

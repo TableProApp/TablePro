@@ -34,6 +34,7 @@ mod export;
 mod favourites;
 mod field_trust;
 mod filter;
+mod filter_presets;
 mod foreign_import;
 mod highlight;
 mod history;
@@ -176,6 +177,7 @@ pub use favourites::{DatabaseEnvironmentTag, FavouriteDatabaseInfo, FavouriteSto
 pub use filter::{
     CombinatorTag, FilterChoices, FilterColumn, FilterOpTag, FilterRuleArg, FilterValueArg, TableFilterArg,
 };
+pub use filter_presets::{FilterPresetRecord, FilterPresetStore};
 pub use foreign_import::{
     ExistingConnectionInfo, ForeignAppDirsArg, ForeignAppTag, ForeignConnectionChoice, ForeignConnectionRow,
     ForeignImportChoices, ForeignImportOutcome, ForeignImportRequest, ForeignImportReview, ForeignQueryChoice,

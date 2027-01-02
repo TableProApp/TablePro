@@ -15,7 +15,7 @@ namespace TablePro.App.Views;
 internal sealed record CompareSource(string Name, SessionShare<DatabaseSession> Share);
 
 // What makes this connection's tables like another open connection's. This one is always the target, so the script opens
-// in an editor of the database it is for; nothing here runs it (docs/decisions/0068-compare-schemas-writes-a-script.md).
+// in an editor of the database it is for; nothing here runs it (docs/decisions/0069-compare-schemas-writes-a-script.md).
 public sealed partial class CompareTabView : UserControl, IPaneContent, ICompareTabView, IDisposable
 {
     private readonly CompareTab _model;
