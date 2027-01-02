@@ -15,6 +15,7 @@ internal static class Grammars
         "oracle" => SqlGrammar.Oracle,
         "redis" => SqlGrammar.Redis,
         "mongodb" => SqlGrammar.Mongo,
+        "starrocks" => SqlGrammar.StarRocks,
         _ => SqlGrammar.Sqlite,
     };
 }
