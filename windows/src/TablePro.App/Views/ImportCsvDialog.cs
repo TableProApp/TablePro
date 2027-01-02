@@ -115,18 +115,20 @@ internal static class ImportCsvDialog
     // A style keeps the dialog's own theme, which a brush read from the app's resources in code would not.
     internal static Style Caption => (Style)Application.Current.Resources["CaptionTextBlockStyle"];
 
-    internal static CsvImportResult Ended(TableName table, CsvImportReport report) =>
-        new(report, Describe(table, report));
+    internal static CsvImportResult Ended(TableName table, CsvImportReport report, bool byRecord = false) =>
+        new(report, Describe(table, report, byRecord));
 
-    // As the Linux app words a failure: by the lines of the file the failed statement held.
-    private static string Describe(TableName table, CsvImportReport report)
+    // As the Linux app words a failure: by the lines (or JSON array records) the failed statement held.
+    private static string Describe(TableName table, CsvImportReport report, bool byRecord)
     {
         var error = report.Error is { } failure ? Strings.Error(failure) : null;
         var lines = report.Lines switch
         {
-            null => Strings.Get("ImportCsvSomeLines"),
-            { } span when span.First == span.Last => Strings.Format("ImportCsvLine", span.First),
-            { } span => Strings.Format("ImportCsvLines", span.First, span.Last),
+            null => Strings.Get(byRecord ? "ImportJsonSomeRecords" : "ImportCsvSomeLines"),
+            { } span when span.First == span.Last => Strings.Format(
+                byRecord ? "ImportJsonRecord" : "ImportCsvLine", span.First),
+            { } span => Strings.Format(
+                byRecord ? "ImportJsonRecords" : "ImportCsvLines", span.First, span.Last),
         };
         return report.Ending switch
         {
@@ -210,6 +212,32 @@ internal static class ImportCsvDialog
         }
 
         return element;
+    }
+
+    internal static string FieldText(CsvField field)
+    {
+        var label = field.Header ?? Strings.Format("ImportCsvFieldNumber", field.Index + 1);
+        return field.Sample is { } sample ? Strings.Format("ImportCsvFieldSample", label, sample) : label;
+    }
+
+    internal static string SampleText(CsvSample sample) => sample.Kind switch
+    {
+        CsvSampleKind.Null => Strings.Get("GridMenuNull"),
+        CsvSampleKind.Default => Strings.Get("ImportCsvSampleDefault"),
+        CsvSampleKind.Empty => Strings.Get("ImportCsvSampleEmpty"),
+        _ => sample.Text,
+    };
+
+    // The reason is the code a cell edit refused alike has, which the app already words.
+    internal static string FaultText(CsvRowFault fault, bool byRecord = false)
+    {
+        var reason = Strings.Get("Error_" + fault.Reason.Replace('.', '_'));
+        return Strings.Format(
+            byRecord ? "ImportJsonRecordFault" : "ImportCsvRowFault",
+            fault.Line,
+            fault.Column,
+            CsvImportForm.Clip(fault.Text),
+            reason.Length > 0 ? reason : Strings.Get("ImportCsvRowFaultUnknown"));
     }
 
     // The mapping dialog over one import; it stays open on a file it cannot read or a row a column refuses.
@@ -507,12 +535,6 @@ internal static class ImportCsvDialog
             _message.IsOpen = true;
         }
 
-        internal static string FieldText(CsvField field)
-        {
-            var label = field.Header ?? Strings.Format("ImportCsvFieldNumber", field.Index + 1);
-            return field.Sample is { } sample ? Strings.Format("ImportCsvFieldSample", label, sample) : label;
-        }
-
         private static string NoteText(CsvColumnLine line) => line.Note switch
         {
             CsvColumnNote.ServerFilled => Strings.Get("ImportCsvServerFilled"),
@@ -522,31 +544,11 @@ internal static class ImportCsvDialog
             _ => string.Join(" · ", line.Samples.Select(SampleText)),
         };
 
-        internal static string SampleText(CsvSample sample) => sample.Kind switch
-        {
-            CsvSampleKind.Null => Strings.Get("GridMenuNull"),
-            CsvSampleKind.Default => Strings.Get("ImportCsvSampleDefault"),
-            CsvSampleKind.Empty => Strings.Get("ImportCsvSampleEmpty"),
-            _ => sample.Text,
-        };
-
         private static string SummaryText(CsvPreviewSummary summary)
         {
             var fields = Strings.Plural("ImportCsvFields", summary.Fields, summary.Fields);
             var rows = Strings.Plural("ImportCsvRows", summary.Rows, summary.Rows);
             return Strings.Format(summary.Truncated ? "ImportCsvSummaryTruncated" : "ImportCsvSummary", fields, rows);
-        }
-
-        // The reason is the code a cell edit refused alike has, which the app already words.
-        internal static string FaultText(CsvRowFault fault)
-        {
-            var reason = Strings.Get("Error_" + fault.Reason.Replace('.', '_'));
-            return Strings.Format(
-                "ImportCsvRowFault",
-                fault.Line,
-                fault.Column,
-                CsvImportForm.Clip(fault.Text),
-                reason.Length > 0 ? reason : Strings.Get("ImportCsvRowFaultUnknown"));
         }
     }
 }

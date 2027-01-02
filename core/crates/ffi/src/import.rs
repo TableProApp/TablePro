@@ -317,7 +317,7 @@ impl JsonImport {
                             .map(|cell| match cell {
                                 JsonCell::Missing => JsonCellPreview::Missing,
                                 JsonCell::Null => JsonCellPreview::Null,
-                                JsonCell::Text(value) => JsonCellPreview::Text { value },
+                                JsonCell::String(value) | JsonCell::Text(value) => JsonCellPreview::Text { value },
                             })
                             .collect()
                     })
@@ -665,7 +665,7 @@ fn json_read_error(error: JsonImportError) -> CoreError {
         JsonImportError::ExpectedArray => "import.json_expected_array",
         JsonImportError::ExpectedObject { .. } => "import.json_expected_object",
         JsonImportError::NoColumns => "import.no_columns",
-        JsonImportError::TooManyFields { .. } => "import.too_many_fields",
+        JsonImportError::TooManyFields { .. } => "import.json_too_many_fields",
     };
     CoreError::failed(code, error.to_string())
 }

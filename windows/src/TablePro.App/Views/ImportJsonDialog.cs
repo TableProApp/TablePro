@@ -68,6 +68,7 @@ internal static class ImportJsonDialog
                 return null;
             }
 
+            var byRecord = sheet.Format == JsonImportFormat.Array;
             var confirmed = planned.Gate == SaveGate.Run;
             if (planned.Gate == SaveGate.Confirm)
             {
@@ -95,7 +96,7 @@ internal static class ImportJsonDialog
                 report = CsvImportReport.Stopped;
             }
 
-            return ImportCsvDialog.Ended(table, report);
+            return ImportCsvDialog.Ended(table, report, byRecord);
         }
     }
 
@@ -148,6 +149,8 @@ internal static class ImportJsonDialog
             };
             _dialog.PrimaryButtonClick += OnImport;
         }
+
+        public JsonImportFormat Format => _form.Format;
 
         public async Task<CsvImportCheck.Ready?> ShowAsync(FrameworkElement owner)
         {
@@ -274,7 +277,7 @@ internal static class ImportJsonDialog
 
         private void Fill()
         {
-            List<string> choices = [Strings.Get("ImportCsvSkip"), .. _form.Fields.Select(FieldText)];
+            List<string> choices = [Strings.Get("ImportCsvSkip"), .. _form.Fields.Select(ImportCsvDialog.FieldText)];
             _filling = true;
             try
             {
@@ -358,7 +361,7 @@ internal static class ImportJsonDialog
                         _planned = ready;
                         return true;
                     case CsvImportCheck.RowRefused refused:
-                        ShowMessage(FaultText(refused.Fault));
+                        ShowMessage(ImportCsvDialog.FaultText(refused.Fault, byRecord: _form.Format == JsonImportFormat.Array));
                         return false;
                     default:
                         ShowMessage(Strings.Get("ImportCsvNoRows"));
@@ -385,27 +388,13 @@ internal static class ImportJsonDialog
             _message.IsOpen = true;
         }
 
-        private static string FieldText(CsvField field)
-        {
-            var label = field.Header ?? Strings.Format("ImportCsvFieldNumber", field.Index + 1);
-            return field.Sample is { } sample ? Strings.Format("ImportCsvFieldSample", label, sample) : label;
-        }
-
         private static string NoteText(JsonColumnLine line) => line.Note switch
         {
             CsvColumnNote.ServerFilled => Strings.Get("ImportCsvServerFilled"),
             CsvColumnNote.UsesDefault => Strings.Get("ImportCsvUsesDefault"),
             CsvColumnNote.LeftOut => Strings.Get("ImportCsvLeftOut"),
             _ when line.Samples.Count == 0 => Strings.Get("ImportCsvNoValues"),
-            _ => string.Join(" · ", line.Samples.Select(SampleText)),
-        };
-
-        private static string SampleText(CsvSample sample) => sample.Kind switch
-        {
-            CsvSampleKind.Null => Strings.Get("GridMenuNull"),
-            CsvSampleKind.Default => Strings.Get("ImportCsvSampleDefault"),
-            CsvSampleKind.Empty => Strings.Get("ImportCsvSampleEmpty"),
-            _ => sample.Text,
+            _ => string.Join(" · ", line.Samples.Select(ImportCsvDialog.SampleText)),
         };
 
         private static string SummaryText(JsonPreviewSummary summary)
@@ -413,17 +402,6 @@ internal static class ImportJsonDialog
             var fields = Strings.Plural("ImportCsvFields", summary.Fields, summary.Fields);
             var rows = Strings.Plural("ImportCsvRows", summary.Rows, summary.Rows);
             return Strings.Format(summary.Truncated ? "ImportCsvSummaryTruncated" : "ImportCsvSummary", fields, rows);
-        }
-
-        private static string FaultText(CsvRowFault fault)
-        {
-            var reason = Strings.Get("Error_" + fault.Reason.Replace('.', '_'));
-            return Strings.Format(
-                "ImportCsvRowFault",
-                fault.Line,
-                fault.Column,
-                CsvImportForm.Clip(fault.Text),
-                reason.Length > 0 ? reason : Strings.Get("ImportCsvRowFaultUnknown"));
         }
     }
 }

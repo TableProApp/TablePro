@@ -185,8 +185,7 @@ public sealed class JsonImportForm
         JsonCellPreview.Null when !column.Nullable && column.HasDefault =>
             new CsvSample(CsvSampleKind.Default, string.Empty),
         JsonCellPreview.Null => new CsvSample(CsvSampleKind.Null, string.Empty),
-        JsonCellPreview.Text { Value.Length: 0 } when column.TakesEmpty =>
-            new CsvSample(CsvSampleKind.Empty, string.Empty),
+        JsonCellPreview.Text { Value.Length: 0 } => new CsvSample(CsvSampleKind.Empty, string.Empty),
         JsonCellPreview.Text text => new CsvSample(CsvSampleKind.Text, CsvImportForm.Clip(text.Value)),
         _ => null,
     };

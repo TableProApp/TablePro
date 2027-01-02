@@ -5196,6 +5196,21 @@ New fingerprint: {2}</value>
   <data name="Error_import_json_expected_object" xml:space="preserve">
     <value>Each record must be a JSON object.</value>
   </data>
+  <data name="Error_import_json_too_many_fields" xml:space="preserve">
+    <value>A record has more than 4,096 fields, more than any table holds.</value>
+  </data>
+  <data name="ImportJsonRecord" xml:space="preserve">
+    <value>Record {0}</value>
+  </data>
+  <data name="ImportJsonRecords" xml:space="preserve">
+    <value>Records {0} to {1}</value>
+  </data>
+  <data name="ImportJsonSomeRecords" xml:space="preserve">
+    <value>Some records</value>
+  </data>
+  <data name="ImportJsonRecordFault" xml:space="preserve">
+    <value>Record {0}, column {1}: "{2}" {3}</value>
+  </data>
   <data name="ImportCsvTitle" xml:space="preserve">
     <value>Import into {0}</value>
   </data>
