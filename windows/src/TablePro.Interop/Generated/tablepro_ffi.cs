@@ -3070,6 +3070,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -9453,6 +9457,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_grammar(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_health(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -13479,6 +13494,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     sbyte uniffi_tablepro_ffi_fn_func_is_sql_grammar(RustBuffer @grammar,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_func_open_terminal(RustBuffer @request,ulong @listener,RustBuffer @cancel
     );
 
@@ -15108,6 +15134,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_team_copy_server(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_is_sql_grammar(
     );
 
     #if NET8_0_OR_GREATER
@@ -20618,6 +20655,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_grammar(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_health(
     );
 
@@ -24443,6 +24491,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_is_sql_grammar();
+            if (checksum != 35647) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_is_sql_grammar` checksum `35647`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_open_terminal();
             if (checksum != 21530) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_open_terminal` checksum `21530`, library returned `{checksum}`");
@@ -27440,6 +27494,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_gate_run();
             if (checksum != 42957) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_gate_run` checksum `42957`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_grammar();
+            if (checksum != 24023) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_grammar` checksum `24023`, library returned `{checksum}`");
             }
         }
         {
@@ -33784,6 +33844,7 @@ internal interface IDatabaseSession {
     Task<FilterChoices> FilterChoices(TableName @table, CancelToken? @cancel);
     RunGate GateExplain(string @statement, string @variantId);
     RunGate GateRun(string @sql);
+    SqlGrammarTag Grammar();
     SessionHealthTag Health();
     /// <exception cref="CoreException"></exception>
     Task<SessionHealthTag> HealthChange(SessionHealthTag @seen, CancelToken? @cancel);
@@ -34599,6 +34660,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeRunGate.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_gate_run(thisPtr, FfiConverterString.INSTANCE.Lower(@sql), ref _status)
+)));
+    }
+    
+    
+    public SqlGrammarTag Grammar() {
+        return CallWithPointer(thisPtr => FfiConverterTypeSqlGrammarTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_grammar(thisPtr,  ref _status)
 )));
     }
     
@@ -85467,7 +85536,15 @@ internal enum SqlGrammarTag: int {
     Etcd,
     Elasticsearch,
     Influx,
-    Typesense
+    Typesense,
+    StarRocks,
+    CockroachDb,
+    KingbaseEs,
+    Trino,
+    Snowflake,
+    BigQuery,
+    Hana,
+    CloudflareR2Sql
 }
 
 class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
@@ -85492,6 +85569,14 @@ class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
             case 14: return SqlGrammarTag.Elasticsearch;
             case 15: return SqlGrammarTag.Influx;
             case 16: return SqlGrammarTag.Typesense;
+            case 17: return SqlGrammarTag.StarRocks;
+            case 18: return SqlGrammarTag.CockroachDb;
+            case 19: return SqlGrammarTag.KingbaseEs;
+            case 20: return SqlGrammarTag.Trino;
+            case 21: return SqlGrammarTag.Snowflake;
+            case 22: return SqlGrammarTag.BigQuery;
+            case 23: return SqlGrammarTag.Hana;
+            case 24: return SqlGrammarTag.CloudflareR2Sql;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSqlGrammarTag.Read()", value));
         }
     }
@@ -85518,6 +85603,14 @@ class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
             case SqlGrammarTag.Elasticsearch: stream.WriteInt(14); break;
             case SqlGrammarTag.Influx: stream.WriteInt(15); break;
             case SqlGrammarTag.Typesense: stream.WriteInt(16); break;
+            case SqlGrammarTag.StarRocks: stream.WriteInt(17); break;
+            case SqlGrammarTag.CockroachDb: stream.WriteInt(18); break;
+            case SqlGrammarTag.KingbaseEs: stream.WriteInt(19); break;
+            case SqlGrammarTag.Trino: stream.WriteInt(20); break;
+            case SqlGrammarTag.Snowflake: stream.WriteInt(21); break;
+            case SqlGrammarTag.BigQuery: stream.WriteInt(22); break;
+            case SqlGrammarTag.Hana: stream.WriteInt(23); break;
+            case SqlGrammarTag.CloudflareR2Sql: stream.WriteInt(24); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSqlGrammarTag.Write()", value));
         }
     }
@@ -112943,6 +113036,14 @@ internal static class CoreMethods {
         return FfiConverterTypeTeamCopyServerInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_team_copy_server(FfiConverterString.INSTANCE.Lower(@fieldsJson), ref _status)
+));
+    }
+
+
+    public static bool IsSqlGrammar(SqlGrammarTag @grammar) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_is_sql_grammar(FfiConverterTypeSqlGrammarTag.INSTANCE.Lower(@grammar), ref _status)
 ));
     }
 
