@@ -93,7 +93,10 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn grammar(&self) -> SqlGrammar {
-        SqlGrammar::MySql
+        match self.flavour.is_starrocks() {
+            true => SqlGrammar::StarRocks,
+            false => SqlGrammar::MySql,
+        }
     }
 
     fn cell_expressions(&self) -> &'static [CellExpression] {
@@ -150,10 +153,16 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn escape_like_text(&self, text: &str) -> String {
+        // StarRocks takes no ESCAPE clause, so a pattern escapes its wildcards with the
+        // default backslash. The string literal doubles each backslash again on the way out.
+        let (escape, reserved) = match self.flavour.is_starrocks() {
+            true => ('\\', ['\\', '%', '_']),
+            false => ('!', ['!', '%', '_']),
+        };
         let mut escaped = String::with_capacity(text.len());
         for character in text.chars() {
-            if matches!(character, '!' | '%' | '_') {
-                escaped.push('!');
+            if reserved.contains(&character) {
+                escaped.push(escape);
             }
             escaped.push(character);
         }
@@ -180,7 +189,7 @@ impl SqlDialect for MySqlDialect {
             true => "NOT LIKE",
             false => "LIKE",
         };
-        match form.escaped {
+        match form.escaped && !self.flavour.is_starrocks() {
             true => format!("{left} {operator} {right} ESCAPE '!'"),
             false => format!("{left} {operator} {right}"),
         }
@@ -248,7 +257,7 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn history_recording(&self, sql: &str) -> HistoryRecording {
-        SqlGrammar::MySql.history_recording(sql)
+        self.grammar().history_recording(sql)
     }
 
     fn ddl(&self) -> Option<&dyn DdlDialect> {

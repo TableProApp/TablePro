@@ -850,34 +850,3 @@ async fn starrocks_pk_editing() {
     run_ok(editor.as_ref(), &format!("DROP DATABASE {EDB}")).await;
     connection.close().await.expect("close");
 }
-
-// Temporary probe: confirm how StarRocks reads comment markers and a multi-statement call, to drive the core
-// lexer reading. Prints, asserts nothing. Removed once the four answers are recorded.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "requires a running starrocks/allin1 on 9030"]
-async fn starrocks_comment_probes() {
-    let connection = connect(TlsConfig::disabled(), false)
-        .await
-        .expect("a StarRocks connection");
-    let editor = session(connection.as_ref()).await;
-    for (label, sql) in [
-        ("dash", "SELECT 1 --1"),
-        ("hash", "SELECT 1 # + 1\n + 1"),
-        ("bang", "SELECT 1 /*! + 1 */"),
-        ("multi", "SELECT 1; SELECT 2"),
-    ] {
-        let (summary, events) = run(editor.as_ref(), sql).await;
-        let rows: Vec<String> = events
-            .rows()
-            .into_iter()
-            .map(|row| row.iter().map(text).collect::<Vec<_>>().join(","))
-            .collect();
-        println!(
-            "[probe {label}] end={:?} sets={} rows={:?}",
-            summary.end,
-            events.finished().len(),
-            rows
-        );
-    }
-    connection.close().await.expect("close");
-}
