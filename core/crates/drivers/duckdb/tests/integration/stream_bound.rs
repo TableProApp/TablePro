@@ -134,3 +134,22 @@ async fn a_stopped_sink_ends_the_read_and_leaves_the_connection_usable() {
     let after = query(connection.as_ref(), "SELECT 1").await;
     assert_eq!(after.row_count(), 1);
 }
+
+#[tokio::test]
+async fn a_page_holds_one_statement() {
+    let file = TestFile::new();
+    let connection = file.open().await;
+
+    let mut sink = Recorder::default();
+    let read = connection
+        .stream_bound(
+            &statement("SELECT 1; SELECT 2"),
+            RowLimit::new(100).unwrap(),
+            &mut sink,
+            call(),
+        )
+        .await;
+
+    assert!(matches!(read, Err(DriverError::Protocol(_))), "{read:?}");
+    assert_eq!(sink.started(), 0);
+}

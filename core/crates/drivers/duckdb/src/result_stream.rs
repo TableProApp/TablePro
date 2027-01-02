@@ -106,9 +106,40 @@ fn next_chunk(statement: &duckdb::Statement<'_>) -> Result<Option<StructArray>, 
     statement.step().map_err(map_error)
 }
 
+// duckdb-rs runs every statement of a text but the last as it prepares it, and doesn't say how many it found, so
+// DuckDB's own parser counts them in a text that could hold more than one. It serializes SELECTs alone.
+const COUNT_STATEMENTS: &str = "SELECT system.main.json_array_length(s.parsed, '$.statements'), \
+     system.main.json_extract_string(s.parsed, '$.error_type') \
+     FROM (SELECT system.main.json_serialize_sql(CAST(? AS VARCHAR)) AS parsed) AS s";
+
+fn refuse_more_than_one(link: &Link, sql: &str) -> Result<(), DriverError> {
+    if !sql.contains(';') {
+        return Ok(());
+    }
+    let (count, error) = link
+        .connection
+        .query_row(COUNT_STATEMENTS, [sql], |row| {
+            Ok((row.get::<_, Option<u64>>(0)?, row.get::<_, Option<String>>(1)?))
+        })
+        .map_err(map_error)?;
+    let one = match count {
+        Some(count) => count == 1,
+        // Nothing of a text DuckDB can't parse runs, and the prepare gives its message.
+        None if error.as_deref() == Some("parser") => true,
+        None => main_verb(sql).as_deref() != Some("SELECT") && split_statements(sql).len() <= 1,
+    };
+    match one {
+        true => Ok(()),
+        false => Err(DriverError::Protocol(
+            "a read the app built holds more than one statement".to_owned(),
+        )),
+    }
+}
+
 /// A read the app built, kept to `limit` rows, and whether there were
 /// more.
 pub(crate) fn collect(link: &Link, statement: &Statement, limit: Option<RowLimit>) -> Result<QueryResult, DriverError> {
+    refuse_more_than_one(link, statement.sql())?;
     let (running, shape) = start(link, statement.sql(), statement.params())?;
     let keep = limit.map(|limit| usize::try_from(limit.get()).unwrap_or(usize::MAX));
     let mut rows = Vec::new();
@@ -309,6 +340,7 @@ fn end_own_transaction(link: &Link, ran: &Result<bool, DriverError>) -> Result<(
 
 /// Run a read the app built, every row of it.
 pub(crate) fn run_bound(link: &Link, statement: &Statement, events: &mut Events) -> Result<StreamOutcome, DriverError> {
+    refuse_more_than_one(link, statement.sql())?;
     let mut outcome = StreamOutcome::default();
     run_statement(
         link,
@@ -334,6 +366,7 @@ pub(crate) fn stream_bound(
     limit: RowLimit,
     events: &mut Events,
 ) -> Result<StreamOutcome, DriverError> {
+    refuse_more_than_one(link, statement.sql())?;
     let mut outcome = StreamOutcome::default();
     let (running, shape) = start(link, statement.sql(), statement.params())?;
     if !events.send(ResultEvent::ResultSetStarted {

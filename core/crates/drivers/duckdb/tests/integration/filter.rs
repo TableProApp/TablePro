@@ -3,7 +3,7 @@
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
 use tablepro_core::meta::TableRef;
 use tablepro_core::statement::StatementBuilder;
-use tablepro_core::{Connection, RowLimit, Value};
+use tablepro_core::{Connection, DriverError, RowLimit, Value};
 
 use crate::support::{TestFile, apply, call};
 
@@ -95,5 +95,35 @@ async fn each_type_filters_on_the_text_the_grid_shows() {
         ids_where(connection.as_ref(), "made", FilterOp::Gt, "2024-12-31 00:00:00").await,
         second()
     );
+    connection.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_generated_read_holds_one_statement() {
+    let file = TestFile::new();
+    let connection = file.open().await;
+    apply(connection.as_ref(), &["CREATE SEQUENCE numbers"]).await.unwrap();
+    let read = |sql: &str| {
+        let mut builder = StatementBuilder::new();
+        builder.push_sql(sql);
+        builder.finish()
+    };
+    let rows = async |sql: &str| {
+        let read = read(sql);
+        let page = connection.query_bound(&read, RowLimit::EDITOR_DEFAULT, call());
+        page.await.map(|page| page.rows)
+    };
+
+    let two = "SELECT nextval('numbers'); SELECT 1";
+    assert!(matches!(rows(two).await, Err(DriverError::Protocol(_))));
+    assert!(connection.count_rows(&read(two), call()).await.is_err());
+    assert!(
+        rows("SELECT ((E'\\', ')) ; SELECT nextval('numbers'); SELECT 1 -- '")
+            .await
+            .is_err()
+    );
+
+    assert_eq!(rows("SELECT nextval('numbers')").await.unwrap(), [[Value::Int(1)]]);
+    assert_eq!(rows("SELECT 'a;b' AS a").await.unwrap(), [[Value::Text("a;b".into())]]);
     connection.close().await.unwrap();
 }
