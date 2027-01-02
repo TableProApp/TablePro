@@ -17,6 +17,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private let owner: TeamLibraryOwnerArg
     private var teams: [TeamLibraryTeamInfo]
     private var statuses: [TeamScopeStatusInfo] = []
+    private var scopes: [String] = []
     private var unsentEdits: [UnsentTeamEditInfo] = []
     private var publishAnswer: Result<TeamPublishInfo, CoreError> = .success(TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil))
     private var syncAnswer: CoreError?
@@ -60,6 +61,17 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
             if let teams { self.teams = teams }
             if let statuses { self.statuses = statuses }
             if let unsent { unsentEdits = unsent }
+        }
+    }
+
+    // What the server's last answer named, a team by its id; empty until it answered.
+    func hold(scopes: [String]) {
+        state.withLock { self.scopes = scopes }
+    }
+
+    func scopeStatuses() -> [ScopeStatusInfo] {
+        state.withLock { scopes }.map {
+            ScopeStatusInfo(scope: $0, writable: true, personalSync: nil, passwordSync: nil, historySync: nil)
         }
     }
 
@@ -343,6 +355,7 @@ final class TeamLibraryFixture {
     let legacy: TeamLibraryLegacyImport
     private(set) var discarded: [[String]] = []
     private(set) var forgottenRows: [UUID] = []
+    private(set) var purgedRows: Set<UUID> = []
     private(set) var stepUps: [StepUpChallenge] = []
     var stepUpFailure: AccountError?
     private(set) var library: TeamLibrary!
@@ -389,6 +402,7 @@ final class TeamLibraryFixture {
             legacy: legacy,
             reportDiscarded: { [weak self] in self?.discarded.append($0) },
             forgetRowSecrets: { [weak self] in self?.forgottenRows += $0 },
+            openedRows: TeamConnectionLedger(defaults: defaults.defaults) { [weak self] in self?.purgedRows.formUnion($0) },
             pushSavedQueries: { [weak self] in
                 self?.savedQueryPushes += 1
                 return true

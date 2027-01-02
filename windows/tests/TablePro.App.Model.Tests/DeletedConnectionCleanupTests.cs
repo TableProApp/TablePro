@@ -32,8 +32,8 @@ public sealed class DeletedConnectionCleanupTests
         }
 
         var cleanup = new DeletedConnectionCleanup();
-        await cleanup.PurgeAsync(Shop, deleteHistory: false, Saved, History, Plans);
-        await cleanup.PurgeAsync(Shop, deleteHistory: true, Saved, History, Plans);
+        await cleanup.PurgeAsync(Shop, deleteHistory: false, Saved, History, Plans, _ => true);
+        await cleanup.PurgeAsync(Shop, deleteHistory: true, Saved, History, Plans, _ => true);
 
         Assert.Equal(["saved True", "plans True", "saved True", "history True"], ran);
         Assert.True(cleanup.IsClean);
@@ -44,8 +44,8 @@ public sealed class DeletedConnectionCleanupTests
     {
         var cleanup = new DeletedConnectionCleanup();
 
-        await cleanup.PurgeAsync(Shop, deleteHistory: false, null, null, null);
-        await cleanup.PurgeAsync(Guid.NewGuid(), deleteHistory: true, null, null, null);
+        await cleanup.PurgeAsync(Shop, deleteHistory: false, null, null, null, _ => true);
+        await cleanup.PurgeAsync(Guid.NewGuid(), deleteHistory: true, null, null, null, _ => true);
 
         Assert.False(cleanup.IsClean);
         Assert.Equal((2, 1), (cleanup.SavedQueriesKept, cleanup.HistoryKept));
@@ -66,10 +66,39 @@ public sealed class DeletedConnectionCleanupTests
                 history++;
                 return Task.CompletedTask;
             },
-            Fails);
-        await cleanup.PurgeAsync(Shop, deleteHistory: true, _ => Task.CompletedTask, Fails, Fails);
+            Fails,
+            _ => true);
+        await cleanup.PurgeAsync(Shop, deleteHistory: true, _ => Task.CompletedTask, Fails, Fails, _ => false);
 
         Assert.Equal(1, history);
-        Assert.Equal((1, 1), (cleanup.SavedQueriesKept, cleanup.HistoryKept));
+        Assert.Equal((1, 1, 1), (cleanup.SavedQueriesKept, cleanup.HistoryKept, cleanup.TablesKept));
+    }
+
+    [Fact]
+    public async Task ADeletionElsewhereTakesThePlansAndStaysListedUntilAllIsGone()
+    {
+        List<Guid> plans = [];
+        var told = 0;
+        Task Plans(Guid id)
+        {
+            plans.Add(id);
+            return Task.CompletedTask;
+        }
+
+        Task Forget(IReadOnlyList<Guid> ids)
+        {
+            told++;
+            return Task.CompletedTask;
+        }
+
+        await DeletedConnectionCleanup.PurgeElsewhereAsync([Shop], Fails, tablesForgotten: true, Forget);
+        await DeletedConnectionCleanup.PurgeElsewhereAsync([Shop], null, tablesForgotten: true, Forget);
+        await DeletedConnectionCleanup.PurgeElsewhereAsync([Shop], Plans, tablesForgotten: false, Forget);
+        Assert.Equal(0, told);
+
+        await DeletedConnectionCleanup.PurgeElsewhereAsync([Shop], Plans, tablesForgotten: true, Forget);
+
+        Assert.Equal([Shop, Shop], plans);
+        Assert.Equal(1, told);
     }
 }

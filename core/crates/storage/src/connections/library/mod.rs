@@ -49,6 +49,8 @@ fn place(parent: Option<Uuid>, project: Option<Uuid>) -> Place {
 #[derive(Debug, Clone)]
 pub struct LibraryRead {
     pub list: ConnectionList,
+    // The connections another device deleted, until the app let go of what it keeps for them (`deleted_elsewhere`).
+    pub deleted_elsewhere: Vec<Uuid>,
     // SHA-256 in hex of the bytes the list came from, to check a host's tag against; a read vouches for nothing.
     pub digest: Option<String>,
 }
@@ -69,9 +71,11 @@ impl ConnectionStore {
 
     pub fn read_library_blocking(&self) -> Result<LibraryRead, StorageError> {
         let mut state = self.lock();
-        let list = self.ensure_loaded(&mut state)?.list();
+        let document = self.ensure_loaded(&mut state)?;
+        let (list, deleted_elsewhere) = (document.list(), document.deleted_elsewhere.to_vec());
         Ok(LibraryRead {
             list,
+            deleted_elsewhere,
             digest: digest_of(&state),
         })
     }
@@ -96,7 +100,7 @@ impl ConnectionStore {
         // The write has landed, so a cleanup that cannot be written stays listed for the next write and the host still
         // gets the landed write's digest. One that fails after its rename leaves bytes the host is not given, so its
         // next write is refused as a change: bytes read back from the file are never vouched for.
-        if let Err(error) = self.settle_secrets(&mut state, delete) {
+        if let Err(error) = self.settle_secrets(&mut state, Reported::ToCaller, delete) {
             tracing::warn!(%error, "the secrets a library write took out stay listed for the next write");
         }
         Ok(digest_of(&state))
@@ -139,6 +143,7 @@ impl ConnectionStore {
             ssh_profiles: Lenient::from(ssh_profiles),
             credential_profiles: Lenient::from(credential_profiles),
             secrets_to_delete: Lenient::default(),
+            deleted_elsewhere: Lenient::default(),
             store: Some(StoreIdentity::fresh()),
             file_access_kept: true,
             names: self.inner.names,
@@ -152,9 +157,10 @@ impl ConnectionStore {
 
     // Runs under the write lock the commit took, so no writer can bring an owner back between the check and the delete.
     // An owner whose id the file holds again keeps its secrets; one `delete` could not clear stays for the next write.
-    fn settle_secrets(
+    pub(super) fn settle_secrets(
         &self,
         state: &mut WriteGuard<'_>,
+        reported: Reported,
         mut delete: impl FnMut(SecretOwner) -> bool,
     ) -> Result<(), StorageError> {
         // Without the lock file another process could bring an owner back mid-way, so the list waits for a write with it.
@@ -180,14 +186,17 @@ impl ConnectionStore {
             .collect();
         *document.secrets_to_delete = left;
         if document != **current {
-            // Part of the host's own write, whose digest goes back to it.
-            self.commit_as(state, document, Reported::ToCaller)?;
+            self.commit_as(state, document, reported)?;
         }
         Ok(())
     }
 
     // The file as the store holds it, refused unless it is still the one `over` names.
-    fn vouched(&self, state: &mut WriteGuard<'_>, over: Option<&str>) -> Result<ConnectionsDocument, StorageError> {
+    pub(super) fn vouched(
+        &self,
+        state: &mut WriteGuard<'_>,
+        over: Option<&str>,
+    ) -> Result<ConnectionsDocument, StorageError> {
         let before = match self.ensure_current(state) {
             Ok(before) => before,
             // A file swapped for one that does not read is a change too, and says so first.
@@ -567,9 +576,7 @@ impl ConnectionsDocument {
                     .map(|id| SecretOwner::new(SecretOwnerKind::CredentialProfile, id)),
             );
         for owner in leaving {
-            if !document.secrets_to_delete.contains(&owner) {
-                document.secrets_to_delete.push(owner);
-            }
+            document.delete_secrets_of(owner);
         }
         Ok(document)
     }

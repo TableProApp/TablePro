@@ -70,7 +70,7 @@ public sealed class FilterPresetTests
                 scope.SetDefaultFilter(Orders, Open);
             }
 
-            memory.ForgetConnection(deleted);
+            memory.ForgetConnections([deleted]);
 
             Assert.Empty(memory.For(deleted, "app").Presets(Orders));
             Assert.Null(memory.For(deleted, "app").DefaultFilter(Orders));
@@ -97,7 +97,7 @@ public sealed class FilterPresetTests
             var refused = Assert.Throws<TableProException>(
                 () => scope.SavePreset(Orders, new FilterPreset(Guid.NewGuid(), "Open", Open, 10)));
             Assert.Throws<TableProException>(() => scope.SetDefaultFilter(Orders, Open));
-            memory.ForgetConnection("id:1");
+            memory.ForgetConnections(["id:1"]);
 
             Assert.Equal("storage.document_newer_version", refused.Error.Code);
             Assert.Empty(scope.Presets(Orders));

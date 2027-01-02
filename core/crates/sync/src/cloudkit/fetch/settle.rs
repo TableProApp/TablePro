@@ -31,6 +31,8 @@ const ATTEMPTS: usize = 3;
 #[derive(Debug, Clone, Default)]
 pub(super) struct Batch {
     pub items: Vec<Incoming>,
+    // The zone's own list of changes named its deletions, rather than a record it no longer holds.
+    pub names_deletions: bool,
     // Kinds in refill: the pull wins over the store.
     pub pull_wins: BTreeSet<Kind>,
     // Records a refill held when their store refused the pulled value, which the pull wins too.
@@ -84,6 +86,8 @@ pub(super) struct Settle<'s, 'f> {
     pub counts: Counts,
     pub locals: BTreeMap<Kind, Option<Local>>,
     pub changes: BTreeMap<Kind, BTreeMap<String, LocalChange>>,
+    // The deletions the zone named.
+    pub named: BTreeSet<RecordKey>,
     pub pull_wins: BTreeSet<Kind>,
     // Each store's identity when the batch first read it, and a store written since.
     pub loaded: BTreeMap<String, StoreStamp>,
@@ -197,6 +201,11 @@ impl Fetcher<'_> {
         settle.started = batch.started;
         settle.keep_copies = batch.keep_copies;
         for item in batch.items {
+            if let Incoming::Deleted(key) = &item
+                && batch.names_deletions
+            {
+                settle.named.insert(key.clone());
+            }
             settle.take(item).await?;
         }
         for key in &batch.release {
@@ -241,6 +250,7 @@ impl<'s, 'f> Settle<'s, 'f> {
             counts: Counts::default(),
             locals: BTreeMap::new(),
             changes: BTreeMap::new(),
+            named: BTreeSet::new(),
             pull_wins,
             loaded: BTreeMap::new(),
             moved: None,

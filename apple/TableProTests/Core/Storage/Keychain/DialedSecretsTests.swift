@@ -56,7 +56,7 @@ private final class HookedKeychain: KeychainStoring, @unchecked Sendable {
         base.removeSyncedCopy(forKey: key)
     }
 
-    func deviceOnlyKeys(endingWith suffix: String) -> [String] {
+    func deviceOnlyKeys(endingWith suffix: String) -> [String]? {
         base.deviceOnlyKeys(endingWith: suffix)
     }
 }

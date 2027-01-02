@@ -124,6 +124,7 @@ internal final class TeamLibrary: ObservableObject {
     private let reportDiscarded: @MainActor ([String]) -> Void
     private let forgetSecrets: @MainActor () -> Void
     private let forgetRowSecrets: @MainActor ([UUID]) -> Void
+    private let openedRows: TeamConnectionLedger
     private let pushSavedQueries: @MainActor () async -> Bool
     private let stepUp: StepUpRetry
     private var teamNames: [String: String] = [:]
@@ -157,6 +158,7 @@ internal final class TeamLibrary: ObservableObject {
                 ConnectionStorage.shared.setSharedRowSecrets([:], for: row)
             }
         },
+        openedRows: TeamConnectionLedger = TeamConnectionLedger(),
         pushSavedQueries: @escaping @MainActor () async -> Bool = { await SQLFavoriteManager.shared.pushToCore() },
         stepUp: StepUpRetry = .live
     ) {
@@ -166,6 +168,7 @@ internal final class TeamLibrary: ObservableObject {
         self.reportDiscarded = reportDiscarded
         self.forgetSecrets = forgetSecrets
         self.forgetRowSecrets = forgetRowSecrets
+        self.openedRows = openedRows
         self.pushSavedQueries = pushSavedQueries
         self.stepUp = stepUp
         conflicts = TeamLibraryConflictsModel(engine: { try await source.engine() })
@@ -310,6 +313,7 @@ internal final class TeamLibrary: ObservableObject {
             let teams = try await engine.teamLibrary(expectedOwner: owner)
             // The teams show whatever else fails to read; the status and the edits keep their last reading.
             let statuses = (try? await engine.teamScopeStatus(expectedOwner: owner)) ?? lastStatuses
+            let scopes = Set(engine.scopeStatuses().map(\.scope))
             let unsent = await Self.unsentEdits(of: engine, for: owner)
             let moves = (try? await engine.queryMoves(expectedOwner: owner))?.map(QueryMoveEntry.init) ?? self.moves.entries
             var encryption: [String: TeamEncryptionStatus] = [:]
@@ -339,6 +343,7 @@ internal final class TeamLibrary: ObservableObject {
             commit(
                 teams: teams,
                 statuses: statuses,
+                scopes: scopes,
                 unsent: unsent,
                 encryption: encryption,
                 vaultKeys: vaultKeys,
@@ -744,6 +749,7 @@ internal final class TeamLibrary: ObservableObject {
         let engine = try? await source.engine()
         guard account.access.state.sessionID == session, account.access.state.isSignedIn else { return nil }
         await signOut()
+        openedRows.forget { _ in true }
         var deleted = true
         if let engine, let leaving {
             do {
@@ -838,6 +844,7 @@ internal final class TeamLibrary: ObservableObject {
         isProduction: Bool,
         signIn adopted: Int
     ) async {
+        openedRows.forget { $0.account != Self.account(next) }
         do {
             try await source.deleteOtherOwners(keep: next)
             if !discarded.isEmpty {
@@ -876,6 +883,33 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
+    // What a team connection's tables and windows keep on this Mac goes with its row.
+    func opened(_ connection: DatabaseConnection) {
+        guard let owner, let held = content.connection(rowID: connection.id) else { return }
+        openedRows.record(.init(id: connection.id, account: Self.account(owner), team: held.teamID))
+    }
+
+    // A team this account left, and a connection its team deleted. A team says so only once it was read and shows all
+    // it has, and the account left one only when the server's answer no longer names it: `scopes` is empty until then.
+    private func forgetGoneRows(
+        held: [TeamLibraryTeamInfo],
+        statuses: [TeamScopeStatusInfo],
+        scopes: Set<String>,
+        encryption: [String: TeamEncryptionStatus]
+    ) {
+        let teams = Set(held.map(\.teamId))
+        let read = teams.intersection(statuses.filter { $0.lastSyncedMs != nil }.map(\.teamId))
+        let listed = Set(TeamLibraryContent(teams: held).connections.map(\.connection.id))
+        openedRows.forget { row in
+            guard scopes.contains(row.team) else { return !scopes.isEmpty }
+            return read.contains(row.team) && encryption[row.team]?.mayMissItems != true && !listed.contains(row.id)
+        }
+    }
+
+    private static func account(_ owner: TeamLibraryOwnerArg) -> String {
+        "\(owner.apiOrigin)|\(owner.accountId)"
+    }
+
     private func clear() {
         if content != .empty {
             content = .empty
@@ -910,6 +944,7 @@ internal final class TeamLibrary: ObservableObject {
     private func commit(
         teams held: [TeamLibraryTeamInfo],
         statuses: [TeamScopeStatusInfo],
+        scopes: Set<String>,
         unsent reading: Result<[UnsentTeamEditInfo], TeamLibraryFailure>,
         encryption: [String: TeamEncryptionStatus],
         vaultKeys: [String: VaultKeyInfo],
@@ -941,6 +976,7 @@ internal final class TeamLibrary: ObservableObject {
                 forgetRowSecrets(Array(gone))
             }
         }
+        forgetGoneRows(held: held, statuses: statuses, scopes: scopes, encryption: encryption)
         let paused = Set(planTakesChanges ? statuses.filter(\.pullOnly).map(\.teamId) : teams.map(\.teamId))
         let listed = TeamLibraryVault.list(of: teams, paused: paused)
         let vaultsChanged = listed != vaults

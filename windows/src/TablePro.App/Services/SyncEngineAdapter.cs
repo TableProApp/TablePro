@@ -134,6 +134,8 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
     public Task<IReadOnlyList<TeamScopeStatus>> GetTeamScopeStatusAsync(TeamLibraryOwner owner) =>
         sync.GetTeamScopeStatusAsync(owner);
 
+    public IReadOnlyList<string> Scopes => [.. sync.Scopes.Select(scope => scope.Scope)];
+
     public Task<TeamPublish> PublishTeamSavedQueriesAsync(
         TeamLibraryOwner owner,
         string teamId,

@@ -51,7 +51,7 @@ public sealed class HighlightRuleMemoryTests : IDisposable
         memory.ForgetDatabase(Connection, "logs");
         Assert.Empty(memory.Recall(Connection, "logs", orders));
         memory.Remember(Connection, "main", orders, [rule]);
-        memory.ForgetConnection(Connection);
+        memory.ForgetConnections([Connection]);
         Assert.Empty(memory.Recall(Connection, "main", orders));
         Assert.Single(memory.Recall(other, "main", orders));
     }

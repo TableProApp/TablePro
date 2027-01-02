@@ -16,13 +16,14 @@ use tablepro_storage::{
     SavedQueryDatabase, SavedSshConfig, SocksProxy, SshProfile, StorageError, StoragePaths, TableRef, TableScope,
 };
 use tablepro_sync::adapters::library;
-use tablepro_sync::api::ids::ScopeName;
+use tablepro_sync::api::control::{NewIdentityChoice, SyncCategories, SyncControl};
+use tablepro_sync::api::ids::{KindName, ScopeName};
 use tablepro_sync::api::{AdapterError, LocalChange, LocalRecords, RecordAdapter, StoreStamp};
 use tablepro_sync_testing::FakeServer;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use super::harness::{Device, DeviceBuilder, stored_personal};
+use super::harness::{Device, DeviceBuilder, account, stored_personal};
 
 struct Library {
     _dir: TempDir,
@@ -70,6 +71,19 @@ impl Library {
             .core_stores(self.adapters_naming(library::DriverNames::Core))
             .build()
             .await
+    }
+}
+
+impl Library {
+    // The connections whose secrets and leftovers on this device go.
+    fn left_behind(&self) -> Vec<Uuid> {
+        let deleted = self.store.read_library_blocking().unwrap().deleted_elsewhere;
+        assert_eq!(
+            self.store.has_secrets_to_delete_blocking().unwrap(),
+            !deleted.is_empty(),
+            "the secrets go with the rest or stay with it"
+        );
+        deleted
     }
 }
 
@@ -363,6 +377,10 @@ impl RecordAdapter for RenamedMidPull {
         self.inner.records(scope).await
     }
 
+    fn deleted_elsewhere(&self, record_ids: &[String]) {
+        self.inner.deleted_elsewhere(record_ids);
+    }
+
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
         if self.armed.swap(false, Ordering::SeqCst) {
             let local_only = self.local_only;
@@ -456,6 +474,7 @@ async fn a_pulled_deletion_spares_a_connection_kept_local_only_while_it_merged()
 
     assert!(raced.is_err());
     assert_eq!(mini_library.store.list_blocking().unwrap().connections.len(), 1);
+    assert!(mini_library.left_behind().is_empty());
 }
 
 #[tokio::test]
@@ -1396,4 +1415,141 @@ async fn tls_chosen_here_reaches_the_field_the_mac_reads() {
         );
         assert_eq!(fields["type"], json!(kind));
     }
+}
+
+// Two devices that hold the same two connections.
+async fn two_devices(server: &Arc<FakeServer>) -> (Library, Device, Library, Device) {
+    let (mac_library, mini_library) = (Library::new().await, Library::new().await);
+    let mac = mac_library.device(server, "dev_mac").await;
+    let mini = mini_library.device(server, "dev_mini").await;
+    for (id, name) in [(CONNECTION, "Shop"), (2, "Kept")] {
+        mac_library.store.upsert_blocking(connection(id, name)).unwrap();
+    }
+    mac.sync().await;
+    mini.sync().await;
+    assert_eq!(mini_library.store.list_blocking().unwrap().connections.len(), 2);
+    (mac_library, mac, mini_library, mini)
+}
+
+#[tokio::test]
+async fn a_connection_deleted_on_another_device_leaves_nothing_on_this_one() {
+    let server = FakeServer::new();
+    let (mac_library, mac, mini_library, mini) = two_devices(&server).await;
+    let deleted = Uuid::from_u128(CONNECTION);
+
+    mac_library.store.remove_blocking(deleted).unwrap();
+    mac.sync().await;
+    mini.sync().await;
+    let waiting = mini_library.left_behind();
+    mini_library
+        .store
+        .forget_deleted_elsewhere_blocking(&waiting, None, |_| true)
+        .unwrap();
+
+    assert_eq!(waiting, [deleted]);
+    assert!(mini_library.left_behind().is_empty());
+    assert!(
+        mac_library
+            .store
+            .read_library_blocking()
+            .unwrap()
+            .deleted_elsewhere
+            .is_empty(),
+        "the device that deleted it cleans up itself"
+    );
+}
+
+// The records leave this device with the last account, which still has them.
+#[tokio::test]
+async fn start_empty_on_another_account_is_no_deletion() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    library.store.upsert_blocking(connection(CONNECTION, "Shop")).unwrap();
+    let mini = DeviceBuilder::new(&server, "dev_mini")
+        .core_stores(library.adapters())
+        .follows(1)
+        .build()
+        .await;
+    mini.sync().await;
+
+    let plan = mini.sync.plan_new_identity().await.unwrap();
+    mini.sync
+        .choose_for_new_identity(NewIdentityChoice::StartEmpty, plan.account)
+        .await
+        .unwrap();
+    mini.sync().await;
+
+    assert!(library.store.list_blocking().unwrap().connections.is_empty());
+    assert!(library.left_behind().is_empty());
+}
+
+#[tokio::test]
+async fn a_server_that_lost_the_personal_data_deletes_no_connection_here() {
+    let server = FakeServer::new();
+    let (_mac_library, _mac, mini_library, mini) = two_devices(&server).await;
+
+    server.purge_personal(account());
+    server.expire_cursors();
+    mini.sync().await;
+
+    assert_eq!(mini_library.store.list_blocking().unwrap().connections.len(), 2);
+    assert!(mini_library.left_behind().is_empty());
+}
+
+#[tokio::test]
+async fn a_deletion_reaches_no_device_that_syncs_no_connections() {
+    let server = FakeServer::new();
+    let (mac_library, mac, mini_library, mini) = two_devices(&server).await;
+    mini.sync
+        .set_categories(SyncCategories {
+            off: vec![KindName::of(Kind::Connection)],
+            passwords: true,
+        })
+        .await
+        .unwrap();
+
+    mac_library.store.remove_blocking(Uuid::from_u128(CONNECTION)).unwrap();
+    mac.sync().await;
+    mini.sync().await;
+
+    assert_eq!(mini_library.store.list_blocking().unwrap().connections.len(), 2);
+    assert!(mini_library.left_behind().is_empty());
+}
+
+// The other device stops syncing it, which sends nothing, so this one keeps its copy and all that is with it.
+#[tokio::test]
+async fn a_connection_made_local_only_on_another_device_stays_here() {
+    let server = FakeServer::new();
+    let (mac_library, mac, mini_library, mini) = two_devices(&server).await;
+
+    mac_library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| saved.device.local_only = true)
+        .unwrap();
+    mac.sync().await;
+    mini.sync().await;
+
+    assert_eq!(mini_library.store.list_blocking().unwrap().connections.len(), 2);
+    assert!(mini_library.left_behind().is_empty());
+}
+
+// The next page never arrives, so nothing the pass read of it reaches the store.
+#[tokio::test]
+async fn a_pull_cut_short_deletes_nothing_until_it_lands() {
+    let server = FakeServer::new();
+    let (mac_library, mac, mini_library, mini) = two_devices(&server).await;
+    let deleted = Uuid::from_u128(CONNECTION);
+    mac_library.store.remove_blocking(deleted).unwrap();
+    mac.sync().await;
+
+    mini.wire.cut_next_pull(ScopeName::Personal);
+    let _ = mini.pass().await;
+    let after_the_cut = (
+        mini_library.store.list_blocking().unwrap().connections.len(),
+        mini_library.left_behind(),
+    );
+    mini.sync().await;
+
+    assert_eq!(after_the_cut, (2, Vec::new()));
+    assert_eq!(mini_library.left_behind(), [deleted]);
 }

@@ -174,6 +174,7 @@ internal sealed partial class Workbench
             {
                 LibraryPulled?.Invoke(this, EventArgs.Empty);
                 _ = ReadScopeAsync();
+                _ = ForgetLeftTablesAsync();
             },
             () => HistoryPulled?.Invoke(this, EventArgs.Empty));
         host.Changed += (_, _) =>
@@ -253,6 +254,11 @@ internal sealed partial class Workbench
     // involuntary sign-out left it (the macOS app's TeamLibrary.adopt).
     private async Task FollowTeamLibraryOwnerAsync(AccountStatus status)
     {
+        if (TeamLibraryOwnerOf(status) is { } owner)
+        {
+            TableMemories.FollowTeamOwner(owner);
+        }
+
         if (await TeamLibraryOwners.FollowAsync(TeamLibraryOwnerOf(status)).ConfigureAwait(true) is { } failure)
         {
             CrashLog.Note("team library delete others", failure.Code);

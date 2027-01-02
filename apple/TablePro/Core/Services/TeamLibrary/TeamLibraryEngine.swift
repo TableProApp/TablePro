@@ -13,6 +13,7 @@ import TableProFFI
 // for, and the engine refuses one for another owner with `sync.team_library.other_owner`.
 nonisolated protocol TeamLibraryEngine: TeamConflictEngine, TeamEncryptionEngine, ItemHistoryEngine, LiveEditingEngine {
     func teamLibraryOwner() -> TeamLibraryOwnerArg?
+    func scopeStatuses() -> [ScopeStatusInfo]
     func teamLibrary(expectedOwner: TeamLibraryOwnerArg) async throws -> [TeamLibraryTeamInfo]
     func publishTeamConnections(
         expectedOwner: TeamLibraryOwnerArg,

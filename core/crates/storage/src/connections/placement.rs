@@ -18,6 +18,8 @@ impl ConnectionsDocument {
         let saved = self.connection_ids();
         let mut listed = HashSet::with_capacity(self.favorites.len());
         self.favorites.retain(|id| saved.contains(id) && listed.insert(*id));
+        // One that came back keeps what the app has for it.
+        self.deleted_elsewhere.retain(|id| !saved.contains(id));
     }
 
     // From 0, ties in file order, for a write the person makes that leaves a gap or a tie (core ADR 0067).

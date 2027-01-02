@@ -39,6 +39,10 @@ pub(super) struct ConnectionsDocument {
     // out of its next write, which can leave those secrets behind but loses nothing else.
     #[serde(default, skip_serializing_if = "is_empty_list")]
     pub(super) secrets_to_delete: Lenient<SecretOwner>,
+    // Connections another device deleted, until the app let go of what it keeps for them (`deleted_elsewhere`). Lost
+    // the same way as the list above.
+    #[serde(default, skip_serializing_if = "is_empty_list")]
+    pub(super) deleted_elsewhere: Lenient<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) store: Option<StoreIdentity>,
     // Linux 0.2.0 turns file access on for each DuckDB connection without a choice in a list that lacks this mark, so

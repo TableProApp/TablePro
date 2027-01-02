@@ -102,16 +102,20 @@ internal final class SQLFavoriteManager: @unchecked Sendable {
 
     /// Journals every record it removed, the same as the other delete paths, so a deleted
     /// connection's SQL favorites and folders do not outlive it in iCloud.
-    func removeFavoritesAndFolders(for connectionId: UUID) async {
-        await operations.run { [self] in
-            guard let removed = await storage.deleteFavoritesAndFolders(connectionId: connectionId),
-                  !removed.isEmpty else { return }
+    /// False when the database refused, and they are all still there.
+    @discardableResult
+    func removeFavoritesAndFolders(for connectionId: UUID) async -> Bool {
+        let wentThrough = await operations.run { [self] in
+            guard let removed = await storage.deleteFavoritesAndFolders(connectionId: connectionId) else { return false }
+            guard !removed.isEmpty else { return true }
             syncJournal.recorded(.favorite, deleted: removed.favorites.map(\.uuidString))
             syncJournal.recorded(.favoriteFolder, deleted: removed.folders.map(\.uuidString))
             recordDetached(removed.detached)
             postUpdateNotification(connectionId: nil)
+            return true
         }
         await pushToCore()
+        return wentThrough
     }
 
     /// A row that survived the delete holding a reference the delete had to clear is a local edit

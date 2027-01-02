@@ -15,7 +15,11 @@ pub enum LibraryChange {
         connection: Box<SavedConnection>,
         favorite: bool,
     },
+    // Leaves the list with no word that another device deleted it, as when the account changes: what this device keeps
+    // for it stays.
     ConnectionGone(Uuid),
+    // Another device deleted it, so its secrets and what the app keeps for it go too.
+    ConnectionDeleted(Uuid),
     Group(ConnectionGroup),
     GroupGone(Uuid),
     Tag(ConnectionTag),
@@ -83,6 +87,7 @@ impl ConnectionsDocument {
                 self.connections.remove_id(id);
                 self.favorites.retain(|held| *held != id);
             }
+            LibraryChange::ConnectionDeleted(id) => self.delete_elsewhere(id),
             LibraryChange::Group(group) => put_by_id(&mut self.groups, group, |group| group.id),
             LibraryChange::GroupGone(id) => self.groups.retain(|group| group.id != id),
             LibraryChange::Tag(tag) => put_by_id(&mut self.tags, tag, |tag| tag.id),

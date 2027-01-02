@@ -182,6 +182,8 @@ final class ConnectionStorage {
         if changed, let before, let after = library.current() {
             handOverPulledProfileDeletions(before: before, after: after)
         }
+        // Without a change too, for one an earlier run could not clear.
+        ConnectionLocalState.purgeDeletedElsewhere(in: self, appSettings: appSettingsProvider())
         // A secret can land with no record change, and an open editor that read the old one still has to hear of it.
         guard changed || library.landingsRead > landingsRead else { return changed }
         appEventsProvider().connectionUpdated.send(nil)
@@ -192,9 +194,8 @@ final class ConnectionStorage {
     // device did for its own: a Local only connection gets no update from it, and a password that does not sync stays
     // behind. The pull removed the record and left the profile's Keychain items for this.
     private func handOverPulledProfileDeletions(before: LibraryImage, after: LibraryImage) {
-        let held = library.unreadableProfileIds
-        let sshKept = Set(after.sshProfiles.map(\.id)).union(held)
-        let credentialsKept = Set(after.credentialProfiles.map(\.id)).union(held)
+        let sshKept = Set(after.sshProfiles.map(\.id)).union(library.unreadableProfileIds)
+        let credentialsKept = Set(after.credentialProfiles.map(\.id)).union(library.unreadableProfileIds)
         let goneSSH = before.sshProfiles.filter { !sshKept.contains($0.id) }
         let goneCredentials = before.credentialProfiles.filter { !credentialsKept.contains($0.id) }
         guard !goneSSH.isEmpty || !goneCredentials.isEmpty else { return }
@@ -920,7 +921,7 @@ final class ConnectionStorage {
     // one left behind would reach whatever later saves a record with that id. Device-only, as for a remote delete.
     func deleteSecrets(ofUnreadable ids: Set<UUID>) {
         for id in ids {
-            let keys = keychain.deviceOnlyKeys(endingWith: ".\(id.uuidString)").filter { key in
+            let keys = (keychain.deviceOnlyKeys(endingWith: ".\(id.uuidString)") ?? []).filter { key in
                 key.hasPrefix("com.TablePro.") && !key.hasPrefix(CredentialProfileStorage.secretKeyPrefix)
             }
             for key in keys {

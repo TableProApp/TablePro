@@ -13,11 +13,18 @@ nonisolated internal final class CoreStoreSecrets: HostSecrets, @unchecked Senda
     private let items: (any HostSecrets)?
     private let connections: ConnectionKeychainSecrets
     private let profiles: ProfileKeychainSecrets?
+    private let library: LibraryKeychainScope
 
-    init(items: (any HostSecrets)?, connections: ConnectionKeychainSecrets, profiles: ProfileKeychainSecrets? = nil) {
+    init(
+        items: (any HostSecrets)?,
+        connections: ConnectionKeychainSecrets,
+        profiles: ProfileKeychainSecrets? = nil,
+        library: LibraryKeychainScope
+    ) {
         self.items = items
         self.connections = connections
         self.profiles = profiles
+        self.library = library
     }
 
     func load(connectionId: String, kind: SecretKindTag) throws -> SecretString? {
@@ -37,11 +44,13 @@ nonisolated internal final class CoreStoreSecrets: HostSecrets, @unchecked Senda
     }
 
     func deleteConnection(connectionId: String) throws {
+        try library.requireVouched()
         try connections.deleteConnection(connectionId: connectionId)
     }
 
     func deleteProfile(profileId: String, kind: ProfileKindTag) throws -> SecretDeletionTag {
-        profiles?.delete(profileId: profileId, kind: kind) ?? .notOwned
+        try library.requireVouched()
+        return profiles?.delete(profileId: profileId, kind: kind) ?? .notOwned
     }
 
     func loadItem(item: SecretItemTag) throws -> SecretString? {
@@ -64,19 +73,31 @@ nonisolated internal final class CoreStoreSecrets: HostSecrets, @unchecked Senda
     }
 }
 
-// The Local only connections by id, set by the library on every read and write and read by the Keychain calls the core
-// makes on its own threads, so their secrets stay on this Mac. Nil until the library first reads: no scope is known.
-nonisolated internal final class LocalOnlyConnections: Sendable {
-    static let shared = LocalOnlyConnections()
+// What the Keychain calls the core makes on its own threads need of the library, set by it on every read and write.
+nonisolated internal final class LibraryKeychainScope: Sendable {
+    static let shared = LibraryKeychainScope()
 
-    private let ids = OSAllocatedUnfairLock<Set<UUID>?>(initialState: nil)
+    // The Local only connections, whose secrets stay on this Mac. Nil until the library first reads: no scope is known.
+    private let localOnly = OSAllocatedUnfairLock<Set<UUID>?>(initialState: nil)
+    private let vouched = OSAllocatedUnfairLock(initialState: false)
 
     func isLocalOnly(_ id: UUID) -> Bool? {
-        ids.withLock { $0.map { $0.contains(id) } }
+        localOnly.withLock { $0.map { $0.contains(id) } }
     }
 
-    func set(_ local: Set<UUID>) {
-        ids.withLock { $0 = local }
+    func setLocalOnly(_ ids: Set<UUID>) {
+        localOnly.withLock { $0 = ids }
+    }
+
+    func setVouched(_ isVouched: Bool) {
+        vouched.withLock { $0 = isVouched }
+    }
+
+    // The core deletes the secrets its file lists, so a file TablePro did not write deletes none. They stay listed.
+    func requireVouched() throws {
+        guard vouched.withLock({ $0 }) else {
+            throw HostSecretError.Unavailable(detail: "the library file is not vouched for")
+        }
     }
 }
 

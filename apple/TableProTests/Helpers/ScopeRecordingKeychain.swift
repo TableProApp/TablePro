@@ -130,7 +130,7 @@ final class ScopeRecordingKeychain: KeychainStoring, @unchecked Sendable {
         }
     }
 
-    func deviceOnlyKeys(endingWith suffix: String) -> [String] {
+    func deviceOnlyKeys(endingWith suffix: String) -> [String]? {
         lock.lock()
         defer { lock.unlock() }
         return local.keys.filter { $0.hasSuffix(suffix) }
