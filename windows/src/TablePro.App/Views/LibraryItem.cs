@@ -67,12 +67,13 @@ public sealed partial class LibraryItem : INotifyPropertyChanged, IMergedRow<Lib
     private static (string? Engine, string? Color, bool LocalOnly) Look(LibraryNode node)
     {
         var connection = node.Connection ?? node.TeamConnection?.Connection;
-        return (connection?.EngineId, connection?.Color ?? node.Group?.Color, node.Connection?.LocalOnly == true);
+        var engine = connection is null ? null : EngineCatalog.DisplayId(connection.EngineId, connection.RecordedType);
+        return (engine, connection?.Color ?? node.Group?.Color, node.Connection?.LocalOnly == true);
     }
 
     // A recycled container binds again and needs an icon of its own.
     public IconElement Glyph => (Node.Connection ?? Node.TeamConnection?.Connection) is { } connection
-        ? EngineIcons.Mark(connection.EngineId, connection.Color)
+        ? EngineIcons.Mark(EngineCatalog.DisplayId(connection.EngineId, connection.RecordedType), connection.Color)
         : GroupGlyph();
 
     public string AccessibleName => Strings.List(

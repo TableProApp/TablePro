@@ -213,6 +213,7 @@ fn record(name: &str, host: &str) -> ConnectionRecord {
         allows_file_access: None,
         edited_from: None,
         oracle: None,
+        recorded_type: None,
     }
 }
 

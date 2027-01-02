@@ -149,6 +149,10 @@ public sealed record SavedConnection(
 
     // Set on an Oracle connection read back, null for another engine; null on a save keeps the stored one.
     public OracleLogin? Oracle { get; init; }
+
+    // The engine the record names when it opens with another engine's driver, such as "MariaDB" on "mysql".
+    // Null on a save keeps the stored one while the driver stays the same.
+    public string? RecordedType { get; init; }
 }
 
 // A null secret keeps what is stored; an empty one is stored as empty, for a server that takes none.

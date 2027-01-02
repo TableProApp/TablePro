@@ -190,6 +190,9 @@ internal sealed partial class Workbench : IDisposable
 
     public string EngineName(string id) => Engine(id)?.DisplayName ?? id;
 
+    public string EngineName(string id, string? recordedType) =>
+        EngineCatalog.DisplayName(id, recordedType) ?? EngineName(id);
+
     public bool IsFileEngine(string id) => Engine(id) is { DefaultPort: null };
 
     public void UpdateSettings(Func<AppSettings, AppSettings> change)

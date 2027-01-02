@@ -254,6 +254,10 @@ pub struct ConnectionRecord {
     // save keeps the stored one.
     #[uniffi(default = None)]
     pub oracle: Option<OracleLoginRecord>,
+    // The engine the record names when it opens with another engine's driver, such as "MariaDB" on "mysql". None on a
+    // save keeps the stored one while the driver stays the same.
+    #[uniffi(default = None)]
+    pub recorded_type: Option<String>,
 }
 
 // Each secret as the form holds it: None keeps what is stored, an empty string is stored as one.
@@ -1656,5 +1660,44 @@ mod tests {
 
         assert!(turned_on.opens_file_on_ssh_host() && !turned_on.allows_file_access());
         assert!(kept.allows_file_access());
+    }
+
+    #[test]
+    fn recorded_type_is_saved_kept_and_cleared_with_its_driver() {
+        let mut stored = blank(Uuid::new_v4());
+        stored.driver_id = "mysql".to_owned();
+        let save = |driver_id: &str, recorded_type: Option<&str>, target: &mut SavedConnection| {
+            let record = ConnectionRecord {
+                driver_id: driver_id.to_owned(),
+                recorded_type: recorded_type.map(str::to_owned),
+                ..ConnectionRecord::from(&*target)
+            };
+            apply(&record, &target.tls.clone(), None, "db".to_owned(), None, target)
+        };
+
+        save("mysql", Some("MariaDB"), &mut stored).unwrap();
+        assert_eq!(stored.device.recorded_type.as_deref(), Some("MariaDB"));
+
+        // Saving the same driver with None keeps the recorded type.
+        save("mysql", None, &mut stored).unwrap();
+        assert_eq!(stored.device.recorded_type.as_deref(), Some("MariaDB"));
+
+        // A mismatched recorded type is cleared.
+        save("mysql", Some("ScyllaDB"), &mut stored).unwrap();
+        assert_eq!(stored.device.recorded_type, None);
+
+        // Switching the driver with None clears the old recorded type.
+        save("mysql", Some("MariaDB"), &mut stored).unwrap();
+        save("postgres", None, &mut stored).unwrap();
+        assert_eq!(stored.device.recorded_type, None);
+
+        // The driver's own canonical name leaves recorded_type unset.
+        save("mysql", Some("MySQL"), &mut stored).unwrap();
+        assert_eq!(stored.device.recorded_type, None);
+
+        // An explicit empty string clears it.
+        save("mysql", Some("MariaDB"), &mut stored).unwrap();
+        save("mysql", Some(""), &mut stored).unwrap();
+        assert_eq!(stored.device.recorded_type, None);
     }
 }

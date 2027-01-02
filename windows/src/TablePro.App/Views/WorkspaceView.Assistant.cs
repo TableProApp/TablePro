@@ -130,7 +130,7 @@ public sealed partial class WorkspaceView
         var pane = new AssistantPane(_workbench, new AssistantHooks(
             session,
             _connection.Name,
-            _workbench.EngineName(session.EngineId),
+            _workbench.EngineName(session.EngineId, _connection.RecordedType),
             () => _connection.AiPolicy,
             () => (ActiveTab as QueryTabView)?.Editor?.Text,
             () => (ActiveTab as QueryTabView)?.Database,

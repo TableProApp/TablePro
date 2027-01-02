@@ -563,7 +563,8 @@ internal static partial class Mapping
                     OracleEncryption.Rejected => Native.OracleEncryptionTag.Rejected,
                     _ => Native.OracleEncryptionTag.Accepted,
                 })
-            : null);
+            : null,
+        RecordedType: connection.RecordedType);
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),
@@ -626,6 +627,7 @@ internal static partial class Mapping
                     _ => OracleEncryption.Accepted,
                 })
             : null,
+        RecordedType = record.RecordedType,
     };
 
     public static ConnectionGroup Group(Native.GroupRecord group) => new(

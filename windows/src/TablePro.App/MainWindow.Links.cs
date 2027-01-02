@@ -325,7 +325,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                NewConnection(ConnectionDraft.FromUrl(parsed, engine));
+                NewConnection(ConnectionDraft.FromUrl(parsed, engine, link));
                 return;
             }
         }

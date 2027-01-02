@@ -278,7 +278,12 @@ public sealed partial class HomeView : UserControl
 
         _select = null;
         var reveal = LibraryTree.Reveal(
-            _snapshot, LibrarySearch.Text, _collapsed, ids, _workbench.EngineName, TeamConnectionRows());
+            _snapshot,
+            LibrarySearch.Text,
+            _collapsed,
+            ids,
+            (id, recorded) => _workbench.EngineName(id, recorded),
+            TeamConnectionRows());
         _collapsed.IntersectWith(reveal.Collapsed);
         _showRow = reveal.First;
         if (reveal.Query != LibrarySearch.Text)
@@ -395,7 +400,7 @@ public sealed partial class HomeView : UserControl
         var roots = LibraryTree.Build(
             _snapshot,
             query,
-            _workbench.EngineName,
+            (id, recorded) => _workbench.EngineName(id, recorded),
             teamRows,
             _shownTeamNotices,
             [.. _shownVaults.Select(shown => shown.Vault)]);
@@ -553,7 +558,7 @@ public sealed partial class HomeView : UserControl
 
     private string Describe(SavedConnection connection) => Strings.Format(
         "ConnectionDescription",
-        _workbench.EngineName(connection.EngineId),
+        _workbench.EngineName(connection.EngineId, connection.RecordedType),
         ConnectionSearch.Describe(connection, _workbench.IsFileEngine(connection.EngineId)));
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ShowSearch();
@@ -1948,7 +1953,7 @@ public sealed partial class HomeView : UserControl
                 return Strings.Get("UrlNotText");
             }
 
-            _shell.NewConnection(ConnectionDraft.FromUrl(parsed, engine));
+            _shell.NewConnection(ConnectionDraft.FromUrl(parsed, engine, text));
             return null;
         }
         catch (TableProException exception)

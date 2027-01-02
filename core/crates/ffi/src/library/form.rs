@@ -121,6 +121,17 @@ pub(crate) fn apply(
     if let Some(local_only) = record.local_only {
         saved.device.local_only = local_only;
     }
+    match record.recorded_type.as_deref() {
+        Some(recorded) => {
+            let trimmed = recorded.trim();
+            saved.device.recorded_type = (!trimmed.is_empty()
+                && tablepro_storage::core_driver(trimmed) == record.driver_id
+                && tablepro_storage::wire_type(&record.driver_id) != trimmed)
+                .then(|| trimmed.to_owned());
+        }
+        None if !same_driver => saved.device.recorded_type = None,
+        None => {}
+    }
     saved.refuse_iam_without_tls()
 }
 

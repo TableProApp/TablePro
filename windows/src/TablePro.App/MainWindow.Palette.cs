@@ -64,7 +64,7 @@ public sealed partial class MainWindow
                 FrecencyKey = "connection:" + id,
                 Name = saved.Name,
                 Kind = PaletteItemKind.Connection,
-                Subtitle = _workbench.EngineName(saved.EngineId),
+                Subtitle = _workbench.EngineName(saved.EngineId, saved.RecordedType),
                 Payload = id.ToString(),
             });
         }

@@ -211,6 +211,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             allows_file_access: offers_file_access(&saved.driver_id).then(|| saved.allows_file_access()),
             edited_from: None,
             oracle: (saved.driver_id == ORACLE).then(|| saved.oracle_login().into()),
+            recorded_type: saved.device.recorded_type.clone(),
         }
     }
 }

@@ -865,7 +865,7 @@ internal sealed class ImportFromAppPanel : IDisposable
     // As the Connections page words a connection.
     private string Describe(SavedConnection saved)
     {
-        var engine = _workbench.EngineName(saved.EngineId);
+        var engine = _workbench.EngineName(saved.EngineId, saved.RecordedType);
         return Strings.Format(
             "ConnectionDescription", engine, ConnectionSearch.Describe(saved, _workbench.IsFileEngine(saved.EngineId)));
     }
