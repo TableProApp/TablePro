@@ -1497,6 +1497,9 @@
         }
       }
     },
+    "%@ is a number D1 may have rounded, so the statement was not run. CAST(column AS TEXT) shows every digit." : {
+
+    },
     "%@ is a system collection. Its fields cannot be renamed or removed." : {
       "localizations" : {
         "ko" : {
@@ -20111,6 +20114,9 @@
           }
         }
       }
+    },
+    "D1 may have rounded a whole number in %1$@. CAST(%2$@ AS TEXT) shows it with every digit." : {
+
     },
     "Data" : {
       "localizations" : {
