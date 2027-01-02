@@ -308,23 +308,23 @@ async fn a_reference_is_looked_up_by_its_label_in_any_case() {
         connector.clone(),
         establish(&connector, request(direct_target(&fixture))).await,
     );
-    let admin = admin(&fixture).await;
-    for sql in [
-        "CREATE TABLE users (id uuid UNIQUE, name text)",
-        "INSERT INTO users VALUES (NULL, 'Ada without a key'), \
-         ('00000000-0000-0000-0000-000000000001', 'Ada_Lovelace'), \
-         ('00000000-0000-0000-0000-000000000002', 'Adam'), \
-         ('00000000-0000-0000-0000-000000000003', 'Grace')",
-    ] {
-        admin
-            .query_bound(&statement(sql), RowLimit::EDITOR_DEFAULT, within(WAIT))
-            .await
-            .expect("the table");
-    }
+    let users = TableRef::new(Some("public".to_owned()), "users");
+    set_up(
+        &fixture,
+        &users,
+        &[
+            "CREATE TABLE users (id uuid UNIQUE, name text)",
+            "INSERT INTO users VALUES (NULL, 'Ada without a key'), \
+             ('00000000-0000-0000-0000-000000000001', 'Ada_Lovelace'), \
+             ('00000000-0000-0000-0000-000000000002', 'Adam'), \
+             ('00000000-0000-0000-0000-000000000003', 'Grace')",
+        ],
+    )
+    .await;
     let found = |term: &str| {
         let session = session.clone();
         let lookup = ReferenceLookup {
-            table: TableRef::new(Some("public".to_owned()), "users"),
+            table: users.clone(),
             key: "id".to_owned(),
             term: term.to_owned(),
             labels: None,
@@ -544,16 +544,26 @@ fn notes() -> TableRef {
     TableRef::new(Some("public".to_owned()), "notes")
 }
 
-/// The notes table with one row, written outside the session.
+/// The notes table with one row.
 async fn create_notes(fixture: &PostgresFixture) {
+    set_up(
+        fixture,
+        &notes(),
+        &[
+            "CREATE TABLE notes (id integer PRIMARY KEY, body text NOT NULL)",
+            "INSERT INTO notes VALUES (1, 'before the restart')",
+        ],
+    )
+    .await;
+}
+
+/// Statements that make a table, run outside the session.
+async fn set_up(fixture: &PostgresFixture, table: &TableRef, statements: &[&str]) {
     let setup = admin(fixture).await;
-    for sql in [
-        "CREATE TABLE notes (id integer PRIMARY KEY, body text NOT NULL)",
-        "INSERT INTO notes VALUES (1, 'before the restart')",
-    ] {
+    for sql in statements {
         let batch = WriteBatch::new(
             WriteKind::SchemaChanges,
-            notes(),
+            table.clone(),
             vec![GuardedStatement::unguarded(statement(sql))],
             ForeignKeyMode::Enforced,
         );
