@@ -91,7 +91,6 @@ public sealed partial class ForeignKeyPickerView : UserControl
                 _picker.HasMore ? Strings.Format("CellFkFirst", _picker.RowCount) : null,
                 _picker.LeftOut > 0 ? LeftOut() : null)
             : string.Empty;
-        Note.Visibility = Visible(Note.Text.Length > 0);
         DisplayText.Text = Strings.Format(
             "CellFkDisplayed",
             _picker.ShownLabels.Count == 0 ? Strings.Get("CellFkDisplayNone") : Strings.List(_picker.ShownLabels));

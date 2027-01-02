@@ -66,7 +66,7 @@
             PreviewKeyDown="OnSearchKeyDown"
             TextChanged="OnSearchChanged" />
 
-        <!-- One height in every state, so the flyout does not jump while a search runs. -->
+        <!-- One height in every state, and a line kept for the note, so the flyout does not jump while a search runs. -->
         <Grid Height="220">
             <ListView
                 x:Name="Rows"
@@ -104,6 +104,7 @@
 
         <TextBlock
             x:Name="Note"
+            MinHeight="16"
             AutomationProperties.AutomationId="CellFkNote"
             Style="{ThemeResource CaptionTextBlockStyle}"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
