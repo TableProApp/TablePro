@@ -91,19 +91,47 @@ nonisolated final class PluginRowSpill: @unchecked Sendable {
     // False once the reader has gone. Blocks its thread past the budget, so it is for a producer on its own thread.
     @discardableResult
     func deliver(_ batch: [PluginRow]) -> Bool {
-        if let taken = enqueueOrSpill(batch) { return taken }
-        return deliverAtTheReadersPace(batch)
+        var record: [UInt8]?
+        while true {
+            if let taken = enqueueOrSpill(batch, record: &record) { return taken }
+            guard isDraining else { break }
+            usleep(2_000)
+        }
+        guard PluginRowStream.deliverBlocking(.rows(batch), to: continuation) else {
+            lock.withLock { end() }
+            return false
+        }
+        return true
     }
 
     // `deliver` for a producer running as a task: past the budget it suspends instead of blocking a thread of the
     // cooperative pool. Its own name, so a synchronous caller in an async function keeps the blocking one.
     func deliverSuspending(_ batch: [PluginRow]) async -> Bool {
-        if let taken = enqueueOrSpill(batch) { return taken }
-        return await deliverAtTheReadersPaceSuspending(batch)
+        var record: [UInt8]?
+        while true {
+            if let taken = enqueueOrSpill(batch, record: &record) { return taken }
+            guard isDraining else { break }
+            do {
+                try await Task.sleep(for: .milliseconds(2))
+            } catch {
+                return false
+            }
+        }
+        guard await PluginRowStream.deliver(.rows(batch), to: continuation) else {
+            lock.withLock { end() }
+            return false
+        }
+        return true
     }
 
-    // Nil when the batch went neither to the stream nor to the spool, and has to wait for the reader.
-    private func enqueueOrSpill(_ batch: [PluginRow]) -> Bool? {
+    // Spilled batches go first, and the spool has room again as they leave it.
+    private var isDraining: Bool {
+        lock.withLock { spilled > 0 }
+    }
+
+    // Nil when the batch went neither to the stream nor to the spool, and has to wait for the reader. `record` keeps
+    // the encoded batch for the next try.
+    private func enqueueOrSpill(_ batch: [PluginRow], record: inout [UInt8]?) -> Bool? {
         lock.lock()
         if ended {
             lock.unlock()
@@ -129,15 +157,14 @@ nonisolated final class PluginRowSpill: @unchecked Sendable {
         let existing = spool
         lock.unlock()
 
-        if !failed, spill(batch, into: existing) {
-            return true
-        }
-        return nil
+        guard !failed else { return nil }
+        let encoded = record ?? Self.encode(batch)
+        record = encoded
+        return spill(encoded, into: existing) ? true : nil
     }
 
     // False when the batch did not go to the spool: past the budget, or the spool failed.
-    private func spill(_ batch: [PluginRow], into existing: SpoolFile?) -> Bool {
-        let record = Self.encode(batch)
+    private func spill(_ record: [UInt8], into existing: SpoolFile?) -> Bool {
         guard budget.admits(record.count + 8) else { return false }
         do {
             let target = try existing ?? makeSpool()
@@ -275,39 +302,6 @@ nonisolated final class PluginRowSpill: @unchecked Sendable {
             }
             lock.withLock { spilled -= 1 }
         }
-    }
-
-    // The batches already spilled reach the stream first; the spool is empty again by then.
-    private func deliverAtTheReadersPace(_ batch: [PluginRow]) -> Bool {
-        while true {
-            let (waiting, gone) = lock.withLock { (spilled > 0, ended) }
-            if gone { return false }
-            if !waiting { break }
-            usleep(2_000)
-        }
-        guard PluginRowStream.deliverBlocking(.rows(batch), to: continuation) else {
-            lock.withLock { end() }
-            return false
-        }
-        return true
-    }
-
-    private func deliverAtTheReadersPaceSuspending(_ batch: [PluginRow]) async -> Bool {
-        while true {
-            let (waiting, gone) = lock.withLock { (spilled > 0, ended) }
-            if gone { return false }
-            if !waiting { break }
-            do {
-                try await Task.sleep(for: .milliseconds(2))
-            } catch {
-                return false
-            }
-        }
-        guard await PluginRowStream.deliver(.rows(batch), to: continuation) else {
-            lock.withLock { end() }
-            return false
-        }
-        return true
     }
 
     // MARK: - Record

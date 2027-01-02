@@ -303,6 +303,32 @@ struct SQLiteRowSpillTests {
         #expect(budget.bytesInUse == 0)
     }
 
+    @Test("Past the budget the producer goes on once the reader made room, with batches still in the spool")
+    func producerGoesOnBeforeTheSpoolIsEmpty() async throws {
+        let batch: @Sendable (Int) -> [PluginRow] = { [[.text(String(repeating: "\($0 % 10)", count: 1_000_000))]] }
+        let (stream, spill) = Self.makeStream(budget: SpoolBudget(limit: 8_500_000))
+        let delivered = OSAllocatedUnfairLock(initialState: 0)
+        let producer = Task.detached {
+            for index in 0..<30 {
+                _ = await spill.deliverSuspending(batch(index))
+                delivered.withLock { $0 += 1 }
+            }
+            spill.finish()
+        }
+        // Two in the buffer, one on its way there, and the eight the budget has room for.
+        try await waitUntil { delivered.withLock { $0 } >= 10 }
+
+        var iterator = stream.makeAsyncIterator()
+        var received: [[PluginRow]] = []
+        for _ in 0..<5 { received += Self.rows(try await iterator.next()) }
+        // At least four batches still wait in the spool.
+        try await waitUntil { delivered.withLock { $0 } >= 13 }
+
+        while let element = try await iterator.next() { received += Self.rows(element) }
+        await producer.value
+        #expect(received == (0..<30).map(batch))
+    }
+
     @Test("With no budget left the producer waits for the reader, makes no spool, and every batch arrives in order")
     func emptyBudgetPacesEveryBatch() async throws {
         let created = OSAllocatedUnfairLock(initialState: 0)

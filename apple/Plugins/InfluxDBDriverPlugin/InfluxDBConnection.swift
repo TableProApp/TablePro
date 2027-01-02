@@ -1,4 +1,5 @@
 import Foundation
+import TableProHTTP
 import TableProInfluxDBCore
 import TableProPluginKit
 
@@ -112,17 +113,21 @@ internal final class InfluxDBConnection: @unchecked Sendable {
     }
 
     // The body chunk by chunk, the next one read only once `body` returns. A status outside 2xx throws what `send`'s
-    // caller would, and `cancelAll` stops it like any other request.
-    func stream(_ request: InfluxRequest, body: (Data) async throws -> Void) async throws {
+    // caller would, and `cancelAll` stops it like any other request. `holdsBack` is for a reader that waits on a
+    // destination; a page read into memory keeps the shared session and its open connection.
+    func stream(_ request: InfluxRequest, holdsBack: Bool = false, body: (Data) async throws -> Void) async throws {
         let urlRequest = try makeURLRequest(request, timeout: nil)
         let taskBox = PluginURLSessionTaskBox()
         inFlight.add(taskBox)
         defer { inFlight.remove(taskBox) }
         // Made under the lock `close()` invalidates with, as in `perform`.
-        guard let task = lock.withLock({ streamSession?.dataTask(with: urlRequest) }) else {
-            throw InfluxError.notConnected
+        let (held, created) = lock.withLock { () -> (HeldBackSession?, URLSessionDataTask?) in
+            guard let streamSession else { return (nil, nil) }
+            let held = holdsBack ? HeldBackSession(like: streamSession) : nil
+            return (held, (held?.urlSession ?? streamSession).dataTask(with: urlRequest))
         }
-        let chunks = InfluxDBHTTPChunks(task: task)
+        guard let task = created else { throw InfluxError.notConnected }
+        let chunks = InfluxDBHTTPChunks(task: task, held: held)
         try await withTaskCancellationHandler {
             taskBox.set(task)
             task.resume()

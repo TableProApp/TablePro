@@ -68931,6 +68931,10 @@
         }
       }
     },
+    "The read timed out after its rows waited %lld seconds to be written. Try a faster destination, or fewer rows at a time." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "the reference “%@” is inside itself" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -69988,6 +69992,10 @@
           }
         }
       }
+    },
+    "The server closed the connection after its rows waited %lld seconds to be written. Try a faster destination, or fewer rows at a time." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The server did not answer the TLS handshake. If it serves plain HTTP, set SSL Mode to Disabled." : {
       "extractionState" : "manual",
