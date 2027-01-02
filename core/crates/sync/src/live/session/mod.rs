@@ -322,7 +322,7 @@ impl LiveSession {
     // The person asks for it after `Delivery::Stopped`.
     pub fn resume(&mut self) {
         self.text.resume();
-        self.going.saves_back = 0;
+        self.going.save_goes_now();
     }
 
     // The text is about to be saved. What was typed goes first, with the hash of the saved text, and then a mark. The
@@ -330,7 +330,7 @@ impl LiveSession {
     pub fn saves(&mut self, now: Millis, text: &str) {
         let hash = sha256(text.as_bytes());
         self.save = Some(hash);
-        self.going.saves_back = 0;
+        self.going.save_goes_now();
         self.copies.saved_here(hash);
         self.unstored.get_or_insert(now);
         self.marks.after_save = true;
@@ -431,7 +431,8 @@ impl LiveSession {
 
     // Nothing of theirs waits here, so the row in the draft file can go.
     pub fn has_left(&self) -> bool {
-        let said_all = self.cursor.gone && self.save.is_none();
+        // The query itself is saved, so nobody waits for one that came back.
+        let said_all = self.cursor.gone && (self.save.is_none() || self.going.saves_back > 0);
         self.leaving && self.text.delivery() == Delivery::UpToDate && (said_all || self.over.is_some())
     }
 

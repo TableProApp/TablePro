@@ -9,7 +9,7 @@ public enum MenuFocusFrom
 
 // Where the keyboard was before a menu of the menu bar opened. WinUI gives a menu's title the focus first, and gives it
 // back to the title once the menu closes.
-public sealed class MenuFocus<T>
+public sealed class MenuFocus<T>(Func<T, bool> canTake)
     where T : class
 {
     private object? _title;
@@ -22,7 +22,8 @@ public sealed class MenuFocus<T>
         if (from == MenuFocusFrom.OpenMenu && !isWalking && ReferenceEquals(title, _title))
         {
             (var before, _before) = (_before, null);
-            return before;
+            // The command may have closed or disabled it, and WinUI would leave the keyboard nowhere.
+            return before is not null && canTake(before) ? before : null;
         }
 
         _title = title;

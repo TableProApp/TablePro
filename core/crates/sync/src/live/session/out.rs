@@ -11,7 +11,6 @@ use crate::api::key_flows::HeldVaultKey;
 
 const FIRST_RETRY: Millis = 1_000;
 const LAST_RETRY: Millis = 60_000;
-pub(super) const MOST_SAVES_BACK: u32 = 3;
 pub(super) const ADOPT_AGAIN: Millis = 10_000;
 
 #[derive(Debug)]
@@ -55,14 +54,20 @@ pub(super) struct Going {
     pub(super) wants: Option<Version>,
     // The hash of a saved text in the one on its way.
     pub(super) saves: Option<[u8; 32]>,
-    // How often in a row one with a saved text came back.
+    // How often in a row one with a saved text came back, and when that text goes again if no typing takes it along.
     pub(super) saves_back: u32,
+    pub(super) save_at: Millis,
 }
 
 impl Going {
     pub(super) fn again(&mut self) {
         self.at = Some(0);
         self.tries = 0;
+    }
+
+    pub(super) fn save_goes_now(&mut self) {
+        self.saves_back = 0;
+        self.save_at = 0;
     }
 }
 
@@ -162,6 +167,7 @@ impl LiveSession {
             from: self.going.from,
             wants: self.going.wants,
             saves_back: self.going.saves_back,
+            save_at: self.going.save_at,
             saves: if sent.adopts.is_none() { made.batch.saving } else { None },
             ..Going::default()
         };
@@ -259,10 +265,10 @@ impl LiveSession {
             }
             Refused::Adopted { .. } | Refused::MarkTooSoon | Refused::Batch => Refusal::ThisBatch,
         };
-        // A saved text waits for no typing, so it would go again at once.
-        if self.going.saves.is_some() && !names_newer {
+        // A saved text waits for no typing, so it would go again at once. A newer one was never refused.
+        if self.going.saves.is_some() && self.save.is_none() && !names_newer {
+            self.going.save_at = now + backoff(self.going.saves_back);
             self.going.saves_back += 1;
-            self.no_key(now, None);
         }
         self.text.refused(count, refusal);
         let Some(sent) = self.sending.take() else {

@@ -4,7 +4,6 @@ use live_text::{Delivery, Selection, Snapshot};
 use tablepro_keys::encoding::Version;
 use tablepro_keys::live::LiveChain;
 
-use super::out::MOST_SAVES_BACK;
 use super::{LiveSession, Millis, Over};
 
 const TYPING_TOGETHER: Millis = 500;
@@ -154,16 +153,12 @@ impl LiveSession {
         if self.too_long || !matches!(delivery, Delivery::Waiting | Delivery::UpToDate) {
             return None;
         }
-        // One that keeps coming back waits for typing, which takes it along.
-        if self.save.is_some() && self.going.saves_back < MOST_SAVES_BACK {
-            return Some(0);
-        }
-        if delivery == Delivery::UpToDate {
-            return None;
-        }
         let every = if self.others { TYPING_TOGETHER } else { TYPING_ALONE };
         let at_once = self.going.at_once || self.leaving;
-        Some(self.going.last.filter(|_| !at_once).map_or(0, |last| last + every))
+        let typing = (delivery == Delivery::Waiting)
+            .then(|| self.going.last.filter(|_| !at_once).map_or(0, |last| last + every));
+        let save = self.save.map(|_| self.going.save_at);
+        typing.into_iter().chain(save).min()
     }
 
     // Its place is in a numbered text, so none goes out while typing of ours has no number.

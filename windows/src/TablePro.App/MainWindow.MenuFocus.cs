@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 
 namespace TablePro.App;
@@ -8,7 +9,7 @@ namespace TablePro.App;
 // A closed menu gives the keyboard back to what had it before the menu opened.
 public sealed partial class MainWindow
 {
-    private readonly MenuFocus<DependencyObject> _menuFocus = new();
+    private MenuFocus<DependencyObject>? _menuFocus;
 
     private void OnMenuBarGettingFocus(UIElement sender, GettingFocusEventArgs args)
     {
@@ -27,9 +28,36 @@ public sealed partial class MainWindow
         // Left and Right close one menu and open the next.
         var isWalking = args.Direction != FocusNavigationDirection.None
             || Down(Windows.System.VirtualKey.Left) || Down(Windows.System.VirtualKey.Right);
-        if (_menuFocus.Enter(title, from, args.OldFocusedElement, isWalking) is FrameworkElement { IsLoaded: true } before)
+        _menuFocus ??= new(CanTakeKeyboard);
+        if (_menuFocus.Enter(title, from, args.OldFocusedElement, isWalking) is { } before)
         {
             _ = args.TrySetNewFocusedElement(before);
         }
+    }
+
+    private bool CanTakeKeyboard(DependencyObject place)
+    {
+        if (place is not Control { IsLoaded: true } control
+            || !(control.IsEnabled || control.AllowFocusWhenDisabled)
+            || control.XamlRoot != AppMenuBar.XamlRoot)
+        {
+            return false;
+        }
+
+        var inside = new HashSet<DependencyObject>();
+        for (DependencyObject? at = control; at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            // A pane is still there while it closes.
+            if (at is SplitView { IsPaneOpen: false, Pane: { } pane } split
+                && split.DisplayMode is SplitViewDisplayMode.Inline or SplitViewDisplayMode.Overlay
+                && inside.Contains(pane))
+            {
+                return false;
+            }
+
+            inside.Add(at);
+        }
+
+        return true;
     }
 }

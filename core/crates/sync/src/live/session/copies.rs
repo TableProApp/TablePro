@@ -103,6 +103,7 @@ impl LiveSession {
     pub fn conflict_settled(&mut self, now: Millis) {
         if let Some(at) = self.copies.asked() {
             self.save = Some(self.copies.all[at].hash);
+            self.going.save_goes_now();
             self.unstored.get_or_insert(now);
             self.copies.settled(at);
             self.look_at_copies(now);
@@ -163,6 +164,7 @@ impl LiveSession {
                 self.copies.conflict = true;
             } else if self.save.is_none() {
                 self.save = Some(hash);
+                self.going.save_goes_now();
                 self.look_at_copies(now);
             }
         }

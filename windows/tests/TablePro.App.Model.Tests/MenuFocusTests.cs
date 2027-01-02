@@ -2,7 +2,7 @@ namespace TablePro.App.Model.Tests;
 
 public sealed class MenuFocusTests
 {
-    private readonly MenuFocus<string> _focus = new();
+    private readonly MenuFocus<string> _focus = new(place => place != "closed tab");
 
     [Fact]
     public void AMenuThatClosesGivesTheKeyboardBackOnce()
@@ -24,6 +24,14 @@ public sealed class MenuFocusTests
         Assert.Null(_focus.Enter("File", MenuFocusFrom.OpenMenu, "item", isWalking: false));
 
         Assert.Equal("editor", _focus.Enter("File", MenuFocusFrom.OpenMenu, "item", isWalking: false));
+    }
+
+    [Fact]
+    public void APlaceTheCommandTookAwayLeavesTheKeyboardOnTheTitle()
+    {
+        _focus.Enter("Database", MenuFocusFrom.Window, "closed tab", isWalking: false);
+
+        Assert.Null(_focus.Enter("Database", MenuFocusFrom.OpenMenu, "item", isWalking: false));
     }
 
     [Fact]

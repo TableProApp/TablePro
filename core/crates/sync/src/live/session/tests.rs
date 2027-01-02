@@ -732,47 +732,60 @@ fn a_first_snapshot_refused_for_an_older_key_waits_before_it_goes_again() {
 }
 
 #[test]
-fn a_save_refused_for_an_older_key_waits_before_it_goes_again() {
-    let mut server = Server::new();
-    let (mut ana, _) = server.two();
-    server.later(1_000);
-    types(&mut ana, server.now, 0, "x");
-    ana.saves(server.now, "xSELECT 1");
-    let Some(Out::Batch(head, _)) = ana.take(server.now, &server.key(v(1))).unwrap() else {
-        panic!("a batch");
-    };
-    ana.refused(server.now, head.count, Refused::OtherKey(v(1)));
-    server.later(999);
-    assert_ne!(ana.due(server.now), Some(Due::Batch));
-    server.later(1);
-    assert_eq!(ana.due(server.now), Some(Due::Batch));
-}
-
-#[test]
-fn a_save_that_keeps_coming_back_waits_and_then_goes_with_the_next_typing() {
+fn a_save_that_comes_back_waits_longer_each_time_and_holds_nothing_else() {
     let mut server = Server::new();
     let (mut ana, _) = server.two();
     server.later(1_000);
     server.sends(&mut ana);
     ana.saves(server.now, "SELECT 1");
-    for why in [Refused::Batch, Refused::Behind { from: 0 }, Refused::Batch] {
+    let refusals = [
+        (Refused::OtherKey(v(1)), 1_000),
+        (Refused::Behind { from: 0 }, 2_000),
+        (Refused::Batch, 4_000),
+    ];
+    for (why, wait) in refusals {
         let Some(Out::Batch(head, _)) = ana.take(server.now, &server.key(v(1))).unwrap() else {
             panic!("a batch");
         };
         ana.refused(server.now, head.count, why);
-        server.later(999);
+        server.later(wait - 1);
         assert_ne!(ana.due(server.now), Some(Due::Batch), "{why:?}");
         server.later(1);
+        assert_eq!(ana.due(server.now), Some(Due::Batch), "{why:?}");
     }
-    server.later(60_000);
-    assert!(!server.sends(&mut ana).contains(&Due::Batch));
+    let Some(Out::Batch(head, _)) = ana.take(server.now, &server.key(v(1))).unwrap() else {
+        panic!("a batch");
+    };
+    ana.refused(server.now, head.count, Refused::Batch);
 
+    // It would wait for 8 seconds now.
+    ana.selected(&[Selection { anchor: 1, head: 1 }]);
+    server.later(500);
+    let sent = server.sends(&mut ana);
+    assert!(sent.contains(&Due::Cursor) && !sent.contains(&Due::Batch), "{sent:?}");
     types(&mut ana, server.now, 8, ", 2");
     server.later(2_000);
     server.sends(&mut ana);
     server.shows(&mut ana);
     assert_eq!(ana.saving, [sha256(b"SELECT 1")]);
     assert_eq!(ana.going.saves_back, 0);
+}
+
+#[test]
+fn whoever_leaves_waits_for_no_save_that_came_back() {
+    let mut server = Server::new();
+    let (mut ana, _) = server.two();
+    server.later(1_000);
+    server.sends(&mut ana);
+    ana.saves(server.now, "SELECT 1");
+    ana.leave();
+    let Some(Out::Batch(head, _)) = ana.take(server.now, &server.key(v(1))).unwrap() else {
+        panic!("a batch");
+    };
+    ana.refused(server.now, head.count, Refused::Batch);
+    server.later(500);
+    server.sends(&mut ana);
+    assert!(ana.has_left());
 }
 
 #[test]

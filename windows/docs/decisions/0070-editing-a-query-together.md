@@ -16,7 +16,7 @@ The core merges the text of a vault's query that several people edit at once, an
 - **The core keeps the undo history** of a text that is edited together. Undo takes back only the person's own typing. The editor's own history starts empty again when the tab leaves.
 - **A word still open in an input method isn't in the document**, so nothing of it is shared before it's done and the core is never told of one.
 - **The others' carets** have a color and a name. The names stand after the end of the line and never over SQL. In a contrast theme the carets differ by their line.
-- **One message at a time** above the text. `LiveNotice.Of` has the order: what keeps the person from going on comes first.
+- **One message at a time** above the text. `LiveNotice.Of` has the order: what keeps the person from going on comes first. If the keyboard is on its button when another message takes its place, it goes to that one's button, or to the editor if there is none.
 - **Joining has an end.** After 45 seconds the core says why it isn't in yet, and the message offers Try again. It goes away by itself once the tab is in.
 - **Whoever loses the vault has nothing to join again.** A session that stopped ends as soon as the library says that the vault is gone or takes no live editing any more. The message says so, and the bar goes.
 - **Run asks** when somebody changed the statement in the last three seconds, or when part of the text came under an older key. It then runs the text as it was at the click. A plan that runs the statement asks too, also with Safe Mode off.

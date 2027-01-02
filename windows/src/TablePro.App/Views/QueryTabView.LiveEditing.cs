@@ -150,6 +150,11 @@ public sealed partial class QueryTabView
         }
 
         var shows = CanEditTogether;
+        if (!shows && HoldsFocus(LiveBar))
+        {
+            SqlText.Focus(FocusState.Programmatic);
+        }
+
         LiveBar.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
         if (shows)
         {
@@ -215,7 +220,8 @@ public sealed partial class QueryTabView
         }
 
         _shownLiveNotice = notice;
-        if (HoldsFocus(LiveNoticeBar))
+        var hadFocus = HoldsFocus(LiveNoticeBar);
+        if (hadFocus)
         {
             // Its button goes with it.
             SqlText.Focus(FocusState.Programmatic);
@@ -233,10 +239,17 @@ public sealed partial class QueryTabView
         LiveNoticeBar.Message = message;
         LiveNoticeBar.Severity = LiveText.Severity(notice);
         LiveNoticeBar.IsClosable = notice.CanDismiss;
-        LiveNoticeBar.ActionButton = LiveAction(notice) is var (text, act) ? ActionButton(text, act) : null;
+        var button = LiveAction(notice) is var (text, act) ? ActionButton(text, act) : null;
+        LiveNoticeBar.ActionButton = button;
         LiveNoticeBar.Visibility = Visibility.Visible;
         // Narrator reads an InfoBar when it opens, not when its text changes.
         LiveNoticeBar.IsOpen = true;
+        if (hadFocus && button is not null)
+        {
+            // A Space meant for the last button would be typed into the query. The new one takes no focus before a layout.
+            LiveNoticeBar.UpdateLayout();
+            button.Focus(FocusState.Programmatic);
+        }
     }
 
     private bool HoldsFocus(DependencyObject part)
