@@ -77,6 +77,7 @@ internal static class DesignText
 
     public static string Destructive(DestructiveChange change) => change switch
     {
+        DestructiveChange.DropTable drop => Strings.Format("DesignLosesTable", drop.Table),
         DestructiveChange.RebuildTable rebuild => Rebuild(rebuild),
         DestructiveChange.DropColumn drop => Strings.Format("DesignLosesColumn", drop.Column),
         DestructiveChange.ChangeColumnType type => Strings.Format("DesignLosesType", type.Column, type.From, type.To),

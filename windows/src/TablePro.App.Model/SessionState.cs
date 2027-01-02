@@ -26,6 +26,9 @@ public enum TabKind
 
     // The ER diagram of Schema, which is never written to the session file.
     Diagram,
+
+    // Another connection's tables against this one's, never written to the session file.
+    Compare,
 }
 
 public sealed record SessionTab
@@ -95,6 +98,10 @@ public sealed record SessionTab
     // The tab's own connection held a transaction, which the server rolled back as the app ended.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HeldTransaction { get; set; }
+
+    // A script that is only right as a whole, such as a compare's, whose later statements count on the earlier ones.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StopsAtError { get; set; }
 
     // A terminal tab whose program goes on across a reconnect: a shell, which never used the connection.
     [JsonIgnore]

@@ -353,6 +353,25 @@ impl Connection for PgConnection {
         .await
     }
 
+    /// PostgreSQL's catalog shows every table to everyone. CockroachDB's
+    /// leaves out the ones a login has no privilege on.
+    async fn lists_every_table(&self, _scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        if !self.product().is_cockroach() {
+            return Ok(true);
+        }
+        self.catalog_read(
+            options,
+            read_op(|client| Box::pin(metadata::cockroach_login_is_admin(client))),
+        )
+        .await
+    }
+
+    /// What either shows of a table is whole, a key to a table the login
+    /// may not see among it.
+    async fn hides_parts_of(&self, _table: &TableRef, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

@@ -93,6 +93,20 @@ pub trait Connection: Send + Sync {
 
     async fn list_objects(&self, scope: &ObjectScope, options: CallOptions) -> Result<Vec<ObjectInfo>, DriverError>;
 
+    /// Whether `list_objects` shows every table of the scope, even one
+    /// the login may not read. False where the server leaves that open.
+    async fn lists_every_table(&self, _scope: &ObjectScope, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
+    }
+
+    /// Whether `fetch_table_definition` leaves out parts of the table
+    /// because the login may not see them, such as a column's default.
+    /// Asked where `lists_every_table` is false, and true where the
+    /// driver cannot tell.
+    async fn hides_parts_of(&self, _table: &TableRef, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(true)
+    }
+
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError>;
 
     async fn fetch_indexes(&self, table: &TableRef, options: CallOptions) -> Result<Vec<IndexInfo>, DriverError>;

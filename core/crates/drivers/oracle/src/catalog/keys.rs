@@ -19,6 +19,16 @@ const FOREIGN_KEYS_SQL: &str = "SELECT f.constraint_name, fc.column_name, r.owne
     WHERE f.constraint_type = 'R' AND f.owner = :1 {of_table} \
     ORDER BY f.table_name, f.constraint_name, fc.position";
 
+// A key to a table the login can't see has no row of its parent's constraint to join.
+const HIDES_PARTS_SQL: &str = "SELECT f.constraint_name FROM sys.all_constraints f \
+    WHERE f.constraint_type = 'R' AND f.owner = :1 AND f.table_name = :2 \
+        AND NOT EXISTS (SELECT 1 FROM sys.all_constraints r \
+            WHERE r.owner = f.r_owner AND r.constraint_name = f.r_constraint_name)";
+
+pub(crate) fn hides_parts_of(session: &Session<'_>, relation: &Relation) -> Result<bool, DriverError> {
+    Ok(!relation_rows(session, HIDES_PARTS_SQL, relation)?.is_empty())
+}
+
 const INBOUND_FOREIGN_KEYS_SQL: &str = "SELECT f.constraint_name, f.owner, f.table_name, fc.column_name, rc.column_name \
     FROM sys.all_constraints r \
     JOIN sys.all_constraints f \

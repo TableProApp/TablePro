@@ -1,6 +1,6 @@
-use tablepro_core::DriverError;
-use tablepro_core::ddl::InboundForeignKey;
+use tablepro_core::ddl::{InboundForeignKey, ReferentialAction};
 use tablepro_core::meta::TableRef;
+use tablepro_core::{DriverError, ForeignKeyInfo};
 
 use super::catalog_cells::CatalogCells;
 
@@ -180,6 +180,45 @@ pub(crate) fn index_statement(create_statement: &str, table: &str, index: &str) 
     })
 }
 
+// The server prints a key's rules after the columns it points at, and leaves RESTRICT out. A key
+// whose rules are nowhere to be found must not be made again without them.
+pub(crate) fn state_foreign_key_rules(create_statement: &str, keys: &mut [ForeignKeyInfo]) {
+    for key in keys
+        .iter_mut()
+        .filter(|key| key.on_delete.is_none() && key.on_update.is_none())
+    {
+        let Some(rules) = foreign_key_rules(create_statement, &key.name) else {
+            key.details.unmodeled = Some("ON DELETE, ON UPDATE".to_owned());
+            continue;
+        };
+        let rule = |event: &str| {
+            ReferentialAction::ALL
+                .into_iter()
+                .find(|action| rules.contains(&format!("ON {event} {}", action.as_sql())))
+                .unwrap_or(ReferentialAction::Restrict)
+        };
+        key.on_delete = Some(rule("DELETE"));
+        key.on_update = Some(rule("UPDATE"));
+    }
+}
+
+// Every column the server prints stands at its element's start; keys and constraints begin with a word.
+pub(crate) fn printed_columns(create_statement: &str) -> usize {
+    elements(create_statement)
+        .filter(|element| element.starts_with("  `") || element.starts_with("  \""))
+        .count()
+}
+
+fn foreign_key_rules<'a>(create_statement: &'a str, name: &str) -> Option<&'a str> {
+    printed_names(name).iter().find_map(|printed| {
+        let head = format!("  CONSTRAINT {printed} FOREIGN KEY ");
+        elements(create_statement)
+            .find_map(|element| element.strip_prefix(&head))?
+            .rsplit_once(')')
+            .map(|(_, rules)| rules)
+    })
+}
+
 // SHOW CREATE TABLE leaves USING, COMMENT and visibility out under these modes, so an index's
 // element no longer says all of it.
 pub(crate) fn hides_index_options(sql_mode: &str) -> bool {
@@ -308,6 +347,7 @@ pub(crate) fn inbound_foreign_keys(rows: &[CatalogCells]) -> Result<Vec<InboundF
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::ddl::ForeignKeyDetails;
     use tablepro_core::value::Value;
 
     use super::*;
@@ -317,6 +357,54 @@ mod tests {
             "KEY_COLUMN_USAGE",
             values.iter().map(|text| Value::Text((*text).to_owned())).collect(),
         )
+    }
+
+    #[test]
+    fn only_columns_are_counted_as_columns() {
+        let printed = "CREATE TABLE `t` (\n  `id` int NOT NULL,\n  `a\n  ``b` text COMMENT 'x',\n  PRIMARY KEY (`id`),\n  \
+                       KEY `k` (`id`),\n  CONSTRAINT `f` FOREIGN KEY (`id`) REFERENCES `p` (`id`)\n) ENGINE=InnoDB";
+
+        assert_eq!(printed_columns(printed), 2);
+        assert_eq!(printed_columns(&printed.replace('`', "\"")), 2);
+    }
+
+    #[test]
+    fn a_key_without_listed_rules_takes_those_the_table_prints() {
+        let printed = "CREATE TABLE `orders` (\n  `a` int(11) NOT NULL,\n  KEY `k` (`a`),\n  \
+                       CONSTRAINT `plain` FOREIGN KEY (`a`) REFERENCES `t` (`id`),\n  \
+                       CONSTRAINT `o``dd` FOREIGN KEY (`a`) REFERENCES `t` (`x) ON DELETE CASCADE`) ON DELETE SET NULL ON \
+                       UPDATE NO ACTION\n) ENGINE=InnoDB";
+        let key = |name: &str, rule: Option<ReferentialAction>| ForeignKeyInfo {
+            name: name.to_owned(),
+            columns: vec!["a".to_owned()],
+            ref_schema: None,
+            ref_table: "t".to_owned(),
+            ref_columns: vec!["id".to_owned()],
+            on_delete: rule,
+            on_update: rule,
+            details: ForeignKeyDetails::NONE,
+        };
+        let mut keys = [
+            key("plain", None),
+            key("o`dd", None),
+            key("plain", Some(ReferentialAction::Cascade)),
+            key("gone", None),
+        ];
+        state_foreign_key_rules(printed, &mut keys);
+        assert_eq!(keys[3].details.unmodeled.as_deref(), Some("ON DELETE, ON UPDATE"));
+        let mut quoted = [key("plain", None)];
+        state_foreign_key_rules(&printed.replace('`', "\""), &mut quoted);
+        assert_eq!(quoted[0].on_delete, Some(ReferentialAction::Restrict));
+        let rules = keys.map(|key| (key.on_delete, key.on_update));
+        assert_eq!(
+            rules,
+            [
+                (Some(ReferentialAction::Restrict), Some(ReferentialAction::Restrict)),
+                (Some(ReferentialAction::SetNull), Some(ReferentialAction::NoAction)),
+                (Some(ReferentialAction::Cascade), Some(ReferentialAction::Cascade)),
+                (None, None),
+            ]
+        );
     }
 
     #[test]

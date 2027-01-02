@@ -1,3 +1,5 @@
+use clickhouse::query::Query;
+use clickhouse::sql::Identifier;
 use tablepro_core::ddl::DatabaseChoices;
 use tablepro_core::meta::{ObjectDefinition, ObjectInfo, ObjectKind, ObjectScope, SchemaInfo};
 use tablepro_core::sql_syntax::terminated;
@@ -94,6 +96,31 @@ pub(crate) async fn list_objects(
         }
     }
     Ok(objects)
+}
+
+/// `system.tables` leaves out a table the login holds no grant on. A
+/// release without CHECK GRANT refuses the question.
+pub(crate) async fn lists_every_table(
+    calls: &CallClient,
+    scope: &ObjectScope,
+    default_database: &str,
+) -> Result<bool, DriverError> {
+    let database = match scope {
+        ObjectScope::DefaultSchema => default_database,
+        ObjectScope::Schema(database) => database.as_str(),
+        ObjectScope::AllSchemas => return granted(calls.raw("CHECK GRANT SHOW TABLES ON *.*")?).await,
+    };
+    granted(
+        calls
+            .template("CHECK GRANT SHOW TABLES ON ?.*")?
+            .bind(Identifier(database)),
+    )
+    .await
+}
+
+async fn granted(query: Query) -> Result<bool, DriverError> {
+    let answer = read_table(query, None).await?;
+    answer.rows.first().map_or(Ok(false), |row| CatalogRow(row).flag(0))
 }
 
 /// User-defined functions belong to no database, so the text runs in any tab.

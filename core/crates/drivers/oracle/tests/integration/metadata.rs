@@ -1,12 +1,15 @@
 use tablepro_core::column::{ColumnDefault, ColumnInfo};
 use tablepro_core::ddl::{ColumnVisibility, IdentityStyle, ReferentialAction, TableDefinition};
 use tablepro_core::dialect::KeysetDirection;
-use tablepro_core::meta::{IndexKey, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate};
+use tablepro_core::meta::{IndexKey, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate, TableRef};
 use tablepro_core::statement::{BoundParam, ParamType, StatementBuilder};
 use tablepro_core::value::Temporal;
-use tablepro_core::{Connection, RowLimit, Value};
+use tablepro_core::{Connection, RowLimit, Value, WorkspaceSettings};
+use tablepro_test_fixtures::FixtureCredentials;
 
-use crate::support::{CALL, connect, owned, run_ok, scalar, session, setup, start, text, within};
+use crate::support::{
+    CALL, connect, dial, fixture_options_as, owned, run_ok, scalar, session, setup, start, text, within,
+};
 
 async fn listed(connection: &dyn Connection) -> Vec<ObjectInfo> {
     connection
@@ -260,4 +263,78 @@ async fn the_page_after_a_row_is_found_by_a_key_of_two_columns() {
         .map(|row| format!("{},{}", text(&row[0]), text(&row[1])))
         .collect();
     assert_eq!(next, ["1,3", "2,1", "2,2", "2,3"]);
+}
+
+/// A compare drops no table on the word of a login that misses some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    setup(
+        owner.as_ref(),
+        &[
+            "CREATE TABLE seen (id NUMBER)",
+            "CREATE TABLE hidden (id NUMBER PRIMARY KEY)",
+            "CREATE TABLE pointing (id NUMBER DEFAULT 1 REFERENCES hidden)",
+            "CREATE TABLE narrow (id NUMBER, secret NUMBER)",
+        ],
+    )
+    .await;
+    let settings = || WorkspaceSettings::workspace(false);
+    let admin = dial(fixture_options_as(&fixture, &fixture.admin_credentials(), settings()))
+        .await
+        .expect("an administrator's connection");
+    setup(
+        admin.as_ref(),
+        &[
+            "CREATE USER partly IDENTIFIED BY \"p-4rtly\"",
+            "GRANT CREATE SESSION TO partly",
+            "GRANT SELECT ON tablepro.seen TO partly",
+            "GRANT SELECT ON tablepro.pointing TO partly",
+            "GRANT UPDATE (id) ON tablepro.narrow TO partly",
+        ],
+    )
+    .await;
+    let credentials = FixtureCredentials {
+        username: "partly".to_owned(),
+        password: "p-4rtly".to_owned(),
+    };
+    let scope = ObjectScope::Schema("TABLEPRO".to_owned());
+    let complete = async |connection: &dyn Connection| {
+        connection
+            .lists_every_table(&scope, within(CALL))
+            .await
+            .expect("an answer")
+    };
+    let partly = dial(fixture_options_as(&fixture, &credentials, settings()))
+        .await
+        .expect("a login");
+
+    assert!(complete(owner.as_ref()).await);
+    assert!(complete(admin.as_ref()).await);
+    let listed = partly.list_objects(&scope, within(CALL)).await.expect("the objects");
+    let names: Vec<&str> = listed.iter().map(|object| object.name.as_str()).collect();
+    assert_eq!(names, ["NARROW", "POINTING", "SEEN"]);
+    assert!(!complete(partly.as_ref()).await);
+    for (name, hides) in [("SEEN", false), ("POINTING", true)] {
+        let table = TableRef::new(Some("TABLEPRO".to_owned()), name);
+        let answer = partly.hides_parts_of(&table, within(CALL)).await;
+        assert_eq!(answer.expect("an answer"), hides, "{name}");
+    }
+    let narrow = TableRef::new(Some("TABLEPRO".to_owned()), "NARROW");
+    let columns = partly.fetch_columns(&narrow, within(CALL)).await.expect("the columns");
+    assert_eq!(columns.len(), 2, "{columns:?}");
+    let pointing = TableRef::new(Some("TABLEPRO".to_owned()), "POINTING");
+    let columns = async |connection: &dyn Connection| {
+        let definition = connection.fetch_table_definition(&pointing, within(CALL)).await;
+        definition.expect("the definition").columns
+    };
+    assert_eq!(columns(partly.as_ref()).await, columns(owner.as_ref()).await);
+
+    setup(admin.as_ref(), &["GRANT SELECT ANY TABLE TO partly"]).await;
+    let partly = dial(fixture_options_as(&fixture, &credentials, settings()))
+        .await
+        .expect("a login");
+    assert!(complete(partly.as_ref()).await);
 }

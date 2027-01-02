@@ -61,7 +61,8 @@ public sealed partial class QueryTabView
         IReadOnlyList<int>? foldedLines = null,
         string? customTitle = null,
         bool? wrapText = null,
-        TeamQueryOrigin? teamQuery = null)
+        TeamQueryOrigin? teamQuery = null,
+        bool stopsAtError = false)
     {
         _workbench = workbench;
         _share = share;
@@ -100,7 +101,8 @@ public sealed partial class QueryTabView
             teamQuery: teamQuery,
             teams: teamQuery is null ? null : workbench.TeamLibrary,
             teamView: this,
-            live: teamQuery is null ? null : LiveEditing());
+            live: teamQuery is null ? null : LiveEditing(),
+            stopsAtError: stopsAtError);
         Results.WrapsText = _model.WrapsText;
         Results.PendingEdits = () => _model.ResultEdits;
         Results.LoadBytes = (row, column) => _model.CanSetBytes(row, column)
@@ -493,6 +495,12 @@ public sealed partial class QueryTabView
     }
 
     void IQueryTabView.ShowRefused() => Results.ShowError(Strings.Get("Error_driver_read_only"));
+
+    void IQueryTabView.ShowScriptNeedsNoTransaction() => Results.ShowError(Strings.Get("ScriptNeedsNoTransaction"));
+
+    void IQueryTabView.ShowScriptUndone() => StatusText.Text = Strings.Get("ScriptUndone");
+
+    void IQueryTabView.ShowScriptNotUndone() => StatusText.Text = Strings.Get("ScriptNotUndone");
 
     void IQueryTabView.ShowSessionLost(SessionLoss loss) => Results.ShowError(SessionLossText.Stopped(loss));
 

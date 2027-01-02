@@ -265,6 +265,25 @@ impl Connection for MssqlConnection {
         .await
     }
 
+    async fn lists_every_table(&self, _scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        self.read(
+            options,
+            read_op(|client, watch| Box::pin(metadata::lists_every_table(client, watch))),
+        )
+        .await
+    }
+
+    async fn hides_parts_of(&self, table: &TableRef, options: CallOptions) -> Result<bool, DriverError> {
+        let relation = self.relation(table);
+        self.read(
+            options,
+            read_op(move |client, watch| {
+                Box::pin(async move { metadata::hides_parts_of(client, watch, &relation).await })
+            }),
+        )
+        .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

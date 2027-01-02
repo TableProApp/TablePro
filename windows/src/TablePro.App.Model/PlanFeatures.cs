@@ -30,7 +30,7 @@ public static class PlanFeatures
         new(LinkedFolders, false),
         new(QueryInsights, false),
         new(ResultCharts, false),
-        new(CompareSync, false),
+        new(CompareSync, true),
         new(DataRewind, false),
         new(TeamCatalog, false),
         new(TeamLibrary, true),

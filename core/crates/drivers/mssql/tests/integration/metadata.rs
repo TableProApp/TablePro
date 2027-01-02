@@ -1,13 +1,16 @@
 //! The catalogue as browse and the structure tab read it.
 
+use std::sync::Arc;
+
 use secrecy::SecretString;
 use tablepro_core::column::{ColumnDefault, ColumnKind, ReadForm, TextLength};
 use tablepro_core::ddl::{DdlDialect, IdentityStyle, TableDraft, diff_table};
 use tablepro_core::dialect::{BindTarget, LikeForm};
 use tablepro_core::meta::{EditorRefusal, ObjectInfo, ObjectKind, ObjectScope, RowIdentity, TableInfo, TableRef};
 use tablepro_core::statement::StatementBuilder;
-use tablepro_core::{Credentials, DriverError, RowLimit, UnsupportedFeature, Value, WorkspaceSettings};
+use tablepro_core::{Connection, Credentials, DriverError, RowLimit, UnsupportedFeature, Value, WorkspaceSettings};
 use tablepro_driver_mssql::MssqlDialect;
+use tablepro_test_fixtures::MssqlFixture;
 use tablepro_test_support::conformance::test_liveness;
 
 use crate::support::{
@@ -704,4 +707,118 @@ async fn index_statements_recreate_their_indexes() {
         );
     }
     connection.close().await.expect("a close");
+}
+
+async fn dial_partly(fixture: &MssqlFixture) -> Arc<dyn Connection> {
+    let liveness = test_liveness();
+    dial(options_over(
+        direct(fixture.host(), fixture.port(), &liveness),
+        Credentials::Password {
+            username: "partly".to_owned(),
+            password: SecretString::from("Partly-Pass-2026!".to_owned()),
+        },
+        require(),
+        WorkspaceSettings::workspace(false),
+        liveness,
+    ))
+    .await
+    .expect("the other login's connection")
+}
+
+/// A compare drops no table on the word of a login that misses some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE dbo.seen (id int, state int)",
+            "CREATE TABLE dbo.hidden (id int)",
+            "CREATE TABLE dbo.narrow (id int, secret int)",
+            "CREATE SCHEMA other",
+            "CREATE TABLE other.stated (id int, state int DEFAULT 1)",
+            "CREATE TABLE other.computed (id int, twice AS id * 2)",
+            "CREATE TABLE other.filtered (id int, INDEX few (id) WHERE id > 0)",
+            "CREATE TABLE dbo.parents (id int PRIMARY KEY)",
+            "CREATE TABLE other.pointing (id int REFERENCES dbo.parents (id))",
+            "CREATE TABLE other.bound (id int, state int)",
+            "CREATE DEFAULT other.one AS 1",
+            "EXEC sp_bindefault N'other.one', N'other.bound.state'",
+        ],
+    )
+    .await;
+    let admin = session(connection.as_ref()).await;
+    for sql in [
+        "CREATE LOGIN partly WITH PASSWORD = N'Partly-Pass-2026!', CHECK_POLICY = OFF",
+        "CREATE USER partly FOR LOGIN partly",
+        "GRANT SELECT ON dbo.seen TO partly",
+        "GRANT SELECT (id) ON dbo.narrow TO partly",
+        "DENY SELECT (id) ON dbo.seen TO partly",
+        "GRANT SELECT ON SCHEMA::other TO partly",
+    ] {
+        run_ok(admin.as_ref(), sql).await;
+    }
+    let partly = dial_partly(&fixture).await;
+    let scope = ObjectScope::DefaultSchema;
+    let tables = async || {
+        let listed = partly.list_objects(&scope, within(CALL)).await.expect("the objects");
+        let names: Vec<String> = listed.into_iter().map(|object| object.name).collect();
+        names
+    };
+    let complete = async |connection: &dyn Connection| {
+        connection
+            .lists_every_table(&scope, within(CALL))
+            .await
+            .expect("an answer")
+    };
+
+    assert!(complete(connection.as_ref()).await);
+    assert_eq!(tables().await, ["narrow", "seen"]);
+    assert!(!complete(partly.as_ref()).await);
+    let hides = async |schema: &str, table: &str| {
+        let table = TableRef::new(Some(schema.to_owned()), table);
+        let hides = partly.hides_parts_of(&table, within(CALL)).await;
+        hides.expect("an answer")
+    };
+    assert!(!hides("dbo", "seen").await);
+    let sees_both_columns = async |name: &str| {
+        let table = TableRef::new(Some("dbo".to_owned()), name);
+        let columns = partly.fetch_columns(&table, within(CALL)).await;
+        columns.expect("the columns").len() == 2
+    };
+    for table in ["narrow", "seen"] {
+        assert!(sees_both_columns(table).await, "{table}");
+    }
+    for table in ["stated", "computed", "filtered", "pointing"] {
+        assert!(hides("other", table).await, "{table}");
+    }
+
+    run_ok(admin.as_ref(), "GRANT VIEW DEFINITION TO partly").await;
+    for table in ["stated", "computed", "filtered", "pointing", "bound"] {
+        assert!(!hides("other", table).await, "{table}");
+    }
+    for sql in [
+        "DENY SELECT (secret) ON dbo.narrow TO partly",
+        "DENY SELECT, ALTER ON dbo.seen TO partly",
+    ] {
+        run_ok(admin.as_ref(), sql).await;
+    }
+    for table in ["narrow", "seen"] {
+        assert!(sees_both_columns(table).await, "{table}");
+    }
+    assert_eq!(tables().await.len(), 4);
+    assert!(complete(partly.as_ref()).await);
+
+    for table in ["hidden", "parents"] {
+        run_ok(
+            admin.as_ref(),
+            &format!("DENY VIEW DEFINITION ON dbo.{table} TO partly"),
+        )
+        .await;
+    }
+    assert!(hides("other", "pointing").await);
+    assert_eq!(tables().await, ["narrow", "seen"]);
+    assert!(!complete(partly.as_ref()).await);
 }

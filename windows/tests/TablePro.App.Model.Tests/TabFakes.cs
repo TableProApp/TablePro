@@ -828,6 +828,12 @@ internal sealed class FakeQueryView : IQueryTabView
 
     public void ShowRefused() => Shown.Add("refused");
 
+    public void ShowScriptNeedsNoTransaction() => Shown.Add("transaction open");
+
+    public void ShowScriptUndone() => Shown.Add("script undone");
+
+    public void ShowScriptNotUndone() => Shown.Add("script not undone");
+
     public void ShowSessionLost(SessionLoss loss) => Shown.Add("stopped, lost " + Words(loss));
 
     public void ShowSessionLeft(string database, IReadOnlyList<SessionStateKind> kinds) =>

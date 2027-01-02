@@ -76,4 +76,5 @@ The Status line of each page says what later decisions changed.
 | [0066](0066-a-page-for-each-vault.md) | A page for each vault |
 | [0067](0067-a-vault-items-version-history.md) | A vault item's version history |
 | [0068](0068-filter-presets-and-a-default-filter.md) | Filter presets and a default filter per table |
+| [0069](0069-compare-schemas-writes-a-script.md) | Compare schemas writes a script and runs nothing |
 | [0070](0070-editing-a-query-together.md) | Editing a query together |
