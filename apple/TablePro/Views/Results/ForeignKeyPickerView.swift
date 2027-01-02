@@ -298,8 +298,8 @@ struct ForeignKeyPickerView: View {
         ForeignKeyPickerEntry.build(rows: rows, term: searchText, keyType: keyColumn?.type)
     }
 
-    // Return commits whatever the list has selected, which `defaultSelection` puts on the typed
-    // term when the term could be a key and on the matching row when it could not. A selection
+    // Return commits whatever the list has selected, which `defaultSelection` puts on the matching
+    // row, and on the typed term only when no row was found and the term could be a key. A selection
     // belongs to the results it was computed from, so typing drops it before the debounce even
     // starts: `Return` during an in-flight search must never commit the row the last one found.
     // The fallback covers a term that matched nothing at all, and applies the same rule: a word on
