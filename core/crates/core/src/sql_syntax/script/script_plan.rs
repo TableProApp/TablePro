@@ -103,6 +103,22 @@ impl ScriptPlan {
         }))
     }
 
+    // Each way the grammar's servers may read `text` with the backslash setting a session starts with. A StarRocks
+    // server may start one in `sql_dialect = trino`, where a backslash is literal.
+    pub(crate) fn default_readings(text: &str, grammar: SqlGrammar) -> impl Iterator<Item = ScriptPlan> + '_ {
+        let mut settings = vec![LexicalSettings::default_for(grammar)];
+        if grammar == SqlGrammar::StarRocks {
+            settings.push(LexicalSettings {
+                backslash_escapes: false,
+            });
+        }
+        rules_for(grammar)
+            .into_iter()
+            .flat_map(|rules| rules.every_way(text))
+            .flat_map(move |rules| settings.clone().into_iter().map(move |settings| (rules, settings)))
+            .map(move |(rules, settings)| Builder::new(text, rules, settings, ServerReading::Client, ";").run().0)
+    }
+
     /// The pieces a client sends one at a time when a `DELIMITER` or `GO`
     /// line splits `text`, each of which a server reads anew. Empty when
     /// no such line does.

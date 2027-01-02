@@ -64,6 +64,36 @@ mod tests {
     }
 
     #[test]
+    fn a_predicate_ends_where_the_engine_itself_ends_it() {
+        let validate = |grammar, text| validate_raw_predicate(&TestDialect::exact().parsing_as(grammar), text);
+        for (grammar, text) in [
+            (SqlGrammar::BigQuery, "a = 1 --1"),
+            (SqlGrammar::BigQuery, "a = 1 # one"),
+            (SqlGrammar::Snowflake, "a = 1 // one"),
+            (SqlGrammar::Snowflake, r"a = '\'"),
+            (SqlGrammar::CockroachDb, r"a = b'\'"),
+            (SqlGrammar::CloudflareR2Sql, "a = 1 /*! + 1 */"),
+            (SqlGrammar::Trino, "a = 1 -- one"),
+            (SqlGrammar::Hana, "a = 1 /* one */"),
+            (SqlGrammar::StarRocks, "a = 1 --1"),
+            (SqlGrammar::StarRocks, r"a = 'it\'s'"),
+        ] {
+            assert!(validate(grammar, text).is_err(), "{grammar:?} {text}");
+        }
+        for (grammar, text) in [
+            (SqlGrammar::BigQuery, r"a = 'it\'s'"),
+            (SqlGrammar::StarRocks, "a = 'it''s'"),
+            (SqlGrammar::KingbaseEs, r"a = 'C:\'"),
+            (SqlGrammar::Trino, r"a = 'C:\'"),
+            (SqlGrammar::CockroachDb, r"a = 'C:\'"),
+            (SqlGrammar::CloudflareR2Sql, "(a = 1 OR b IN (2, 3))"),
+            (SqlGrammar::Hana, "a LIKE 'x%'"),
+        ] {
+            assert_eq!(validate(grammar, text), Ok(()), "{grammar:?} {text}");
+        }
+    }
+
+    #[test]
     fn a_plain_expression_passes() {
         assert_eq!(validate("a OR b"), Ok(()));
         assert_eq!(validate("length(name) > 3"), Ok(()));

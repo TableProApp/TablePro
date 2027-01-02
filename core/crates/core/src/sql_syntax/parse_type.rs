@@ -119,8 +119,8 @@ pub(crate) enum RawRefusal {
 /// Text the tokenizer refuses is left to the parser's message unless it
 /// opens a comment, such as an unterminated `/*`.
 pub(crate) fn raw_refusal(grammar: SqlGrammar, text: &str) -> Option<RawRefusal> {
-    if grammar == SqlGrammar::StarRocks {
-        return starrocks_raw_refusal(text);
+    if grammar.lexes_like() != grammar {
+        return borrowed_raw_refusal(grammar, text);
     }
     // Oracle opens a `--` comment with no blank after it, which the sqlparser dialect misses, so read its comments
     // from the script tokens.
@@ -149,12 +149,10 @@ fn is_sqlparser_comment(token: &TokenWithSpan) -> bool {
     )
 }
 
-// A raw filter or type is one clean expression. sqlparser and the StarRocks lexer split some text differently, so
-// read it both ways. A comment (the `#` its lexer does not open, the `--` with no blank the sqlparser dialect misses,
-// or a block comment) is refused as a comment. A client directive such as `delimiter`, a `;`, a token that breaks off
-// unterminated, or a parenthesis opened or closed out of order means the text does not end where it should.
-fn starrocks_raw_refusal(text: &str) -> Option<RawRefusal> {
-    let grammar = SqlGrammar::StarRocks;
+// A raw filter or type is one clean expression. sqlparser reads a borrowed grammar as its family, and the engine's own
+// lexer splits some text differently, so read it both ways. A client directive such as `delimiter`, a `;`, a token that
+// breaks off unterminated, or a parenthesis opened or closed out of order means the text does not end where it should.
+fn borrowed_raw_refusal(grammar: SqlGrammar, text: &str) -> Option<RawRefusal> {
     let sqlparser_comment = grammar.parser_dialect().is_some_and(|dialect| {
         Tokenizer::new(dialect, text)
             .tokenize_with_location()
@@ -183,14 +181,9 @@ fn starrocks_raw_refusal(text: &str) -> Option<RawRefusal> {
         }
         (depth != 0).then_some(RawRefusal::DoesNotEndCleanly)
     };
-    let readings: Vec<Option<RawRefusal>> = match ScriptPlan::server_readings(text, grammar) {
-        Some(plans) => plans.map(|plan| classify(&plan)).collect(),
-        None => vec![classify(&ScriptPlan::build(
-            text,
-            grammar,
-            LexicalSettings::default_for(grammar),
-        ))],
-    };
+    let readings: Vec<Option<RawRefusal>> = ScriptPlan::default_readings(text, grammar)
+        .map(|plan| classify(&plan))
+        .collect();
     // A comment in any reading is the clearest reason; otherwise any reading that does not end cleanly.
     if readings.contains(&Some(RawRefusal::Comment)) {
         Some(RawRefusal::Comment)
