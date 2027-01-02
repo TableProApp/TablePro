@@ -6,8 +6,9 @@ use secrecy::ExposeSecret;
 use sqlx::mysql::{MySqlConnectOptions, MySqlConnection, MySqlSslMode};
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Executor as _, Row as _};
 use tablepro_core::{
-    ConfigError, Credentials, DriverError, LivenessPolicy, LocalSocketProblem, NetworkEndpoint, NetworkTarget,
-    TimeoutPhase, TlsConfig, TlsMode, Transport, TransportClass, TransportError, TransportKind, TransportRoute,
+    ConfigError, Credentials, DriverError, ErrorCategory, LivenessPolicy, LocalSocketProblem, NetworkEndpoint,
+    NetworkTarget, TimeoutPhase, TlsConfig, TlsMode, Transport, TransportClass, TransportError, TransportKind,
+    TransportRoute,
 };
 use tablepro_net::PrivateAddress;
 use tokio_util::sync::CancellationToken;
@@ -239,12 +240,17 @@ impl MysqlEndpoint {
         let flavour = self.expected_flavour.unwrap_or_else(|| MySqlFlavour::detect(&version));
         // StarRocks' handshake reports a MySQL-compat version (8.0.33); its own comes from current_version().
         // Only StarRocks answers that function. A MySQL or Doris server opened as StarRocks reads the driver's
-        // text-protocol SQL and its comments by other rules, so one that cannot answer is refused here.
-        let version = match flavour.is_starrocks() {
-            true => starrocks_version(&mut connection, self.service(), database)
+        // text-protocol SQL and its comments by other rules, so one whose server answers that call with an error
+        // is refused here. A Control session runs no probe, so Stop opens even when no backend answers.
+        let version = match (flavour.is_starrocks(), kind) {
+            (true, SessionKind::Control) => version,
+            (true, _) => starrocks_version(&mut connection, self.service(), database)
                 .await
-                .map_err(|_| not_a_starrocks_server())?,
-            false => version,
+                .map_err(|error| match error.category() {
+                    ErrorCategory::Server => not_a_starrocks_server(),
+                    _ => error,
+                })?,
+            (false, _) => version,
         };
         let mut statements = match kind {
             SessionKind::Control => Vec::new(),
