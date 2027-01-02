@@ -280,6 +280,12 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
+      # Before the servers start: compiling for minutes beside them makes Windows page them out, and a server's first
+      # login then waits while it is read back from the disk.
+      - name: Build the tests
+        working-directory: windows
+        shell: bash
+        run: dotnet build tests/TablePro.Interop.Tests
       - name: Start MySQL
         run: windows/ci/live-servers.ps1 -Server MySql
       - name: Start PostgreSQL
@@ -300,7 +306,7 @@ jobs:
       - name: Live-server tests
         working-directory: windows
         shell: bash
-        run: dotnet test --project tests/TablePro.Interop.Tests -- --filter-namespace TablePro.Interop.Tests.Live --fail-skips on
+        run: dotnet test --project tests/TablePro.Interop.Tests --no-build -- --filter-namespace TablePro.Interop.Tests.Live --fail-skips on
       - name: The servers' logs
         if: failure()
         run: |

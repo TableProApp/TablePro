@@ -118,6 +118,25 @@ struct ProjectSyncWiringTests {
         #expect(await transport.pushedRecords.count == 3)
     }
 
+    // The app schedules a run of its own two seconds after an edit, so one can follow the first at any time.
+    @Test("A run right after the first one that can write projects reads back the members it uploaded")
+    func membershipSurvivesTheNextRun() async throws {
+        let transport = RecordingSyncTransport()
+        let state = makeState(transport: transport, writable: true)
+        let seeded = seed(state)
+        await transport.answerPulls(with: [
+            SyncRecordMapper.toRecord(seeded.connection, zoneID: zoneID),
+            SyncRecordMapper.toRecord(seeded.group, zoneID: zoneID)
+        ])
+
+        await state.syncCoordinator.sync()
+        await state.syncCoordinator.sync()
+
+        #expect(state.connections.first?.projectId == project.id)
+        #expect(state.groups.first?.projectId == project.id)
+        #expect(await transport.pushedRecords.count == 3)
+    }
+
     // A group and a connection another device put in the project, pulled and cached while project sync was off, so
     // this device stores no project for either.
     private func pullMembersAssignedElsewhere(

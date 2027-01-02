@@ -31,8 +31,8 @@ impl DatabaseDriver for CloudflareR2SqlDriver {
     }
 
     fn explain_variants(&self) -> &'static [ExplainVariant] {
-        // DataFusion's EXPLAIN returns a two-column text plan. A JSON plan
-        // is a later addition.
+        // EXPLAIN returns a text plan; PLAIN_TEXT is shown as text, not parsed,
+        // so an unexpected shape still displays.
         const VARIANTS: &[ExplainVariant] = &[ExplainVariant::prefix(
             "explain",
             "Explain",
@@ -78,10 +78,11 @@ mod tests {
     }
 
     #[test]
-    fn the_only_explain_variant_prepends_explain() {
+    fn the_only_explain_variant_prepends_explain_and_shows_raw_text() {
         let variants = CloudflareR2SqlDriver.explain_variants();
 
         assert_eq!(variants.len(), 1);
         assert_eq!(variants[0].sent_text("SELECT 1"), "EXPLAIN SELECT 1");
+        assert_eq!(variants[0].format.as_str(), ExplainPlanFormat::PLAIN_TEXT.as_str());
     }
 }
