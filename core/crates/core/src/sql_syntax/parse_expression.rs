@@ -5,7 +5,7 @@ use sqlparser::tokenizer::Token;
 use super::SqlGrammar;
 use super::errors::ExpressionSyntaxError;
 use super::literal_token::LiteralToken;
-use super::parse_type::{RECURSION_LIMIT, contains_comment};
+use super::parse_type::{RECURSION_LIMIT, RawRefusal, raw_refusal};
 use crate::value::SqlDecimal;
 
 /// An expression the engine's own parser accepted, plus the literal it
@@ -36,8 +36,10 @@ pub fn parse_expression(
     let Some(dialect) = grammar.parser_dialect() else {
         return Err(ExpressionSyntaxError::Invalid);
     };
-    if contains_comment(grammar, text) {
-        return Err(ExpressionSyntaxError::Comment);
+    match raw_refusal(grammar, text) {
+        Some(RawRefusal::Comment) => return Err(ExpressionSyntaxError::Comment),
+        Some(RawRefusal::DoesNotEndCleanly) => return Err(ExpressionSyntaxError::DoesNotEndCleanly),
+        None => {}
     }
 
     let mut parser = Parser::new(dialect)

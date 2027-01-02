@@ -12,7 +12,7 @@ const MYSQL_BODY_OPENERS: [&str; 9] = [
 pub fn one_statement(sql: &str, grammar: SqlGrammar) -> Result<(), AppSqlError> {
     let plan = plan(sql, grammar);
     let runs: u64 = plan.batches().iter().map(|batch| u64::from(batch.repeat.get())).sum();
-    let ends_on_the_server = || grammar == SqlGrammar::MySql && mysql_statements(sql, &plan).is_none();
+    let ends_on_the_server = || grammar.lexes_like() == SqlGrammar::MySql && mysql_statements(sql, &plan).is_none();
     if runs <= 1 || (ends_on_the_server() && opens_mysql_body(sql, &plan)) {
         return Ok(());
     }
@@ -125,6 +125,17 @@ mod tests {
         ] {
             assert_eq!(one_statement(sql, grammar), Ok(()), "{grammar:?} {sql:?}");
         }
+    }
+
+    // StarRocks reads /*! */ and -- as comments, so a ; inside one does not split the read; a plain ; does.
+    #[test]
+    fn starrocks_splits_only_on_a_plain_semicolon() {
+        assert!(refused("SELECT 1; SELECT 2", SqlGrammar::StarRocks));
+        assert_eq!(
+            one_statement("SELECT 1 /*! ; SELECT 2 */", SqlGrammar::StarRocks),
+            Ok(())
+        );
+        assert_eq!(one_statement("SELECT 1 -- ; SELECT 2\n", SqlGrammar::StarRocks), Ok(()));
     }
 
     // The mysql client's split is not the server's here, so the driver sends the text whole and the server splits it.

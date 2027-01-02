@@ -26,6 +26,7 @@ mod row_limit;
 mod schema_sync;
 mod script_run;
 mod server_time_zone;
+mod starrocks_smoke;
 mod support;
 mod tls;
 mod user_read;

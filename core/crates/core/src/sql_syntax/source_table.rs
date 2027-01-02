@@ -289,7 +289,7 @@ fn resolved_name(ident: &Ident, grammar: SqlGrammar) -> String {
 // Names the server already resolved: an engine that folds case or compares by collation finds either spelling.
 pub fn same_name(left: &str, right: &str, grammar: SqlGrammar) -> bool {
     match grammar {
-        SqlGrammar::MySql | SqlGrammar::Sqlite | SqlGrammar::DuckDb | SqlGrammar::MsSql => {
+        SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::Sqlite | SqlGrammar::DuckDb | SqlGrammar::MsSql => {
             left.eq_ignore_ascii_case(right)
         }
         SqlGrammar::PostgreSql

@@ -46,25 +46,48 @@ pub(crate) async fn catalog_rows(
     table: &'static str,
     binds: &[Option<&str>],
 ) -> Result<Vec<CatalogCells>, DriverError> {
-    // The text is fixed, so the connection keeps it prepared and a later read only executes it.
-    let mut query = sqlx::query(sql).persistent(true);
-    for bind in binds {
-        query = query.bind(bind.map(str::to_owned));
-    }
-    let rows: Vec<_> = query
-        .fetch(&mut *connection)
-        .try_collect()
-        .await
-        .map_err(|error| map_error(&error, flavour))?;
+    let format = crate::workspace_call::wire_format(flavour);
+    let rows: Vec<_> = match flavour.is_starrocks() {
+        // StarRocks can't prepare reliably, so a catalogue read goes over the text protocol with its
+        // text binds inlined as quoted strings.
+        true => connection
+            .fetch_all(sqlx::raw_sql(AssertSqlSafe(inline_text_binds(sql, binds))))
+            .await
+            .map_err(|error| map_error(&error, flavour))?,
+        // The text is fixed, so the connection keeps it prepared and a later read only executes it.
+        false => {
+            let mut query = sqlx::query(sql).persistent(true);
+            for bind in binds {
+                query = query.bind(bind.map(str::to_owned));
+            }
+            query
+                .fetch(&mut *connection)
+                .try_collect()
+                .await
+                .map_err(|error| map_error(&error, flavour))?
+        }
+    };
     Ok(rows
         .iter()
-        .map(|row| {
-            CatalogCells::new(
-                table,
-                decode_row(row, MySqlWireFormat::Binary, MySqlTimestampMode::WorkspaceUtc),
-            )
-        })
+        .map(|row| CatalogCells::new(table, decode_row(row, format, MySqlTimestampMode::WorkspaceUtc)))
         .collect())
+}
+
+// Replace each `?` with its bind as a StarRocks string literal, NULL for a missing one. The catalogue
+// SQL is fixed and holds no literal `?`, so a left-to-right pass is enough.
+fn inline_text_binds(sql: &str, binds: &[Option<&str>]) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut binds = binds.iter();
+    for character in sql.chars() {
+        match character {
+            '?' => match binds.next() {
+                Some(Some(text)) => out.push_str(&crate::dialect::starrocks_string_literal(text)),
+                _ => out.push_str("NULL"),
+            },
+            _ => out.push(character),
+        }
+    }
+    out
 }
 
 fn table_binds(table: &TableRef) -> [Option<&str>; 2] {
@@ -141,16 +164,39 @@ SELECT CONVERT(TRIGGER_SCHEMA USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(TRIGGE
 FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
 ORDER BY 1, 2, 4";
 
+// StarRocks has no stored routines or triggers, and its parser rejects `CONVERT(... USING ...)`, so it reads tables
+// and views straight from information_schema.tables.
+const STARROCKS_OBJECTS_IN_SCHEMA_SQL: &str = "\
+SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, NULL
+FROM information_schema.tables WHERE TABLE_SCHEMA = COALESCE(?, DATABASE())
+ORDER BY 1, 2";
+const STARROCKS_ALL_OBJECTS_SQL: &str = "\
+SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, NULL
+FROM information_schema.tables WHERE TABLE_SCHEMA NOT IN ('information_schema', 'sys', '_statistics_')
+ORDER BY 1, 2";
+
+/// The objects query and how many schema placeholders it binds: one for a
+/// single schema, none for all schemas.
+fn objects_query(flavour: MySqlFlavour, scope: &ObjectScope) -> (&'static str, usize) {
+    match (flavour.is_starrocks(), scope) {
+        (true, ObjectScope::AllSchemas) => (STARROCKS_ALL_OBJECTS_SQL, 0),
+        (true, _) => (STARROCKS_OBJECTS_IN_SCHEMA_SQL, 1),
+        (false, ObjectScope::AllSchemas) => (ALL_OBJECTS_SQL, 0),
+        (false, _) => (OBJECTS_IN_SCHEMA_SQL, 3),
+    }
+}
+
 pub(crate) async fn list_objects(
     connection: &mut MySqlConnection,
     flavour: MySqlFlavour,
     scope: &ObjectScope,
 ) -> Result<Vec<ObjectInfo>, DriverError> {
-    let (sql, binds) = match scope {
-        ObjectScope::DefaultSchema => (OBJECTS_IN_SCHEMA_SQL, vec![None; 3]),
-        ObjectScope::Schema(name) => (OBJECTS_IN_SCHEMA_SQL, vec![Some(name.as_str()); 3]),
-        ObjectScope::AllSchemas => (ALL_OBJECTS_SQL, Vec::new()),
+    let (sql, placeholders) = objects_query(flavour, scope);
+    let bind = match scope {
+        ObjectScope::Schema(name) => Some(name.as_str()),
+        _ => None,
     };
+    let binds = vec![bind; placeholders];
     let mut objects = Vec::new();
     for row in catalog_rows(connection, flavour, sql, "TABLES", &binds).await? {
         let kind = match row.text(2)?.as_deref() {
@@ -181,6 +227,11 @@ pub(crate) async fn lists_every_table(
     flavour: MySqlFlavour,
     scope: &ObjectScope,
 ) -> Result<bool, DriverError> {
+    // StarRocks grants are its own RBAC, which SHOW GRANTS does not print in this form, so the list may miss a
+    // table the login cannot read.
+    if flavour.is_starrocks() {
+        return Ok(false);
+    }
     let schema = match scope {
         ObjectScope::DefaultSchema => catalog_rows(connection, flavour, "SELECT DATABASE()", "DATABASE", &[])
             .await?
@@ -221,6 +272,10 @@ pub(crate) async fn hides_parts_of(
     dialect: &MySqlDialect,
     table: &TableRef,
 ) -> Result<bool, DriverError> {
+    // StarRocks grants are its own RBAC, not read here, so a table may hide parts the login cannot see.
+    if dialect.flavour().is_starrocks() {
+        return Ok(true);
+    }
     let printed = printed_columns(&show_create(connection, dialect, table).await?);
     let listed = fetch_columns(connection, dialect.flavour(), table).await?.len();
     Ok(listed < printed)
@@ -622,22 +677,39 @@ pub(crate) async fn row_identity(
 ) -> Result<RowIdentity, DriverError> {
     let indexes = fetch_indexes(connection, dialect, table).await?;
     let columns = fetch_columns(connection, dialect.flavour(), table).await?;
-    Ok(identity_of(&indexes, &columns))
+    Ok(identity_of(&indexes, &columns, dialect.flavour()))
 }
 
-pub(crate) fn identity_of(indexes: &[IndexInfo], columns: &[ColumnInfo]) -> RowIdentity {
+pub(crate) fn identity_of(indexes: &[IndexInfo], columns: &[ColumnInfo], flavour: MySqlFlavour) -> RowIdentity {
     if let Some(primary) = indexes.iter().find(|index| index.primary && index.can_identify_rows()) {
         return RowIdentity::UniqueKey {
             columns: primary.key_columns(),
         };
     }
     let not_null = |name: &str| columns.iter().any(|column| column.name == name && !column.nullable);
-    indexes
+    if let Some(index) = indexes
         .iter()
         .find(|index| index.can_identify_rows() && index.key_columns().iter().all(|name| not_null(name)))
-        .map_or(RowIdentity::Unordered, |index| RowIdentity::UniqueKey {
+    {
+        return RowIdentity::UniqueKey {
             columns: index.key_columns(),
-        })
+        };
+    }
+    // StarRocks keeps no index row for a primary-key table, so take the key from the columns' COLUMN_KEY flag.
+    // StarRocks only: on MySQL a column grant can hide part of a composite key, leaving one key column listed as
+    // PRI, and keying rows on that column alone would address every row. There the missing index row is the guard.
+    if !flavour.is_starrocks() {
+        return RowIdentity::Unordered;
+    }
+    let primary_key: Vec<String> = columns
+        .iter()
+        .filter(|column| column.primary_key)
+        .map(|column| column.name.clone())
+        .collect();
+    match !primary_key.is_empty() && primary_key.iter().all(|name| not_null(name)) {
+        true => RowIdentity::UniqueKey { columns: primary_key },
+        false => RowIdentity::Unordered,
+    }
 }
 
 const TABLE_ROWS_SQL: &str = "\
@@ -1039,6 +1111,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn starrocks_objects_query_skips_mysql_only_syntax() {
+        for scope in [
+            ObjectScope::DefaultSchema,
+            ObjectScope::Schema("s".to_owned()),
+            ObjectScope::AllSchemas,
+        ] {
+            let (sql, _) = objects_query(MySqlFlavour::StarRocks, &scope);
+            assert!(
+                !sql.contains("CONVERT"),
+                "StarRocks object SQL still uses CONVERT(... USING ...)"
+            );
+            assert!(!sql.contains("ROUTINES"), "StarRocks has no stored routines");
+            assert!(!sql.contains("TRIGGERS"), "StarRocks has no triggers");
+        }
+        assert_eq!(
+            objects_query(MySqlFlavour::StarRocks, &ObjectScope::Schema("s".to_owned())).1,
+            1
+        );
+        assert_eq!(
+            objects_query(MySqlFlavour::MySql, &ObjectScope::Schema("s".to_owned())).1,
+            3
+        );
+        assert_eq!(objects_query(MySqlFlavour::MySql, &ObjectScope::AllSchemas).1, 0);
+    }
+
+    #[test]
     fn only_a_grant_on_the_whole_schema_shows_every_table() {
         let shows = |grants: &[&str]| {
             let grants: Vec<String> = grants.iter().map(|grant| (*grant).to_owned()).collect();
@@ -1133,7 +1231,7 @@ mod tests {
 
         let with_primary = [index("email_unique", true, &["email"]), index("PRIMARY", true, &["id"])];
         assert_eq!(
-            identity_of(&with_primary, &columns),
+            identity_of(&with_primary, &columns, MySqlFlavour::MySql),
             RowIdentity::UniqueKey {
                 columns: vec!["id".to_owned()]
             }
@@ -1144,14 +1242,41 @@ mod tests {
             index("email_unique", true, &["email"]),
         ];
         assert_eq!(
-            identity_of(&unique_only, &columns),
+            identity_of(&unique_only, &columns, MySqlFlavour::MySql),
             RowIdentity::UniqueKey {
                 columns: vec!["email".to_owned()]
             }
         );
 
         let nullable_only = [index("nick_unique", true, &["nick"]), index("plain", false, &["id"])];
-        assert_eq!(identity_of(&nullable_only, &columns), RowIdentity::Unordered);
+        assert_eq!(
+            identity_of(&nullable_only, &columns, MySqlFlavour::MySql),
+            RowIdentity::Unordered
+        );
+    }
+
+    #[test]
+    fn only_starrocks_keys_rows_by_the_column_flag_when_no_index_names_them() {
+        // A column grant can hide a key column's index row while still marking the column PRI. Keying on the
+        // visible part alone would address every matching row, so off StarRocks the missing index is the guard.
+        let mut region = column("region", false);
+        region.primary_key = true;
+        let mut id = column("id", false);
+        id.primary_key = true;
+        let columns = [region, id, column("v", true)];
+        for flavour in [MySqlFlavour::MySql, MySqlFlavour::MariaDb] {
+            assert_eq!(
+                identity_of(&[], &columns, flavour),
+                RowIdentity::Unordered,
+                "{flavour:?}"
+            );
+        }
+        assert_eq!(
+            identity_of(&[], &columns, MySqlFlavour::StarRocks),
+            RowIdentity::UniqueKey {
+                columns: vec!["region".to_owned(), "id".to_owned()],
+            }
+        );
     }
 
     #[test]

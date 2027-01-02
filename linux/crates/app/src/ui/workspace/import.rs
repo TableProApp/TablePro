@@ -284,16 +284,24 @@ async fn run_import(run: ImportRun) -> Result<usize, ImportEnd> {
     if cancel.is_cancelled() {
         return Err(ImportEnd::Stopped);
     }
-    let sql: Vec<String> = plan
+    // The preview shows what runs; history and the log keep the recorded form, which is the bound text where the
+    // dialect inlines values (StarRocks), so a cell value never lands in either.
+    let preview_sql: Vec<String> = plan
         .batch
         .steps
         .iter()
         .map(|step| step.statement.sql().to_owned())
         .collect();
+    let recorded_sql: Vec<String> = plan
+        .batch
+        .steps
+        .iter()
+        .map(|step| step.statement.record_sql().to_owned())
+        .collect();
     if let Some(ask) = ask {
         let preview = ImportPreview {
             rows,
-            statements: sql.clone(),
+            statements: preview_sql,
         };
         if ask.preview.send(preview).is_err() || !ask.answered.await.unwrap_or(false) {
             return Err(ImportEnd::Declined);
@@ -304,8 +312,8 @@ async fn run_import(run: ImportRun) -> Result<usize, ImportEnd> {
     }
     tracing::info!(
         rows,
-        statements = sql.len(),
-        sample = ?sql.iter().take(IMPORT_LOG_SAMPLE).collect::<Vec<_>>(),
+        statements = recorded_sql.len(),
+        sample = ?recorded_sql.iter().take(IMPORT_LOG_SAMPLE).collect::<Vec<_>>(),
         "importing a CSV"
     );
     let batch = Arc::new(plan.batch);
@@ -326,7 +334,7 @@ async fn run_import(run: ImportRun) -> Result<usize, ImportEnd> {
             // history as a statement run from the editor.
             let touched = report.total_rows().and_then(|rows| i64::try_from(rows).ok());
             let database = session.database().map(str::to_owned);
-            RanStatements::starting(history, connection, database, Some(dialect), sql)
+            RanStatements::starting(history, connection, database, Some(dialect), recorded_sql)
                 .finished(touched, tablepro_storage::query_history::Outcome::Success)
                 .await;
             Ok(rows)

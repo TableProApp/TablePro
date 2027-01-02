@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use secrecy::ExposeSecret;
-use sqlx::mysql::{MySqlConnectOptions, MySqlConnection, MySqlSslMode};
+use sqlx::mysql::{MySqlConnectOptions, MySqlConnection, MySqlDatabaseError, MySqlSslMode};
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Executor as _, Row as _};
 use tablepro_core::{
     ConfigError, Credentials, DriverError, LivenessPolicy, LocalSocketProblem, NetworkEndpoint, NetworkTarget,
@@ -237,6 +237,16 @@ impl MysqlEndpoint {
         };
         let (connection_id, version) = identify(&mut connection, self.service(), database).await?;
         let flavour = self.expected_flavour.unwrap_or_else(|| MySqlFlavour::detect(&version));
+        // StarRocks' handshake reports a MySQL-compat version (8.0.33); its own comes from current_version().
+        // Only StarRocks has that function. A MySQL or Doris server opened as StarRocks reads the driver's
+        // text-protocol SQL and its comments by other rules, so one whose server answers that it has no such
+        // function is refused here; any other error propagates. A Control session runs no probe, so Stop opens
+        // even when no backend answers.
+        let version = match (flavour.is_starrocks(), kind) {
+            (true, SessionKind::Control) => version,
+            (true, _) => starrocks_version(&mut connection, self.service(), database).await?,
+            (false, _) => version,
+        };
         let mut statements = match kind {
             SessionKind::Control => Vec::new(),
             SessionKind::Workspace | SessionKind::Editor => for_session(flavour, limits),
@@ -363,6 +373,38 @@ async fn identify(
         .parse::<u64>()
         .map_err(|_| DriverError::Protocol(format!("CONNECTION_ID() returned {id:?}")))?;
     Ok((connection_id, text(1)?))
+}
+
+fn not_a_starrocks_server() -> DriverError {
+    DriverError::Protocol("the server did not answer current_version(), so it is not a StarRocks server".to_owned())
+}
+
+// MySQL and Doris answer current_version() with "FUNCTION ... does not exist" (1305); every other error, such as a
+// dropped connection or a timeout, is not about the function and propagates.
+const ER_SP_DOES_NOT_EXIST: u16 = 1305;
+
+fn answered_no_such_function(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(database)
+        if database.try_downcast_ref::<MySqlDatabaseError>().is_some_and(|mysql| mysql.number() == ER_SP_DOES_NOT_EXIST))
+}
+
+async fn starrocks_version(
+    connection: &mut MySqlConnection,
+    endpoint: &NetworkEndpoint,
+    database: Option<&str>,
+) -> Result<String, DriverError> {
+    let row = sqlx::raw_sql("SELECT current_version()")
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| match answered_no_such_function(&error) {
+            true => not_a_starrocks_server(),
+            false => map_connect_error(&error, endpoint, database),
+        })?;
+    let bytes: &[u8] = row.try_get_unchecked(0).map_err(|error| DriverError::Decode {
+        column: "0".to_owned(),
+        detail: error.to_string(),
+    })?;
+    Ok(String::from_utf8_lossy(bytes).into_owned())
 }
 
 #[cfg(test)]

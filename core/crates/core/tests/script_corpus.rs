@@ -1737,7 +1737,7 @@ fn byte_offset(text: &str, line: u64, column: u64) -> usize {
 fn sqlparser_semicolons(grammar: SqlGrammar, text: &str) -> Result<Vec<usize>, TokenizerError> {
     let dialect: &dyn Dialect = match grammar {
         SqlGrammar::PostgreSql => &PostgreSqlDialect {},
-        SqlGrammar::MySql => &MySqlDialect {},
+        SqlGrammar::MySql | SqlGrammar::StarRocks => &MySqlDialect {},
         SqlGrammar::Sqlite => &SQLiteDialect {},
         SqlGrammar::MsSql => &MsSqlDialect {},
         SqlGrammar::ClickHouse => &ClickHouseDialect {},

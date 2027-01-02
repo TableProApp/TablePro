@@ -61,10 +61,11 @@ pub(crate) struct TypeFacts<'a> {
     pub character_maximum_length: Option<u64>,
     /// `None` is the `binary` charset, which holds bytes.
     pub has_character_set: bool,
+    pub is_starrocks: bool,
 }
 
 impl<'a> TypeFacts<'a> {
-    fn of(row: &'a MySqlColumnRow) -> Self {
+    fn of(row: &'a MySqlColumnRow, flavour: MySqlFlavour) -> Self {
         Self {
             data_type: &row.data_type,
             column_type: &row.column_type,
@@ -72,7 +73,10 @@ impl<'a> TypeFacts<'a> {
             numeric_scale: row.numeric_scale,
             datetime_precision: row.datetime_precision,
             character_maximum_length: row.character_maximum_length,
-            has_character_set: row.character_set.is_some(),
+            // StarRocks reports no charset for its string columns, but they are UTF-8 text, never the binary
+            // charset; its bytes live in BINARY and VARBINARY, which classify on their own names.
+            has_character_set: row.character_set.is_some() || flavour.is_starrocks(),
+            is_starrocks: flavour.is_starrocks(),
         }
     }
 }
@@ -81,6 +85,15 @@ impl<'a> TypeFacts<'a> {
 /// build does not know, is `Other` read as the server's text, never a
 /// guess.
 pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
+    // StarRocks' information_schema spells LARGEINT as DATA_TYPE "bigint unsigned" (COLUMN_TYPE
+    // "bigint(20) unsigned"), which a MySQL server never writes: it keeps "unsigned" out of DATA_TYPE. LARGEINT
+    // is a signed 128-bit integer, not an unsigned 64-bit one.
+    if facts.is_starrocks && facts.data_type.eq_ignore_ascii_case("bigint unsigned") {
+        return ColumnKind::Integer(IntegerKind {
+            width: IntegerWidth::W128,
+            signed: true,
+        });
+    }
     let Ok(scanned) = scan(facts.data_type, facts.column_type) else {
         return ColumnKind::Other;
     };
@@ -109,6 +122,8 @@ pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
         "mediumint" => integer(IntegerWidth::W24),
         "int" | "integer" => integer(IntegerWidth::W32),
         "bigint" => integer(IntegerWidth::W64),
+        // StarRocks LARGEINT is a signed 128-bit integer.
+        "largeint" => integer(IntegerWidth::W128),
         // An unsigned DECIMAL keeps the modifier only in its declaration:
         // the server enforces the range.
         "decimal" | "numeric" | "fixed" => ColumnKind::Decimal {
@@ -201,7 +216,7 @@ pub(crate) fn column_type(facts: &TypeFacts<'_>) -> ColumnType {
 }
 
 pub(crate) fn column_info(row: &MySqlColumnRow, flavour: MySqlFlavour) -> ColumnInfo {
-    let column_type = column_type(&TypeFacts::of(row));
+    let column_type = column_type(&TypeFacts::of(row, flavour));
     let extra = MySqlExtra::parse(&row.extra);
     let generated = extra.generated.is_some() || row.generation_expression.is_some();
     let default = match generated {
@@ -452,6 +467,35 @@ mod tests {
     }
 
     #[test]
+    fn starrocks_reports_largeint_as_a_signed_128_bit_bigint_unsigned() {
+        // Measured from a live StarRocks: DATA_TYPE "bigint unsigned", COLUMN_TYPE "bigint(20) unsigned".
+        let starrocks = TypeFacts {
+            is_starrocks: true,
+            ..facts("bigint unsigned", "bigint(20) unsigned")
+        };
+        assert_eq!(
+            classify(&starrocks),
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
+            })
+        );
+        // The same pair off StarRocks is no 128-bit type: "bigint unsigned" in DATA_TYPE does not scan, so Other.
+        assert_eq!(
+            classify(&facts("bigint unsigned", "bigint(20) unsigned")),
+            ColumnKind::Other
+        );
+        // A user declaring LARGEINT in the editor reaches classify through the data type name.
+        assert_eq!(
+            classify(&facts("largeint", "largeint")),
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
+            })
+        );
+    }
+
+    #[test]
     fn mysql_decimal_10_2_unsigned_is_decimal() {
         let decimal = TypeFacts {
             numeric_precision: Some(10),
@@ -650,5 +694,29 @@ mod tests {
             generated(mariadb),
             Some(("concat(`a`,'x')".to_owned(), GeneratedStorage::Stored))
         );
+    }
+
+    #[test]
+    fn a_starrocks_string_has_no_charset_but_reads_as_text() {
+        let varchar = MySqlColumnRow {
+            name: "v".to_owned(),
+            data_type: "varchar".to_owned(),
+            column_type: "varchar(200)".to_owned(),
+            nullable: true,
+            character_maximum_length: Some(200),
+            character_set: None,
+            ..MySqlColumnRow::default()
+        };
+
+        // StarRocks reports no charset, but the column is text, so the grid offers the text operators.
+        assert!(matches!(
+            column_info(&varchar, MySqlFlavour::StarRocks).column_type.kind,
+            ColumnKind::Text { .. }
+        ));
+        // On MySQL the missing charset is the binary charset, so the same row is bytes.
+        assert!(matches!(
+            column_info(&varchar, MySqlFlavour::MySql).column_type.kind,
+            ColumnKind::Bytes { .. }
+        ));
     }
 }

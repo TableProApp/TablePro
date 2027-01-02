@@ -55,7 +55,7 @@ pub use order_by::with_order_by;
 pub use outside_reach::reaches_outside_database;
 pub use parse_expression::{MAX_EXPRESSION_LEN, ValidatedExpression, parse_expression};
 pub use parse_type::{MAX_TYPE_LEN, TypeShape, ValidatedType, parse_type};
-pub use read_write_mode::turns_read_write;
+pub use read_write_mode::{only_changes_the_session, turns_read_write};
 pub use runs_while_planned::runs_while_planned;
 pub use session_state::{SessionStateKind, clickhouse_session_holds, session_state_after};
 pub use sort_reference::{SortReference, sort_reference};

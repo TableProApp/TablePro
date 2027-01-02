@@ -5,10 +5,10 @@
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, mysql_statements};
 
-/// Split where the mysql client splits (`mysql_statements`), or the whole
-/// text where only the server can.
-pub(crate) fn texts(sql: &str) -> Vec<&str> {
-    let plan = ScriptPlan::build(sql, SqlGrammar::MySql, LexicalSettings::default_for(SqlGrammar::MySql));
+/// Split where the client splits a script of this grammar (`mysql_statements`
+/// reads the plan's tokens), or the whole text where only the server can.
+pub(crate) fn texts(sql: &str, grammar: SqlGrammar) -> Vec<&str> {
+    let plan = ScriptPlan::build(sql, grammar, LexicalSettings::default_for(grammar));
     match mysql_statements(sql, &plan) {
         Some(units) => units.into_iter().filter_map(|unit| sql.get(unit)).collect(),
         None => vec![sql],
@@ -17,7 +17,30 @@ pub(crate) fn texts(sql: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use tablepro_core::app_sql::one_statement;
+    use tablepro_core::sql_syntax::SqlGrammar;
+
+    // The cases below pin the MySQL split; StarRocks has its own test.
+    fn texts(sql: &str) -> Vec<&str> {
+        super::texts(sql, SqlGrammar::MySql)
+    }
+
+    // The editor run splits by the session's grammar, so its parts agree with the gate for that grammar. MySQL
+    // needs a blank after `--`, so `--;` is not a comment and the `;` splits; StarRocks reads `--;` as a comment.
+    #[test]
+    fn the_run_splits_a_dash_dash_comment_by_grammar() {
+        assert_eq!(super::texts("SELECT 1 --; SELECT 2", SqlGrammar::MySql).len(), 2);
+        assert_eq!(
+            super::texts("SELECT 1 --; SELECT 2", SqlGrammar::StarRocks),
+            ["SELECT 1 --; SELECT 2"]
+        );
+        for grammar in [SqlGrammar::MySql, SqlGrammar::StarRocks] {
+            for sql in ["SELECT 1 --; SELECT 2", "SELECT 1; SELECT 2", "SELECT 1"] {
+                let one_part = super::texts(sql, grammar).len() == 1;
+                assert_eq!(one_part, one_statement(sql, grammar).is_ok(), "{grammar:?} {sql:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_plain_script_goes_one_statement_at_a_time() {

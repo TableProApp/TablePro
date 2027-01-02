@@ -20,7 +20,7 @@ pub fn build_count(
     if crate::document::speaks_shell(dialect) {
         return crate::document::count(table, columns, filter);
     }
-    let mut builder = StatementBuilder::new();
+    let mut builder = StatementBuilder::for_dialect(dialect);
     let mut conditions = Vec::new();
     if build_filter(&mut builder, dialect, columns, filter)? {
         conditions.push(builder.take_fragment());

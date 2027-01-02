@@ -141,7 +141,10 @@ impl CredentialRules {
         let start = qualified_name_start(tokens, at);
         if next == Some(&StatementToken::OpenParen) {
             let reserved = matches!(token, StatementToken::Word(_)) && grammar.is_reserved(name);
-            if reserved || !names_an_object(tokens, start) {
+            // StarRocks' FILES() is a table function even where a table name goes, so INSERT INTO FILES(...) is a
+            // call that carries an access key, not a table with a column list. MySQL's reserved list lacks it.
+            let table_function = grammar == SqlGrammar::StarRocks && name.eq_ignore_ascii_case("FILES");
+            if reserved || table_function || !names_an_object(tokens, start) {
                 return true;
             }
         }

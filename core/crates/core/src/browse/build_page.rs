@@ -41,7 +41,7 @@ pub fn build_page(dialect: &dyn SqlDialect, request: &PageRequest<'_>) -> Result
         projection = format!("{projection}, {sql}");
     }
 
-    let mut builder = StatementBuilder::new();
+    let mut builder = StatementBuilder::for_dialect(dialect);
     let mut conditions = Vec::new();
     if build_filter(&mut builder, dialect, request.columns, request.filter)? {
         conditions.push(builder.take_fragment());

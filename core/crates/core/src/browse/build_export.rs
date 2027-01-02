@@ -17,7 +17,7 @@ use super::{BrowseSqlError, ExportRequest};
 /// could be written. A table's rows hold only its columns, so SQL reads
 /// the listed columns for either `ExportFields`.
 pub fn build_export(dialect: &dyn SqlDialect, request: &ExportRequest<'_>) -> Result<Statement, BrowseSqlError> {
-    export_with(dialect, request, StatementBuilder::new())
+    export_with(dialect, request, StatementBuilder::for_dialect(dialect))
 }
 
 // The export's statement, every page at once and with no row window, its filter's values written as literals: the

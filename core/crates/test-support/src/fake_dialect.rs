@@ -15,6 +15,65 @@ use tablepro_core::value::Value;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FakeDialect;
 
+/// A FakeDialect that reports a chosen grammar, for code whose behaviour
+/// turns on the connection's grammar.
+#[derive(Debug, Clone, Copy)]
+pub struct FakeGrammarDialect(pub SqlGrammar);
+
+impl SqlDialect for FakeGrammarDialect {
+    fn grammar(&self) -> SqlGrammar {
+        self.0
+    }
+
+    fn capabilities(&self) -> DialectCapabilities {
+        FakeDialect.capabilities()
+    }
+
+    fn quote_identifier(&self, name: &str) -> String {
+        FakeDialect.quote_identifier(name)
+    }
+
+    fn placeholder(&self, ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError> {
+        FakeDialect.placeholder(ordinal, value, target)
+    }
+
+    fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
+        FakeDialect.literal(value, column)
+    }
+
+    fn escape_like_text(&self, text: &str) -> String {
+        FakeDialect.escape_like_text(text)
+    }
+
+    fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
+        FakeDialect.row_window(order_by, limit, offset)
+    }
+
+    fn row_value_after(&self, key_sql: &[String], markers: &[String], direction: KeysetDirection) -> String {
+        FakeDialect.row_value_after(key_sql, markers, direction)
+    }
+
+    fn engine_row_id(&self, id: EngineRowId) -> Option<String> {
+        FakeDialect.engine_row_id(id)
+    }
+
+    fn engine_row_id_column(&self, part: EngineRowIdPart) -> Option<String> {
+        FakeDialect.engine_row_id_column(part)
+    }
+
+    fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
+        FakeDialect.parse_type(text)
+    }
+
+    fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
+        FakeDialect.parse_expression(text)
+    }
+
+    fn history_recording(&self, sql: &str) -> HistoryRecording {
+        FakeDialect.history_recording(sql)
+    }
+}
+
 impl SqlDialect for FakeDialect {
     fn capabilities(&self) -> DialectCapabilities {
         DialectCapabilities {

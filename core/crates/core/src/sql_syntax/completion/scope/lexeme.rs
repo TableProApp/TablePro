@@ -55,7 +55,7 @@ impl<'a> Lexeme<'a> {
     // SQLite's `FROM window w` names a table, where WINDOW elsewhere starts a clause.
     pub(super) fn names_a_table(&self, grammar: SqlGrammar) -> bool {
         // MySQL's `INTO @saved` writes a user variable, which the lexer reads as one word.
-        let user_variable = grammar == SqlGrammar::MySql && self.text.starts_with('@');
+        let user_variable = grammar.lexes_like() == SqlGrammar::MySql && self.text.starts_with('@');
         self.kind != ScriptTokenKind::Word
             || (!user_variable && grammar.takes_keyword_as_name(self.text))
             || (!user_variable

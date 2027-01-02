@@ -74,16 +74,31 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn capabilities(&self) -> DialectCapabilities {
-        // CLIENT_FOUND_ROWS is on, so an UPDATE reports the rows it
-        // matched, including ones it left unchanged.
+        // CLIENT_FOUND_ROWS is on, so a MySQL/MariaDB UPDATE reports the
+        // rows it matched, including ones it left unchanged. StarRocks
+        // under-reports a primary-key write's affected count, so its saves
+        // are confirmed by a COUNT(*) probe instead. A StarRocks INSERT on
+        // a PRIMARY KEY table replaces a row whose key is taken, so a save
+        // probes the key first; MySQL and MariaDB refuse a taken key.
         DialectCapabilities {
-            exact_row_counts: true,
-            insert_conflict: InsertConflict::Refused,
+            exact_row_counts: !self.flavour().is_starrocks(),
+            insert_conflict: match self.flavour().is_starrocks() {
+                true => InsertConflict::ReplacedWhenKeyed,
+                false => InsertConflict::Refused,
+            },
         }
     }
 
+    fn inlines_values(&self) -> bool {
+        self.flavour().is_starrocks()
+    }
+
+    fn takes_parameters(&self, _sql: &str) -> bool {
+        !self.flavour().is_starrocks()
+    }
+
     fn grammar(&self) -> SqlGrammar {
-        SqlGrammar::MySql
+        self.flavour.grammar()
     }
 
     fn cell_expressions(&self) -> &'static [CellExpression] {
@@ -136,14 +151,20 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
-        literal(value)
+        literal(value, self.flavour())
     }
 
     fn escape_like_text(&self, text: &str) -> String {
+        // StarRocks takes no ESCAPE clause, so a pattern escapes its wildcards with the
+        // default backslash. The string literal doubles each backslash again on the way out.
+        let (escape, reserved) = match self.flavour.is_starrocks() {
+            true => ('\\', ['\\', '%', '_']),
+            false => ('!', ['!', '%', '_']),
+        };
         let mut escaped = String::with_capacity(text.len());
         for character in text.chars() {
-            if matches!(character, '!' | '%' | '_') {
-                escaped.push('!');
+            if reserved.contains(&character) {
+                escaped.push(escape);
             }
             escaped.push(character);
         }
@@ -170,7 +191,7 @@ impl SqlDialect for MySqlDialect {
             true => "NOT LIKE",
             false => "LIKE",
         };
-        match form.escaped {
+        match form.escaped && !self.flavour.is_starrocks() {
             true => format!("{left} {operator} {right} ESCAPE '!'"),
             false => format!("{left} {operator} {right}"),
         }
@@ -201,7 +222,7 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
-        let parsed = parse_type(SqlGrammar::MySql, text, MAX_TYPE_LEN)?;
+        let parsed = parse_type(self.grammar(), text, MAX_TYPE_LEN)?;
         let spelled = catalog_spelling(&parsed.text);
         let declared = spelled.as_str();
         let data_type = data_type_of(declared);
@@ -228,17 +249,19 @@ impl SqlDialect for MySqlDialect {
                 _ => None,
             },
             has_character_set: true,
+            // A typed type is never information_schema's "bigint unsigned" spelling, and LARGEINT has its own arm.
+            is_starrocks: false,
         };
         Ok(column_type(&facts))
     }
 
     fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
-        let parsed = parse_expression(SqlGrammar::MySql, text, MAX_EXPRESSION_LEN)?;
+        let parsed = parse_expression(self.grammar(), text, MAX_EXPRESSION_LEN)?;
         Ok(SqlExpression::from_catalog_text(parsed.text))
     }
 
     fn history_recording(&self, sql: &str) -> HistoryRecording {
-        SqlGrammar::MySql.history_recording(sql)
+        self.grammar().history_recording(sql)
     }
 
     fn ddl(&self) -> Option<&dyn DdlDialect> {
@@ -252,11 +275,19 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn activity(&self) -> Option<&dyn ActivityDialect> {
-        Some(self)
+        // StarRocks has no information_schema.PROCESSLIST to read sessions from.
+        match self.flavour().is_starrocks() {
+            true => None,
+            false => Some(self),
+        }
     }
 
     fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
-        Some(self)
+        // StarRocks refuses SHOW over the prepared protocol and has no Server Dashboard in the apps.
+        match self.flavour().is_starrocks() {
+            true => None,
+            false => Some(self),
+        }
     }
 
     fn dump(&self) -> Option<&dyn DumpDialect> {
@@ -395,7 +426,7 @@ fn adapt(value: Value, param_type: ParamType) -> Result<(Value, ParamType), Bind
     })
 }
 
-fn literal(value: &Value) -> Result<String, LiteralError> {
+fn literal(value: &Value, flavour: MySqlFlavour) -> Result<String, LiteralError> {
     Ok(match value {
         Value::Null => "NULL".to_owned(),
         Value::Bool(flag) => match flag {
@@ -445,7 +476,7 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
             });
         }
         other => match value_to_text(other) {
-            Some(text) => string_literal(&text),
+            Some(text) => string_literal(&text, flavour),
             None => {
                 return Err(LiteralError::Unrepresentable {
                     found: other.variant_name(),
@@ -465,11 +496,14 @@ fn double_literal(float: f64) -> String {
     }
 }
 
-/// A string literal that reads the same under any sql_mode. A backslash
-/// is an escape unless NO_BACKSLASH_ESCAPES is set, and a control
-/// character may not survive a copy, so text holding either goes as the
-/// hex of its UTF-8 bytes.
-fn string_literal(text: &str) -> String {
+/// A string literal that reads the same under any sql_mode. On MySQL and
+/// MariaDB a backslash is an escape unless NO_BACKSLASH_ESCAPES is set, and
+/// a control character may not survive a copy, so text holding either goes
+/// as the hex of its UTF-8 bytes.
+fn string_literal(text: &str, flavour: MySqlFlavour) -> String {
+    if flavour.is_starrocks() {
+        return starrocks_string_literal(text);
+    }
     if text
         .chars()
         .any(|character| character == '\\' || character.is_control())
@@ -477,6 +511,29 @@ fn string_literal(text: &str) -> String {
         return format!("_utf8mb4 X'{}'", tablepro_core::hex::encode_lower(text.as_bytes()));
     }
     format!("'{}'", text.replace('\'', "''"))
+}
+
+/// StarRocks keeps backslash escapes in a string whatever sql_mode says
+/// (measured: NO_BACKSLASH_ESCAPES forced on, `\\` still read as one), so a
+/// quoted string with the escaping the Mac driver uses round-trips text and
+/// casts to JSON. A plain `X'..'` can't: the server refuses VARBINARY to JSON.
+pub(crate) fn starrocks_string_literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('\'');
+    for character in text.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("''"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            '\u{08}' => out.push_str("\\b"),
+            _ => out.push(character),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 #[cfg(test)]
@@ -487,8 +544,100 @@ mod tests {
 
     use super::*;
 
+    // These cover the MySQL flavour; StarRocks has its own round-trip test against a live server.
+    fn literal(value: &Value) -> Result<String, LiteralError> {
+        super::literal(value, MySqlFlavour::MySql)
+    }
+
     fn dialect(flavour: MySqlFlavour) -> MySqlDialect {
         MySqlDialect::new(flavour, &ServerInfo::new(flavour.product(), "8.4.3", 8, 4, 3))
+    }
+
+    #[test]
+    fn only_starrocks_inlines_and_distrusts_counts() {
+        for flavour in [MySqlFlavour::MySql, MySqlFlavour::MariaDb] {
+            assert!(!dialect(flavour).inlines_values(), "{flavour:?} inlines");
+            assert!(dialect(flavour).takes_parameters(""), "{flavour:?} takes no parameters");
+            assert!(
+                SqlDialect::capabilities(&dialect(flavour)).exact_row_counts,
+                "{flavour:?} distrusts counts"
+            );
+        }
+        let starrocks = dialect(MySqlFlavour::StarRocks);
+        assert!(starrocks.inlines_values());
+        assert!(!starrocks.takes_parameters(""));
+        assert!(!SqlDialect::capabilities(&starrocks).exact_row_counts);
+    }
+
+    // The editor reads a typed type by its name, not by information_schema's spelling: LARGEINT is a signed
+    // 128-bit integer, and a typed BIGINT UNSIGNED stays an unsigned 64-bit one, never reread as LARGEINT.
+    #[test]
+    fn a_typed_largeint_is_128_bit_and_a_typed_bigint_unsigned_stays_unsigned() {
+        let starrocks = dialect(MySqlFlavour::StarRocks);
+        assert_eq!(
+            SqlDialect::parse_type(&starrocks, "LARGEINT").expect("largeint").kind,
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
+            })
+        );
+        assert_eq!(
+            SqlDialect::parse_type(&starrocks, "BIGINT UNSIGNED")
+                .expect("bigint unsigned")
+                .kind,
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W64,
+                signed: false
+            })
+        );
+    }
+
+    // StarRocks sends each value inlined as a literal and binds none, since the text protocol carries no parameters.
+    #[test]
+    fn a_starrocks_insert_inlines_the_value_it_sends() {
+        let columns = [column(ColumnKind::Text {
+            length: TextLength::Unbounded,
+        })];
+        let cells = [tablepro_core::edit::CellInput::Value(Value::Text("o'brien".to_owned()))];
+        let insert = |flavour| {
+            tablepro_core::dml::build_insert(
+                &dialect(flavour),
+                &tablepro_core::meta::TableRef::unqualified("t"),
+                &columns,
+                &cells,
+            )
+            .expect("insert")
+        };
+
+        let starrocks = insert(MySqlFlavour::StarRocks);
+        assert!(starrocks.sql().contains("'o''brien'"), "{}", starrocks.sql());
+        assert!(!starrocks.sql().contains('?'), "{}", starrocks.sql());
+        assert!(starrocks.params().is_empty());
+
+        let mysql = insert(MySqlFlavour::MySql);
+        assert!(mysql.sql().contains('?'), "{}", mysql.sql());
+        assert_eq!(mysql.params().len(), 1);
+    }
+
+    #[test]
+    fn starrocks_quotes_text_with_backslash_escapes() {
+        // A quoted string, backslash-escaped: X'..' would refuse a JSON target.
+        assert_eq!(
+            super::literal(&Value::Text("abc\\".to_owned()), MySqlFlavour::StarRocks),
+            Ok("'abc\\\\'".to_owned())
+        );
+        assert_eq!(
+            super::literal(&Value::Text("line\nbreak".to_owned()), MySqlFlavour::StarRocks),
+            Ok("'line\\nbreak'".to_owned())
+        );
+        assert_eq!(
+            super::literal(&Value::Text("it's".to_owned()), MySqlFlavour::StarRocks),
+            Ok("'it''s'".to_owned())
+        );
+        assert_eq!(
+            super::literal(&Value::Text("say \\\"hi\\\"".to_owned()), MySqlFlavour::StarRocks),
+            Ok("'say \\\\\"hi\\\\\"'".to_owned())
+        );
     }
 
     /// MySQL and MariaDB read a backslash in a string as an escape

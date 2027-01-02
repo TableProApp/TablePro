@@ -221,6 +221,19 @@ const MYSQL: ScriptRules = ScriptRules {
     },
 };
 
+// MySQL wire, but it reads comments as StarRocks does: `--` opens a comment with no blank after it, `#`
+// opens none, a line comment ends at a lone carriage return too, and `/*! */` is a plain comment it never runs.
+const STARROCKS: ScriptRules = ScriptRules {
+    syntax: ScriptSyntax {
+        dash_comment_needs_space: false,
+        line_comment_ends_at_cr: true,
+        hash_comment: HashComment::None,
+        executable_comments: false,
+        ..MYSQL.syntax
+    },
+    ..MYSQL
+};
+
 const SQLITE: ScriptRules = ScriptRules {
     boundary: Boundary::Semicolon,
     compound: CompoundRule::TriggerBody,
@@ -453,6 +466,7 @@ pub(crate) fn rules_for(grammar: SqlGrammar) -> Option<&'static ScriptRules> {
     match grammar {
         SqlGrammar::PostgreSql => Some(&POSTGRESQL),
         SqlGrammar::MySql => Some(&MYSQL),
+        SqlGrammar::StarRocks => Some(&STARROCKS),
         SqlGrammar::Sqlite => Some(&SQLITE),
         SqlGrammar::MsSql => Some(&MSSQL),
         SqlGrammar::ClickHouse => Some(&CLICKHOUSE),
@@ -467,5 +481,31 @@ pub(crate) fn rules_for(grammar: SqlGrammar) -> Option<&'static ScriptRules> {
         | SqlGrammar::Elasticsearch
         | SqlGrammar::Influx
         | SqlGrammar::Typesense => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starrocks_differs_from_mysql_only_in_how_it_reads_comments() {
+        let sr = rules_for(SqlGrammar::StarRocks).expect("starrocks rules");
+        let my = rules_for(SqlGrammar::MySql).expect("mysql rules");
+        assert!(!sr.syntax.dash_comment_needs_space);
+        assert!(sr.syntax.line_comment_ends_at_cr);
+        assert_eq!(sr.syntax.hash_comment, HashComment::None);
+        assert!(!sr.syntax.executable_comments);
+        let carried = ScriptRules {
+            syntax: ScriptSyntax {
+                dash_comment_needs_space: my.syntax.dash_comment_needs_space,
+                line_comment_ends_at_cr: my.syntax.line_comment_ends_at_cr,
+                hash_comment: my.syntax.hash_comment,
+                executable_comments: my.syntax.executable_comments,
+                ..sr.syntax
+            },
+            ..*sr
+        };
+        assert_eq!(&carried, my);
     }
 }

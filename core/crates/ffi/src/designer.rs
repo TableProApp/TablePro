@@ -1058,6 +1058,7 @@ fn type_problem_tag(error: TypeSyntaxError) -> SyntaxProblemTag {
         TypeSyntaxError::Empty => SyntaxProblemTag::Empty,
         TypeSyntaxError::TooLong { max } => SyntaxProblemTag::TooLong { max: max as u64 },
         TypeSyntaxError::Comment => SyntaxProblemTag::Comment,
+        TypeSyntaxError::DoesNotEndCleanly => SyntaxProblemTag::Invalid,
         TypeSyntaxError::Invalid => SyntaxProblemTag::Invalid,
         TypeSyntaxError::SessionDependentBackslash => SyntaxProblemTag::SessionDependentBackslash,
     }
@@ -1068,6 +1069,7 @@ fn expression_problem_tag(error: &ExpressionSyntaxError) -> SyntaxProblemTag {
         ExpressionSyntaxError::Empty => SyntaxProblemTag::Empty,
         ExpressionSyntaxError::TooLong { max } => SyntaxProblemTag::TooLong { max: *max as u64 },
         ExpressionSyntaxError::Comment => SyntaxProblemTag::Comment,
+        ExpressionSyntaxError::DoesNotEndCleanly => SyntaxProblemTag::Invalid,
         ExpressionSyntaxError::Invalid => SyntaxProblemTag::Invalid,
         ExpressionSyntaxError::SessionDependentBackslash => SyntaxProblemTag::SessionDependentBackslash,
     }
