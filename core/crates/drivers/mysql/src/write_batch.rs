@@ -287,6 +287,16 @@ async fn schema_changes(context: &mut WriteContext<'_>, plan: &WritePlan) -> Res
 /// and cannot prepare, such as CREATE TRIGGER on MySQL, goes over the
 /// text protocol, which runs every statement it is given.
 async fn execute(context: &mut WriteContext<'_>, statement: &Statement) -> Result<u64, DriverError> {
+    if context.flavour.is_starrocks() {
+        // StarRocks can't prepare reliably (see workspace_call), and its writes are built inlined,
+        // so the statement goes straight over the text protocol.
+        let done = context
+            .connection
+            .execute(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())))
+            .await
+            .map_err(|error| map_error(&error, context.flavour))?;
+        return Ok(done.rows_affected());
+    }
     let outcome = prepared(statement)?.execute(&mut *context.connection).await;
     let done = match outcome.map_err(|error| map_error(&error, context.flavour)) {
         Err(error) if statement.params().is_empty() && server_number(&error) == Some(UNSUPPORTED_PS) => context

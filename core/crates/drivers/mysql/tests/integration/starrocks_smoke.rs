@@ -435,23 +435,13 @@ async fn starrocks_tls_required_against_a_plaintext_server_fails() {
     );
 }
 
-fn hex_upper(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02X}"));
-    }
-    out
-}
-
 const PREP_DB: &str = "tablepro_prep";
 
-/// Diagnostic (removed before the final push): why a StarRocks bound (prepared) read fails when
-/// connections run in parallel, and whether a plain `X'..'` lands as text in every text column type.
-/// Prints rates and outcomes; asserts only its setup, so the run is green and the log carries the data.
-/// Single-conn phase runs alone because the suite runs with --test-threads=1.
+/// The text protocol carries every StarRocks read: a bound read must not fail, serially or with many
+/// connections at once, where a prepared read lost about one in five (allin1 4.2.1).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires a running starrocks/allin1 on 9030"]
-async fn starrocks_prepared_isolation() {
+async fn starrocks_parallel_reads() {
     let setup = connect(TlsConfig::disabled(), false)
         .await
         .expect("a StarRocks connection");
@@ -472,134 +462,61 @@ async fn starrocks_prepared_isolation() {
     )
     .await;
 
-    // condition 3: a plain X'..' into every text column type, read back by hex() and length.
-    run_ok(
-        editor.as_ref(),
-        &format!(
-            "CREATE TABLE {PREP_DB}.types (id INT, vc VARCHAR(100), ch CHAR(20), st STRING, js JSON) \
-             DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
-        ),
-    )
-    .await;
-    let tricky = "a'b\\c\nd\u{1a}\u{20ac}";
-    let hex = hex_upper(tricky.as_bytes());
-    let (ins, _) = run(
-        editor.as_ref(),
-        &format!("INSERT INTO {PREP_DB}.types VALUES (1, X'{hex}', X'{hex}', X'{hex}', X'{hex}')"),
-    )
-    .await;
-    println!(
-        "[types] insert X'..' into vc/ch/st/js: end={:?} expected_hex={hex}",
-        ins.end
-    );
-    for col in ["vc", "ch", "st", "js"] {
-        let (_, back) = run(
-            editor.as_ref(),
-            &format!("SELECT hex({col}), char_length({col}) FROM {PREP_DB}.types WHERE id = 1"),
-        )
-        .await;
-        println!("[types] {col}: {:?}", back.rows());
-    }
-    for (how, lit) in [
-        ("xhex", format!("X'{}'", hex_upper(b"{\"k\":1}"))),
-        ("quoted", "'{\"k\":1}'".to_owned()),
-        ("parse_json", "parse_json('{\"k\":1}')".to_owned()),
-    ] {
-        let (e, _) = run(
-            editor.as_ref(),
-            &format!("INSERT INTO {PREP_DB}.types (id, js) VALUES (9, {lit})"),
-        )
-        .await;
-        let (_, back) = run(editor.as_ref(), &format!("SELECT js FROM {PREP_DB}.types WHERE id = 9")).await;
-        run(editor.as_ref(), &format!("DELETE FROM {PREP_DB}.types WHERE id = 9")).await;
-        println!("[json] {how}: insert={:?} stored={:?}", e.end, back.rows());
-    }
-    let (_, matched) = run(
-        editor.as_ref(),
-        &format!("SELECT count(*) FROM {PREP_DB}.types WHERE vc = X'{hex}'"),
-    )
-    .await;
-    println!("[types] WHERE vc = X'..' on a key: {:?}", matched.rows());
-
-    // The bound (prepared) read that failed in parallel. No binds: the prepared path still prepares it.
     let bound = format!("SELECT id, v FROM {PREP_DB}.t WHERE id = 1");
+    let mut sample = String::new();
 
-    // S: one connection, serial. A failure here would point at the client's statement cache.
-    let a = connect(TlsConfig::disabled(), false).await.expect("connect");
-    let mut s_fail = 0usize;
-    let mut s_err = String::new();
+    // Serial: one connection, many reads.
+    let solo = connect(TlsConfig::disabled(), false).await.expect("connect");
+    let mut serial_fail = 0usize;
     for _ in 0..200 {
-        if let Err(error) = a
+        if let Err(error) = solo
             .query_bound(&statement(&bound), RowLimit::EDITOR_DEFAULT, within(CALL))
             .await
         {
-            s_fail += 1;
-            if s_err.is_empty() {
-                s_err = format!("{error:?}");
+            serial_fail += 1;
+            if sample.is_empty() {
+                sample = format!("{error:?}");
             }
         }
     }
-    println!("[S single-conn serial x200] failures={s_fail} {s_err}");
 
-    // X: A prepares and sqlx caches its id; B churns distinct prepares; A re-runs the cached id.
-    // A failing only now points at the server dropping A's statement for B's activity.
-    let ax = connect(TlsConfig::disabled(), false).await.expect("connect");
-    let bx = connect(TlsConfig::disabled(), false).await.expect("connect");
-    let a_before = ax
-        .query_bound(&statement(&bound), RowLimit::EDITOR_DEFAULT, within(CALL))
-        .await;
-    for k in 0..300 {
-        let churn = format!("SELECT id FROM {PREP_DB}.t WHERE id = {k}");
-        let _ = bx
-            .query_bound(&statement(&churn), RowLimit::EDITOR_DEFAULT, within(CALL))
-            .await;
-    }
-    let a_after = ax
-        .query_bound(&statement(&bound), RowLimit::EDITOR_DEFAULT, within(CALL))
-        .await;
-    let before = match a_before {
-        Ok(result) => format!("{} rows", result.rows.len()),
-        Err(error) => format!("Err {error:?}"),
-    };
-    let after = match a_after {
-        Ok(result) => format!("{} rows", result.rows.len()),
-        Err(error) => format!("Err {error:?}"),
-    };
-    println!("[X cross-conn] A before B churn: {before}; A after: {after}");
-
-    // M: four connections, bound reads concurrently.
+    // Concurrent: four connections reading at once, as the sidebar, counts and a tab do.
     let mut handles = Vec::new();
     for _ in 0..4 {
-        let c = connect(TlsConfig::disabled(), false).await.expect("connect");
+        let connection = connect(TlsConfig::disabled(), false).await.expect("connect");
         let sql = bound.clone();
         handles.push(tokio::spawn(async move {
             let mut fail = 0usize;
-            let mut sample = String::new();
+            let mut first = String::new();
             for _ in 0..150 {
-                if let Err(error) = c
+                if let Err(error) = connection
                     .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
                     .await
                 {
                     fail += 1;
-                    if sample.is_empty() {
-                        sample = format!("{error:?}");
+                    if first.is_empty() {
+                        first = format!("{error:?}");
                     }
                 }
             }
-            (fail, sample)
+            (fail, first)
         }));
     }
-    let mut m_fail = 0usize;
-    let mut m_sample = String::new();
+    let mut parallel_fail = 0usize;
     for handle in handles {
-        let (fail, sample) = handle.await.expect("join");
-        m_fail += fail;
-        if m_sample.is_empty() && !sample.is_empty() {
-            m_sample = sample;
+        let (fail, first) = handle.await.expect("join");
+        parallel_fail += fail;
+        if sample.is_empty() && !first.is_empty() {
+            sample = first;
         }
     }
-    println!("[M 4-conn x150 concurrent] failures={m_fail}/600 sample={m_sample}");
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {PREP_DB}")).await;
     setup.close().await.expect("close");
+
+    assert_eq!(
+        (serial_fail, parallel_fail),
+        (0, 0),
+        "StarRocks bound reads failed on the text protocol: serial {serial_fail}/200, parallel {parallel_fail}/600; first {sample}"
+    );
 }

@@ -25,9 +25,14 @@ pub(crate) async fn stream(
     sink: &mut dyn ResultSink,
 ) -> Result<StreamSummary, DriverError> {
     let declared = match read {
+        // StarRocks can't prepare reliably, so it never prepares to learn an empty result's columns;
+        // the grid falls back to the table's own columns.
         ReadStatement::User(sql) => {
             refuse_writes(sql.as_str())?;
-            prepare_as_one(connection, flavour, sql.as_str()).await?
+            match flavour.is_starrocks() {
+                true => Vec::new(),
+                false => prepare_as_one(connection, flavour, sql.as_str()).await?,
+            }
         }
         ReadStatement::Generated(_) => Vec::new(),
     };
@@ -41,6 +46,17 @@ pub(crate) async fn stream(
     }
     let mut emitter = ReadEmitter::new(sink);
     let streamed = match read {
+        ReadStatement::Generated(statement) if flavour.is_starrocks() => {
+            let results = connection.fetch_many(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())));
+            match (results_of(&mut emitter, results, flavour).await, emitter.is_open()) {
+                (Ok(()), false) => {
+                    emitter.start(Vec::new().into()).await?;
+                    emitter.finish().await
+                }
+                (Ok(()), true) => emitter.finish().await,
+                (Err(error), _) => Err(error),
+            }
+        }
         ReadStatement::Generated(statement) => {
             let query = prepared(statement)?;
             let streamed = rows_of(

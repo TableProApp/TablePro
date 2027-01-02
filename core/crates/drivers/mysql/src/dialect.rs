@@ -479,23 +479,44 @@ fn double_literal(float: f64) -> String {
     }
 }
 
-/// A string literal that reads the same under any sql_mode. A backslash
-/// is an escape unless NO_BACKSLASH_ESCAPES is set, and a control
-/// character may not survive a copy, so text holding either goes as the
-/// hex of its UTF-8 bytes. StarRocks rejects the `_utf8mb4` introducer and
-/// reads a plain `X'..'` into a text column byte for byte, so it gets that.
+/// A string literal that reads the same under any sql_mode. On MySQL and
+/// MariaDB a backslash is an escape unless NO_BACKSLASH_ESCAPES is set, and
+/// a control character may not survive a copy, so text holding either goes
+/// as the hex of its UTF-8 bytes.
 fn string_literal(text: &str, flavour: MySqlFlavour) -> String {
+    if flavour.is_starrocks() {
+        return starrocks_string_literal(text);
+    }
     if text
         .chars()
         .any(|character| character == '\\' || character.is_control())
     {
-        let hex = tablepro_core::hex::encode_lower(text.as_bytes());
-        return match flavour.is_starrocks() {
-            true => format!("X'{hex}'"),
-            false => format!("_utf8mb4 X'{hex}'"),
-        };
+        return format!("_utf8mb4 X'{}'", tablepro_core::hex::encode_lower(text.as_bytes()));
     }
     format!("'{}'", text.replace('\'', "''"))
+}
+
+/// StarRocks keeps backslash escapes in a string whatever sql_mode says
+/// (measured: NO_BACKSLASH_ESCAPES forced on, `\\` still read as one), so a
+/// quoted string with the escaping the Mac driver uses round-trips text and
+/// casts to JSON. A plain `X'..'` can't: the server refuses VARBINARY to JSON.
+pub(crate) fn starrocks_string_literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('\'');
+    for character in text.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("''"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            '\u{08}' => out.push_str("\\b"),
+            _ => out.push(character),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 #[cfg(test)]
@@ -529,14 +550,23 @@ mod tests {
     }
 
     #[test]
-    fn starrocks_hexes_a_backslash_without_the_introducer() {
+    fn starrocks_quotes_text_with_backslash_escapes() {
+        // A quoted string, backslash-escaped: X'..' would refuse a JSON target.
         assert_eq!(
             super::literal(&Value::Text("abc\\".to_owned()), MySqlFlavour::StarRocks),
-            Ok("X'6162635c'".to_owned())
+            Ok("'abc\\\\'".to_owned())
+        );
+        assert_eq!(
+            super::literal(&Value::Text("line\nbreak".to_owned()), MySqlFlavour::StarRocks),
+            Ok("'line\\nbreak'".to_owned())
         );
         assert_eq!(
             super::literal(&Value::Text("it's".to_owned()), MySqlFlavour::StarRocks),
             Ok("'it''s'".to_owned())
+        );
+        assert_eq!(
+            super::literal(&Value::Text("say \\\"hi\\\"".to_owned()), MySqlFlavour::StarRocks),
+            Ok("'say \\\\\"hi\\\\\"'".to_owned())
         );
     }
 

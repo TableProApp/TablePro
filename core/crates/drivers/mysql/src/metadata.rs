@@ -35,7 +35,6 @@ use crate::dialect::MySqlDialect;
 use crate::errors::map_error;
 use crate::flavour::MySqlFlavour;
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
-use crate::mysql_wire_format::MySqlWireFormat;
 use crate::table_engine::{self, TableEngine};
 
 /// Rows of a catalogue query whose parameters are all text or NULL.
@@ -46,25 +45,48 @@ pub(crate) async fn catalog_rows(
     table: &'static str,
     binds: &[Option<&str>],
 ) -> Result<Vec<CatalogCells>, DriverError> {
-    // The text is fixed, so the connection keeps it prepared and a later read only executes it.
-    let mut query = sqlx::query(sql).persistent(true);
-    for bind in binds {
-        query = query.bind(bind.map(str::to_owned));
-    }
-    let rows: Vec<_> = query
-        .fetch(&mut *connection)
-        .try_collect()
-        .await
-        .map_err(|error| map_error(&error, flavour))?;
+    let format = crate::workspace_call::wire_format(flavour);
+    let rows: Vec<_> = match flavour.is_starrocks() {
+        // StarRocks can't prepare reliably, so a catalogue read goes over the text protocol with its
+        // text binds inlined as quoted strings.
+        true => connection
+            .fetch_all(sqlx::raw_sql(AssertSqlSafe(inline_text_binds(sql, binds))))
+            .await
+            .map_err(|error| map_error(&error, flavour))?,
+        // The text is fixed, so the connection keeps it prepared and a later read only executes it.
+        false => {
+            let mut query = sqlx::query(sql).persistent(true);
+            for bind in binds {
+                query = query.bind(bind.map(str::to_owned));
+            }
+            query
+                .fetch(&mut *connection)
+                .try_collect()
+                .await
+                .map_err(|error| map_error(&error, flavour))?
+        }
+    };
     Ok(rows
         .iter()
-        .map(|row| {
-            CatalogCells::new(
-                table,
-                decode_row(row, MySqlWireFormat::Binary, MySqlTimestampMode::WorkspaceUtc),
-            )
-        })
+        .map(|row| CatalogCells::new(table, decode_row(row, format, MySqlTimestampMode::WorkspaceUtc)))
         .collect())
+}
+
+// Replace each `?` with its bind as a StarRocks string literal, NULL for a missing one. The catalogue
+// SQL is fixed and holds no literal `?`, so a left-to-right pass is enough.
+fn inline_text_binds(sql: &str, binds: &[Option<&str>]) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut binds = binds.iter();
+    for character in sql.chars() {
+        match character {
+            '?' => match binds.next() {
+                Some(Some(text)) => out.push_str(&crate::dialect::starrocks_string_literal(text)),
+                _ => out.push_str("NULL"),
+            },
+            _ => out.push(character),
+        }
+    }
+    out
 }
 
 fn table_binds(table: &TableRef) -> [Option<&str>; 2] {

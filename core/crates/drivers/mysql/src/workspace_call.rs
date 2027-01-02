@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use futures_util::TryStreamExt;
 use futures_util::future::BoxFuture;
+use sqlx::Either;
 use sqlx::mysql::{MySqlConnection, MySqlStatement};
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _, Row as _, SqlSafeStr as _, Statement as _};
 use tablepro_core::column::ResultColumn;
@@ -51,38 +52,70 @@ async fn stream_bound(
     limit: RowLimit,
     sink: &mut dyn ResultSink,
 ) -> Result<(), DriverError> {
-    let query = prepared(statement)?;
+    let format = wire_format(flavour);
     let mut emitter = ReadEmitter::new(sink);
     let mut more = false;
-    {
+    if flavour.is_starrocks() {
+        // StarRocks loses about one fresh prepared statement in five per execution (allin1 4.2.1, a single
+        // connection; no claim about other versions), so it runs over the text protocol. fetch_many mixes
+        // the result ack with the rows; the statement is built inlined, so there is nothing to bind.
+        let results = connection.fetch_many(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())));
+        let mut results = std::pin::pin!(results);
+        while let Some(item) = results.try_next().await.map_err(|error| map_error(&error, flavour))? {
+            let Either::Right(row) = item else { continue };
+            if emitter.rows() >= limit.get() {
+                more = true;
+                break;
+            }
+            emit_row(&mut emitter, &row, format).await?;
+        }
+    } else {
+        let query = prepared(statement)?;
         let mut stream = query.fetch(&mut *connection);
         while let Some(row) = stream.try_next().await.map_err(|error| map_error(&error, flavour))? {
             if emitter.rows() >= limit.get() {
                 more = true;
                 break;
             }
-            if !emitter.is_open() {
-                let columns: Arc<[ResultColumn]> = row
-                    .columns()
-                    .iter()
-                    .map(|column| result_column(column, MySqlWireFormat::Binary, MySqlTimestampMode::WorkspaceUtc))
-                    .collect();
-                emitter.start(columns).await?;
-            }
-            push_cells(
-                &row,
-                MySqlWireFormat::Binary,
-                MySqlTimestampMode::WorkspaceUtc,
-                &mut emitter,
-            );
-            emitter.end_row().await?;
+            emit_row(&mut emitter, &row, format).await?;
         }
     }
     if !emitter.is_open() {
-        let columns = describe(connection, flavour, statement.sql()).await?;
+        // StarRocks can't name an empty result's columns without a prepare, so the grid falls back to the
+        // table's own columns; every other engine reads them from the prepare.
+        let columns = match flavour.is_starrocks() {
+            true => Vec::new(),
+            false => describe(connection, flavour, statement.sql()).await?,
+        };
         emitter.start(columns.into()).await?;
     }
     emitter.finish_with(more).await
+}
+
+/// How the driver decodes a row: StarRocks reads over the text protocol, every other flavour over the
+/// binary protocol of a prepared statement.
+pub(crate) fn wire_format(flavour: MySqlFlavour) -> MySqlWireFormat {
+    match flavour.is_starrocks() {
+        true => MySqlWireFormat::Text,
+        false => MySqlWireFormat::Binary,
+    }
+}
+
+async fn emit_row(
+    emitter: &mut ReadEmitter<'_>,
+    row: &sqlx::mysql::MySqlRow,
+    format: MySqlWireFormat,
+) -> Result<(), DriverError> {
+    if !emitter.is_open() {
+        let columns: Arc<[ResultColumn]> = row
+            .columns()
+            .iter()
+            .map(|column| result_column(column, format, MySqlTimestampMode::WorkspaceUtc))
+            .collect();
+        emitter.start(columns).await?;
+    }
+    push_cells(row, format, MySqlTimestampMode::WorkspaceUtc, emitter);
+    emitter.end_row().await
 }
 
 /// The columns of a statement that returned no rows: the prepare
@@ -125,12 +158,17 @@ pub(crate) async fn count(
     flavour: MySqlFlavour,
     statement: &Statement,
 ) -> Result<u64, DriverError> {
-    let row = prepared(statement)?
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(|error| map_error(&error, flavour))?
-        .ok_or_else(|| DriverError::Protocol("the count returned no row".to_owned()))?;
-    let values = decode_row(&row, MySqlWireFormat::Binary, MySqlTimestampMode::WorkspaceUtc);
+    let row = match flavour.is_starrocks() {
+        true => {
+            connection
+                .fetch_optional(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())))
+                .await
+        }
+        false => prepared(statement)?.fetch_optional(&mut *connection).await,
+    }
+    .map_err(|error| map_error(&error, flavour))?
+    .ok_or_else(|| DriverError::Protocol("the count returned no row".to_owned()))?;
+    let values = decode_row(&row, wire_format(flavour), MySqlTimestampMode::WorkspaceUtc);
     let value = values
         .first()
         .ok_or_else(|| DriverError::Protocol("the count returned no column".to_owned()))?;
