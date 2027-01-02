@@ -283,6 +283,18 @@ struct MSSQLSchemaQueriesTests {
         #expect(sql.contains("ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal"))
     }
 
+    // Written without its WHERE, a unique filtered index refuses rows the source holds.
+    @Test func testAnIndexWhoseFilterIsNotShownIsListedAndNotWritten() {
+        #expect(MSSQLSchemaQueries.indexDefinitions(schema: "dbo", table: "orders")
+            .contains("AND NOT (i.has_filter = 1 AND i.filter_definition IS NULL)"))
+        #expect(MSSQLSchemaQueries.partsNotShown(schema: "dbo", table: "orders").contains("SELECT N'index', i.name"))
+
+        #expect(!MSSQLSchemaQueries.indexesWithFilters(schema: "dbo", table: "orders").contains("NOT ("))
+        #expect(MSSQLSchemaQueries.indexFilter(definition: nil, hasFilter: true) == MSSQLSchemaQueries.unreadIndexFilter)
+        #expect(MSSQLSchemaQueries.indexFilter(definition: "([a]>(0))", hasFilter: true) == "([a]>(0))")
+        #expect(MSSQLSchemaQueries.indexFilter(definition: nil, hasFilter: false) == nil)
+    }
+
     @Test func testParseKeyConstraintRow() throws {
         let primary = try #require(MSSQLSchemaQueries.parseKeyConstraintRow(["PK_orders", "PK", "CLUSTERED", "id", "0"]))
         #expect(primary == MSSQLKeyConstraintRow(name: "PK_orders", isPrimaryKey: true, indexKind: "CLUSTERED", columnName: "id"))

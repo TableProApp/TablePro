@@ -135,6 +135,37 @@ internal struct CompareObjectResult: Identifiable, Hashable, Sendable {
 }
 
 internal extension CompareObjectResult {
+    func refusingScript(_ reason: String) -> CompareObjectResult {
+        CompareObjectResult(
+            identity: identity,
+            status: status,
+            changes: changes,
+            sourceDefinition: sourceDefinition,
+            targetDefinition: targetDefinition,
+            notes: [reason] + notes,
+            comparisonError: comparisonError,
+            sourceIndexes: sourceIndexes,
+            targetIndexes: targetIndexes,
+            definitionMatches: definitionMatches,
+            sourceCreationScope: sourceCreationScope,
+            scriptRefusal: reason
+        )
+    }
+
+    // What its script takes away: nil for a whole object, or the changes inside it that do.
+    private var removal: Set<SchemaChange>? {
+        suggestedAction == .drop ? nil : Set(changes.filter(\.isDestructive).map { $0.withoutIdentity() })
+    }
+
+    // A tick belongs to what was on screen when it was set. It stays unless the script now takes away something else.
+    func keepsTick(of action: TableSyncAction, givenTo previous: CompareObjectResult?) -> Bool {
+        guard suggestedAction != .skip else { return false }
+        guard let removal else { return action == .drop }
+        guard !removal.isEmpty else { return true }
+        guard action == .alter, let previous, let shown = previous.removal else { return false }
+        return removal.isSubset(of: shown)
+    }
+
     /// Table results come from `StructureDiffEngine`, which stays table-shaped and keeps its tests.
     static func from(
         _ result: TableDiffResult,

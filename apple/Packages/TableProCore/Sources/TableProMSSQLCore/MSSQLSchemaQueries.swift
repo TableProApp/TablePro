@@ -212,7 +212,7 @@ public enum MSSQLSchemaQueries {
         }
     }
 
-    // An unreadable definition is left out, as an unreadable default is.
+    // An unreadable definition is left out, as an unreadable default is. `partsNotShownComment` names both.
     private static func checkConstraintDefinitions(_ rows: [MSSQLCheckConstraintRow], table: String) throws -> [String] {
         try rows.compactMap { row -> String? in
             guard let definition = row.definition else { return nil }
@@ -530,18 +530,29 @@ public enum MSSQLSchemaQueries {
             """
     }
 
-    public static func temporaryIndexes(table: String) -> String {
-        """
-        SELECT i.name, i.is_unique, i.is_primary_key, c.name AS column_name, i.type_desc
-        FROM tempdb.sys.indexes i
-        JOIN tempdb.sys.index_columns ic
-            ON i.object_id = ic.object_id AND i.index_id = ic.index_id
-        JOIN tempdb.sys.columns c
-            ON ic.object_id = c.object_id AND ic.column_id = c.column_id
-        WHERE i.object_id = \(temporaryObjectID(table))
-          AND i.name IS NOT NULL
-        ORDER BY i.index_id, ic.key_ordinal
-        """
+    // Rows are `name, is_unique, is_primary_key, column_name, type_desc, filter_definition, has_filter`.
+    public static func indexesWithFilters(schema: String, table: String) -> String {
+        let (catalog, object) = catalogObject(schema: schema, table: table)
+        return """
+            SELECT i.name, i.is_unique, i.is_primary_key, c.name AS column_name, i.type_desc, i.filter_definition,
+                   i.has_filter
+            FROM \(catalog)sys.indexes i
+            JOIN \(catalog)sys.index_columns ic
+                ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+            JOIN \(catalog)sys.columns c
+                ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+            WHERE i.object_id = \(object)
+              AND i.name IS NOT NULL
+            ORDER BY i.index_id, ic.key_ordinal
+            """
+    }
+
+    // What an index list shows for a filter the login isn't told. No SQL is written with it: a plain index in its
+    // place, when unique, can refuse the rows.
+    public static var unreadIndexFilter: String { String(localized: "Can't be read with this login") }
+
+    public static func indexFilter(definition: String?, hasFilter: Bool) -> String? {
+        definition ?? (hasFilter ? unreadIndexFilter : nil)
     }
 
     public static func indexes(schema: String, table: String) -> String {
@@ -576,6 +587,7 @@ public enum MSSQLSchemaQueries {
               AND i.is_primary_key = 0
               AND i.is_unique_constraint = 0
               AND i.type IN (1, 2)
+              AND NOT (i.has_filter = 1 AND i.filter_definition IS NULL)
             ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal
             """
     }
@@ -607,6 +619,40 @@ public enum MSSQLSchemaQueries {
             WHERE cc.parent_object_id = \(object)
             ORDER BY cc.name
             """
+    }
+
+    // Rows are `part, name`: what the table has and a login without VIEW DEFINITION isn't told the text of. A computed
+    // column isn't here, since a table with an unread one is refused. `parent_object_id = 0` is a bound default object.
+    public static func partsNotShown(schema: String, table: String) -> String {
+        let object = "OBJECT_ID(\(MSSQLStringLiteral.quoted(bracketed(schema: schema, table: table))))"
+        return """
+            SELECT N'default of column' AS part, c.name
+            FROM sys.columns c
+            LEFT JOIN sys.default_constraints d ON d.object_id = c.default_object_id
+            WHERE c.object_id = \(object) AND c.default_object_id <> 0 AND d.definition IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM sys.objects b WHERE b.object_id = c.default_object_id AND b.parent_object_id = 0)
+            UNION ALL
+            SELECT N'check', k.name FROM sys.check_constraints k
+            WHERE k.parent_object_id = \(object) AND k.definition IS NULL
+            UNION ALL
+            SELECT N'index', i.name FROM sys.indexes i
+            WHERE i.object_id = \(object) AND i.has_filter = 1 AND i.filter_definition IS NULL
+            UNION ALL
+            SELECT N'foreign key', f.name FROM sys.foreign_keys f
+            WHERE f.parent_object_id = \(object)
+              AND NOT EXISTS (SELECT 1 FROM sys.objects r WHERE r.object_id = f.referenced_object_id)
+            """
+    }
+
+    public static func partsNotShownComment(_ rows: [[String?]], schema: String, table: String) -> String? {
+        let parts = rows.compactMap { row -> String? in
+            guard let part = row[safe: 0] ?? nil, let name = row[safe: 1] ?? nil else { return nil }
+            return "\(part) \(name)"
+        }
+        guard !parts.isEmpty else { return nil }
+        let text = "Warning: the login can't read all of \(schema).\(table), so this is left out: \(parts.joined(separator: ", "))."
+        return "-- " + text.components(separatedBy: .newlines).joined(separator: " ")
     }
 
     // A `#name` table's columns take tempdb's default, not the current database's.
