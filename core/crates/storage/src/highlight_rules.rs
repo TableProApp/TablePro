@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use tablepro_core::grid::highlight::HighlightRule;
 
 use crate::document::VersionedDocument;
+use crate::table_scopes;
 
 // A scope is the app's own key for a connection and database; a table with no schema sits under the empty schema.
 // The field keeps the name the Linux app's first file gave it.
@@ -62,6 +63,15 @@ impl HighlightRulesDocument {
         }
         *slot = rules;
         true
+    }
+
+    pub fn scopes(&self) -> Vec<String> {
+        table_scopes::scopes(&self.connections)
+    }
+
+    // For a connection that goes on under another key.
+    pub fn carry_scopes(&mut self, from: &str, to: &str, keep: bool) -> bool {
+        table_scopes::carry(&mut self.connections, from, to, keep)
     }
 
     // For a deleted connection or a dropped database.

@@ -357,6 +357,7 @@ struct TeamLibraryTests {
         let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
         let fixture = try await TeamLibraryFixture(engine: engine, now: { clock.withLock { $0 } })
         try await fixture.start()
+        fixture.library.opened(try #require(fixture.library.content.connections.first).connection)
         await fixture.account.server.set { $0.features = lastAnswer }
         _ = await fixture.account.services.refreshEntitlement()
         await fixture.account.server.set { $0.isOffline = true }
@@ -371,12 +372,15 @@ struct TeamLibraryTests {
         clock.withLock { $0 = start.addingTimeInterval(15 * 24 * 60 * 60) }
         _ = await fixture.account.services.refreshEntitlement()
         try await waitUntil { fixture.library.content == .empty }
+        engine.hold(scopes: ["personal"])
         fixture.relaunch()
         fixture.library.start()
         await fixture.library.refresh()
         #expect(fixture.library.content == .empty)
         #expect(engine.deletes == 0)
+        #expect(fixture.purgedRows.isEmpty)
 
+        engine.hold(scopes: ["personal", TeamLibraryFixture.team])
         await fixture.account.server.set { $0.isOffline = false }
         _ = await fixture.account.services.refreshEntitlement()
         try await waitUntil { !fixture.library.content.connections.isEmpty }

@@ -234,9 +234,9 @@ struct ConnectionKeychainSecretsTests {
 
     @Test("Until the library first reads, the core gets no connection secret, since no scope is known")
     func noScopeBeforeTheFirstRead() throws {
-        let localOnly = LocalOnlyConnections()
+        let scope = LibraryKeychainScope()
         let keychain = ScopeRecordingKeychain()
-        let secrets = ConnectionKeychainSecrets(keychain: keychain) { localOnly.isLocalOnly($0) }
+        let secrets = ConnectionKeychainSecrets(keychain: keychain) { scope.isLocalOnly($0) }
         let id = UUID()
 
         #expect(throws: HostSecretError.self) {
@@ -244,7 +244,7 @@ struct ConnectionKeychainSecretsTests {
         }
         #expect(keychain.localValue(forKey: "com.TablePro.password.\(id.uuidString)") == nil)
 
-        localOnly.set([id])
+        scope.setLocalOnly([id])
         try secrets.store(connectionId: id.uuidString, kind: .databasePassword, secret: "p1", label: "")
 
         #expect(keychain.localValue(forKey: "com.TablePro.password.\(id.uuidString)") == "p1")

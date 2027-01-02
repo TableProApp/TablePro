@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use serde_json::Value;
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
-use tablepro_sync::api::control::SyncControl;
+use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::{TeamEdit, TeamItemRef, TeamLibraryControl, TeamQuery, UnsentState};
 use tablepro_sync_testing::FakeServer;
@@ -312,4 +312,31 @@ async fn a_discard_while_a_team_goes_brings_nothing_of_it_back() {
     assert_eq!(unsent(&mac).await, []);
     assert!(mac.store.teams_blocking().unwrap().is_empty());
     assert!(mac.store.locals_blocking().unwrap().is_empty());
+}
+
+// An app reads a team with no such time as not listed whole yet, so what a rejoin has not brought back is no deletion.
+#[tokio::test]
+async fn a_team_that_is_back_has_no_last_sync_until_it_was_read_whole() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    plant(&server, team(), Kind::LibraryQuery, 3, sql("select 1"));
+    let mac = Mac::new(&server, "dev_mac", dir.path()).await;
+    let synced = || mac.store.local_blocking(&scope().wire()).unwrap().synced_at_ms;
+    mac.device.sync().await;
+    let read = synced();
+
+    server.set_role(team(), account(), None);
+    mac.device.sync().await;
+    let left = synced();
+    server.set_role(team(), account(), Some(Role::Editor));
+    mac.device.wire.offline.store(true, Ordering::SeqCst);
+    let _ = mac.device.sync.run_pass(PassReason::Person).await;
+    let cut_short = synced();
+    mac.device.wire.offline.store(false, Ordering::SeqCst);
+    mac.device.sync().await;
+
+    assert!(read.is_some());
+    assert_eq!((left, cut_short), (None, None));
+    assert!(synced().is_some());
+    assert_eq!(mac.items(QUERY).len(), 1);
 }

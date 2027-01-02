@@ -574,7 +574,7 @@ public sealed partial class WorkspaceView : UserControl
 
     // Per connection and the database it is in, as macOS keys a table's filter.
     private ITableFilters TableFilters =>
-        _workbench.TableFilters.For(FilterConnection, _session?.Database);
+        _workbench.TableFilters.For(() => FilterConnection, _session?.Database);
 
     private string FilterConnection => _connection.TeamRow is { } row
         ? TableFilterMemory.ConnectionKey(row)
@@ -605,9 +605,9 @@ public sealed partial class WorkspaceView : UserControl
         // Its first page is read when the tab first shows, so a restored session reads only the tab it shows.
         var table = new TableTabView(
             _workbench, _share, TabContext, schema, name, kind, restore, TableFilters,
-            _workbench.ColumnLayouts.For(FilterConnection, _session?.Database),
-            _workbench.HighlightRules.For(FilterConnection, _session?.Database),
-            _workbench.FilterPresets.For(FilterConnection, _session?.Database));
+            _workbench.ColumnLayouts.For(() => FilterConnection, _session?.Database),
+            _workbench.HighlightRules.For(() => FilterConnection, _session?.Database),
+            _workbench.FilterPresets.For(() => FilterConnection, _session?.Database));
         AddTab(table, ObjectNode.IconOf(kind), index);
         return table;
     }

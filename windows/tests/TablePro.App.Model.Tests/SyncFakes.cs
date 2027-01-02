@@ -481,6 +481,8 @@ internal sealed partial class FakeTeamCalls : ITeamCalls
 
     public IReadOnlyList<TeamScopeStatus> Statuses { get; set; } = [];
 
+    public IReadOnlyList<string> Scopes { get; set; } = [];
+
     public List<UnsentTeamEdit> Unsent { get; } = [];
 
     public List<TeamConflict> Conflicts { get; } = [];

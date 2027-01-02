@@ -106,6 +106,7 @@ async fn open(tasks: &Tasks, parts: impl FnOnce(OpenParts) -> OpenParts) -> Open
         team_library: None,
         secrets: None,
         handover: None,
+        deleted_secrets: None,
     });
     let opener = tasks.clone();
     let service = tasks

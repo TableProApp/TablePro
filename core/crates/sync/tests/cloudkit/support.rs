@@ -506,10 +506,20 @@ impl Rig {
         files: Arc<dyn StateFiles>,
         last_account: Option<&str>,
     ) -> CloudKitSync {
+        self.sync_of(transport, files, self.adapters(), last_account)
+    }
+
+    pub fn sync_of(
+        &self,
+        transport: Arc<dyn CloudKitTransport>,
+        files: Arc<dyn StateFiles>,
+        adapters: Vec<Arc<dyn RecordAdapter>>,
+        last_account: Option<&str>,
+    ) -> CloudKitSync {
         CloudKitSync::new(CloudKitParts {
             transport,
             files,
-            adapters: self.adapters(),
+            adapters,
             categories: Categories::new(lock(&self.on).iter().copied()),
             clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
             stop: StopSignal::new(),

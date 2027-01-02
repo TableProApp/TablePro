@@ -219,6 +219,7 @@ impl Pass {
         });
         Batch {
             items,
+            names_deletions: true,
             pull_wins: self.refill(),
             token: (!self.full || last).then_some(token),
             caught_up: last,
