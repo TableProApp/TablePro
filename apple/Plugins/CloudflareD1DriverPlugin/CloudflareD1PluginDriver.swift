@@ -254,6 +254,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
             throw CloudflareD1Error.notConnected
         }
 
+        try queries.forEach { try Self.refuseRoundedNumbers(in: $0, params: nil) }
         let startTime = Date()
         let statements = queries.map { (sql: $0, params: nil as [Any?]?) }
         let payloads = try await client.executeBatchRaw(statements: statements)
@@ -343,7 +344,11 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
 
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
         let safeTable = escapeStringLiteral(table)
-        let query = "PRAGMA table_info('\(safeTable)')"
+        let query = """
+            SELECT cid, name, type, "notnull", dflt_value, pk,
+            EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '\(safeTable)' COLLATE NOCASE) AS is_table
+            FROM pragma_table_info('\(safeTable)') ORDER BY cid
+            """
         let result = try await execute(query: query)
 
         let columns: [PluginColumnInfo] = result.rows.compactMap { row in
@@ -365,7 +370,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
                 defaultValue: defaultValue
             )
         }
-        remember(columns, of: table)
+        remember(result.rows.first?[safe: 6]?.asText == "1" ? columns : nil, of: table)
         return columns
     }
 
@@ -958,14 +963,11 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
     /// The statement's answer. A read with a number D1 may have rounded is sent once more for the exact digits, and the
     /// second answer replaces the whole first one, so the rows always come from one read.
     private func read(_ sql: String, params: [Any?]?, client: D1HttpClient) async throws -> D1RawResultPayload {
+        try Self.refuseRoundedNumbers(in: sql, params: params)
         if Self.isSingleWrite(sql) {
             return try await client.executeWrite(sql: sql, params: params)
         }
-        let answer = if let page = try await readPage(sql, params: params, client: client) {
-            page
-        } else {
-            try await client.executeRaw(sql: sql, params: params)
-        }
+        let answer = try await readPage(sql, params: params, client: client)
         guard answer.changedNothing, !D1RoundedIntegers.columns(in: answer.results).isEmpty,
               let exactRead = D1RoundedIntegers.exactRead(
                   sql, columnCount: answer.results.columns?.count ?? 0, grammar: Self.lexicalGrammar
@@ -977,25 +979,27 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
                 columns: answer.results.columns, rows: exact.results.rows, exactColumns: Set(0..<count)
             )
             return exact
-        } catch is D1HttpError {
+        } catch where error is D1HttpError || error is URLError {
             // The longer statement can pass a limit the first one stayed under. The rounded numbers are then marked.
             return answer
         }
     }
 
-    // Nil when the statement is not a page the app wrote, or when the table no longer has the columns it was read with.
-    private func readPage(_ sql: String, params: [Any?]?, client: D1HttpClient) async throws -> D1RawResultPayload? {
+    // As written when the statement is not a page the app wrote, or the table lost a column since its columns were read.
+    private func readPage(_ sql: String, params: [Any?]?, client: D1HttpClient) async throws -> D1RawResultPayload {
         let database = knownDatabase(client)
         guard let page = D1TablePage(sql, columnsOfTable: { D1KnownColumns.columns(of: $0, in: database) }) else {
-            return nil
+            return try await client.executeRaw(sql: sql, params: params)
         }
         do {
             var answer = try await client.executeRaw(sql: page.sql, params: params)
             answer.results = page.rows(from: answer.results)
             return answer
         } catch let refusal as D1HttpError where refusal.isStatementRefused {
+            // A filter with a mistake in it is refused here too, and the columns are then still right.
+            let answer = try await client.executeRaw(sql: sql, params: params)
             D1KnownColumns.set(nil, for: page.table, in: database)
-            return nil
+            return answer
         }
     }
 
@@ -1003,12 +1007,23 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         "\(config.additionalFields[CloudflareD1Plugin.accountIdFieldId] ?? "")/\(client.databaseId)"
     }
 
-    private func remember(_ columns: [PluginColumnInfo], of table: String) {
-        guard let client = getClient(), !columns.isEmpty else { return }
+    private func remember(_ columns: [PluginColumnInfo]?, of table: String) {
+        guard let client = getClient() else { return }
         D1KnownColumns.set(columns, for: table, in: knownDatabase(client))
     }
 
+    private static func refuseRoundedNumbers(in sql: String, params: [Any?]?) throws {
+        guard let number = D1RoundedIntegers.marked(in: sql, params: params, grammar: lexicalGrammar),
+              SQLStatementScanner.allStatements(in: sql, grammar: lexicalGrammar).contains(where: writesRows)
+        else { return }
+        throw CloudflareD1Error(message: D1RoundedIntegers.refusal(of: number))
+    }
+
     private static func isSingleWrite(_ sql: String) -> Bool {
+        writesRows(sql) && SQLStatementScanner.allStatements(in: sql, grammar: lexicalGrammar).count == 1
+    }
+
+    private static func writesRows(_ sql: String) -> Bool {
         let writes: Set<String> = ["INSERT", "UPDATE", "DELETE", "REPLACE"]
         var keyword = SQLStatementRowLimit.leadingKeyword(sql, grammar: lexicalGrammar)
         if keyword == "WITH", let reading = SQLCommonTableExpressions.read(sql, grammar: lexicalGrammar) {
@@ -1016,8 +1031,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
                 (sql as NSString).substring(from: reading.mainStatement), grammar: lexicalGrammar
             )
         }
-        guard let keyword, writes.contains(keyword) else { return false }
-        return SQLStatementScanner.allStatements(in: sql, grammar: lexicalGrammar).count == 1
+        return keyword.map(writes.contains) ?? false
     }
 
     private func mapRawResult(_ payload: D1RawResultPayload, executionTime: TimeInterval) -> PluginQueryResult {

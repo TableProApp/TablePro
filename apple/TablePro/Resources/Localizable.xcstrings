@@ -12056,6 +12056,10 @@
         }
       }
     },
+    "%@ is a number D1 may have rounded, so the statement was not run. CAST(column AS TEXT) shows every digit." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ is a numeric field, and %@ is not a number." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

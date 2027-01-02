@@ -118,8 +118,9 @@ nonisolated struct D1TablePage {
     }
 }
 
-/// Each table's columns as last read. The app reads them on one connection and the table's rows on another, so they are
-/// kept per database and not per driver. A stale entry costs one refused read.
+/// Each table's columns as last read, and no view's: a page names a column several times, and SQLite would compute a
+/// view's expression each time. The app reads the columns on one connection and the rows on another, so they are kept
+/// per database and not per driver. A stale entry costs one refused read.
 nonisolated enum D1KnownColumns {
     private struct Table: Hashable {
         let database: String

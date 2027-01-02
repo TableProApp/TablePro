@@ -148,7 +148,7 @@ struct CloudflareD1OnIOSTests {
         #expect(result.rows.map { $0[1] } == ["5", .null])
         #expect(result.statusMessage == nil)
         #expect(script.sentSQL.count == 2)
-        #expect(script.sentSQL.last?.contains("(SELECT * FROM big ORDER BY id DESC") == true)
+        #expect(script.sentSQL.last?.contains("AS MATERIALIZED (SELECT * FROM big ORDER BY id DESC") == true)
     }
 
     @Test("A read whose numbers D1 keeps is sent once")
@@ -225,17 +225,84 @@ struct CloudflareD1OnIOSTests {
         #expect(result.statusMessage != nil)
     }
 
+    @Test("A second read that gets no answer in time keeps the rows of the first")
+    func lostSecondReadKeepsTheRows() async throws {
+        let script = D1Stub.Script { exchange in
+            guard exchange.method == "POST" else {
+                return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
+            }
+            guard exchange.sql?.contains("tablepro_read") != true else {
+                return D1Stub.Reply(body: "", failure: .timedOut)
+            }
+            return D1Stub.Reply(body: D1Wire.rows(["id"], "[[9007199254740992]]"))
+        }
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        let result = try await d1.execute(query: "SELECT id FROM big")
+
+        #expect(result.rows == [["≈9007199254740992"]])
+    }
+
+    // MARK: - Rounded numbers in a write
+
+    @Test("A write that carries a number shown as rounded is refused before it is sent", arguments: [
+        ("UPDATE big SET t = ? WHERE id = ?", ["x", "≈9007199254740992"]),
+        ("INSERT INTO big (id) VALUES (?)", ["≈-9007199254740992"]),
+        ("INSERT INTO big (id) VALUES (?)", ["≈9.223372036854776e+18"]),
+        ("WITH a AS (SELECT 1) DELETE FROM big WHERE id = ?", ["≈9007199254740992"]),
+        ("DELETE FROM big WHERE id IN (1, '≈9007199254740992')", []),
+        ("SELECT 1; REPLACE INTO big VALUES ('≈9007199254740992')", []),
+    ] as [(String, [String])])
+    func roundedNumberIsNotWritten(sql: String, values: [String]) async throws {
+        let script = account()
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        await #expect(throws: (any Error).self) {
+            try await d1.executeParameterized(query: sql, parameters: values.map { .text($0) })
+        }
+        if values.isEmpty {
+            await #expect(throws: (any Error).self) { try await d1.executeBatch(queries: ["SELECT 1", sql]) }
+        }
+
+        #expect(script.sentSQL.isEmpty)
+    }
+
+    @Test("A text that only holds the sign is saved, and a read may look for a rounded number", arguments: [
+        ("INSERT INTO notes VALUES (?)", ["≈5"]),
+        ("INSERT INTO notes VALUES (?)", ["≈ 9007199254740992"]),
+        ("INSERT INTO notes VALUES (?)", ["about ≈9007199254740992"]),
+        ("INSERT INTO notes VALUES (?)", ["≈9007199254740992 rows"]),
+        ("INSERT INTO notes VALUES (?)", ["≈09007199254740992"]),
+        ("INSERT INTO notes VALUES ('it''s ≈9007199254740992')", []),
+        ("SELECT * FROM notes WHERE t = ?", ["≈9007199254740992"]),
+        ("SELECT * FROM notes WHERE t = '≈9007199254740992'", []),
+    ] as [(String, [String])])
+    func textWithTheSignIsSent(sql: String, values: [String]) async throws {
+        let script = account(raw: D1Wire.rows(["id"], "[[1]]"))
+        let d1 = plugin(script: script)
+        try await d1.connect()
+
+        _ = try await d1.executeParameterized(query: sql, parameters: values.map { .text($0) })
+
+        #expect(script.sentSQL.first?.hasPrefix(sql) == true)
+    }
+
     // MARK: - Table pages
 
-    private func pagedTable(_ name: String) -> D1Stub.Script {
+    private func pagedTable(_ name: String, isTable: Bool = true) -> D1Stub.Script {
         D1Stub.Script { exchange in
             guard exchange.method == "POST", let sql = exchange.sql else {
                 return D1Stub.Reply(body: D1Wire.database("app", uuid: Self.appUUID))
             }
-            if sql.hasPrefix("PRAGMA") {
+            if sql.contains("pragma_table_info") {
+                let kind = isTable ? 1 : 0
                 return D1Stub.Reply(body: D1Wire.rows(
-                    ["cid", "name", "type", "notnull", "dflt_value", "pk"],
-                    #"[[0,"id","INTEGER",1,null,1],[1,"t","TEXT",0,null,0],[2,"n","NUMERIC",0,null,0]]"#
+                    ["cid", "name", "type", "notnull", "dflt_value", "pk", "is_table"],
+                    """
+                    [[0,"id","INTEGER",1,null,1,\(kind)],[1,"t","TEXT",0,null,0,\(kind)],[2,"n","NUMERIC",0,null,0,\(kind)]]
+                    """
                 ))
             }
             if sql.contains("\"gone\"") || sql.contains("tablepro_digits") && name == "renamed" {
@@ -279,9 +346,44 @@ struct CloudflareD1OnIOSTests {
         try await d1.connect()
         _ = try await d1.fetchColumns(table: "renamed", schema: nil)
 
-        _ = try? await d1.execute(query: #"SELECT * FROM "renamed" LIMIT 200 OFFSET 0"#)
+        let page = #"SELECT * FROM "renamed" LIMIT 200 OFFSET 0"#
+        _ = try await d1.execute(query: page)
+        let before = script.sentSQL.count
+        _ = try await d1.execute(query: page)
 
-        #expect(script.sentSQL.contains(#"SELECT * FROM "renamed" LIMIT 200 OFFSET 0"#))
+        #expect(script.sentSQL[before...].first == page)
+    }
+
+    @Test("A filter with a mistake in it leaves the next page at one request")
+    func refusedFilterKeepsTheColumns() async throws {
+        let script = pagedTable("filtered")
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        _ = try await d1.fetchColumns(table: "filtered", schema: nil)
+        await #expect(throws: (any Error).self) {
+            try await d1.execute(query: #"SELECT * FROM "filtered" WHERE "gone" = 1 LIMIT 200 OFFSET 0"#)
+        }
+        let before = script.sentSQL.count
+
+        _ = try await d1.execute(query: #"SELECT * FROM "filtered" LIMIT 200 OFFSET 0"#)
+
+        #expect(script.sentSQL.count == before + 1)
+        #expect(script.sentSQL.last?.contains("tablepro_digits") == true)
+    }
+
+    // A page names each column up to four times, and SQLite computes a view's expression each time.
+    @Test("A view's page is sent as written")
+    func viewPageIsSentAsWritten() async throws {
+        let script = pagedTable("computed", isTable: false)
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        let columns = try await d1.fetchColumns(table: "computed", schema: nil)
+        let page = #"SELECT * FROM "computed" LIMIT 200 OFFSET 0"#
+
+        _ = try await d1.execute(query: page)
+
+        #expect(columns.map(\.name) == ["id", "t", "n"])
+        #expect(script.sentSQL.dropFirst().first == page)
     }
 
     // MARK: - Writes
@@ -562,6 +664,7 @@ private final class D1Stub: URLProtocol, @unchecked Sendable {
     struct Reply: Sendable {
         var status = 200
         var body: String
+        var failure: URLError.Code?
     }
 
     struct Exchange: Sendable {
@@ -657,6 +760,10 @@ private final class D1Stub: URLProtocol, @unchecked Sendable {
             return
         }
         let reply = script.reply(to: Self.exchange(for: request, url: url))
+        if let failure = reply.failure {
+            client?.urlProtocol(self, didFailWithError: URLError(failure))
+            return
+        }
         guard let response = HTTPURLResponse(
             url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]
         ) else {
