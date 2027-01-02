@@ -25,6 +25,14 @@ public sealed partial class QueryTab
 
     public Task StartOverTogetherAsync() => LiveOrigin is { } origin ? Live!.StartOverAsync(origin) : Task.CompletedTask;
 
+    private void FollowLiveVault()
+    {
+        if (!CanEditTogether && TeamQuery is { } origin && !_work.IsClosed)
+        {
+            Live?.EndStopped(_teams?.HasLost(origin.TeamId) == true);
+        }
+    }
+
     // Somebody else can have changed the statement after the person read it. Start is null for the whole text.
     private async Task<bool> LiveAllowsAsync(int? start, int length)
     {

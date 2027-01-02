@@ -464,6 +464,50 @@ public sealed class QueryTabLiveTests
         Assert.Contains("join again", Core.Calls);
     }
 
+    // The server can say no before the library was read again, and after.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhoeverLostTheVaultKeepsTheTextAndHasNothingToJoin(bool readsFirst)
+    {
+        var tab = await JoinedAsync();
+        _live.Type(8, "3");
+        var stopped = new LiveState(new LivePhase.Stopped("sync.not_found", CanJoinAgain: true));
+        if (!readsFirst)
+        {
+            Becomes(stopped);
+            Assert.Equal(new LiveNotice.Stopped("sync.not_found", HadJoined: true), tab.Live!.Notice);
+        }
+
+        _teams.Calls.Teams = [.. _teams.Calls.Teams.Where(team => team.TeamId != QueryMoveFixture.Acme)];
+        _teams.Calls.LiveVaults.Clear();
+        await _teams.Library.RefreshAsync();
+        tab.FollowTeamQuery();
+        if (readsFirst)
+        {
+            Assert.NotNull(tab.Live!.Session);
+            Becomes(stopped);
+        }
+
+        Assert.Equal(new LiveNotice.Ended("sync.live.no_access", HadJoined: true), tab.Live!.Notice);
+        Assert.Null(tab.Live.Session);
+        Assert.False(tab.ShowsLiveBar);
+        Assert.Equal("SELECT 33", _view.WholeText);
+    }
+
+    [Fact]
+    public async Task AStoppedSessionEndsWithItsReasonWhereTheVaultOnlyTakesNoWrites()
+    {
+        var tab = await JoinedAsync();
+        Becomes(new LiveState(new LivePhase.Stopped("sync.live.refused", CanJoinAgain: true)));
+
+        _teams.Calls.LiveVaults.Clear();
+        await _teams.Library.RefreshAsync();
+        tab.FollowTeamQuery();
+
+        Assert.Equal(new LiveNotice.Ended("sync.live.refused", HadJoined: true), tab.Live!.Notice);
+    }
+
     [Fact]
     public async Task OneThatTakesTooLongToJoinSaysSoUntilItIsIn()
     {

@@ -143,6 +143,8 @@ internal enum LiveQueryText {
             String(localized: "Somebody else is starting it. Try again in a moment.")
         case "sync.live.behind":
             String(localized: "The server hasn't answered yet.")
+        case "sync.live.no_access":
+            String(localized: "You no longer have access to the vault.")
         case "sync.live.gone", "sync.not_found":
             String(localized: "The query isn't in the vault anymore, or you can't change it.")
         case "sync.live.refused", "sync.vault_role_required", "sync.not_allowed":

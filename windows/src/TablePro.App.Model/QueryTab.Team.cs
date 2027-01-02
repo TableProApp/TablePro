@@ -29,6 +29,7 @@ public sealed partial class QueryTab
     // The team library was read again, or the tab came back. A save under way follows by itself once it ended.
     public void FollowTeamQuery()
     {
+        FollowLiveVault();
         if (_saving is not { IsCompleted: false })
         {
             FollowTeamQueryNow();

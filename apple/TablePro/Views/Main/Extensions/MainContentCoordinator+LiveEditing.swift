@@ -117,6 +117,7 @@ extension MainContentCoordinator {
             left: { announcer.forget($0) }
         )
         queries.tabs = self
+        queries.hasLost = { [teamLibrary] vault in teamLibrary.hasLost(vault) }
         queries.confirmsRun = { [weak self] warning in
             let question = LiveQueryText.runQuestion(warning)
             return await AlertHelper.confirm(
@@ -184,9 +185,11 @@ extension MainContentCoordinator {
         })
     }
 
-    private func liveActions(for notice: LiveNotice, tabId: UUID, canStartOver: Bool) -> [PaneAction] {
+    func liveActions(for notice: LiveNotice, tabId: UUID, canStartOver: Bool) -> [PaneAction] {
         let session = liveQueries.session(for: tabId)
         switch notice {
+        case .ended where liveOrigin(ofTab: tabId) == nil:
+            return []
         case .ended(let end):
             if end.code == "sync.live.snapshot" {
                 return canStartOver

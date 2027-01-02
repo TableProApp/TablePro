@@ -514,10 +514,14 @@ impl State {
     pub(super) fn shown(&self, now: Millis) -> LiveState {
         let text = self.session.text();
         let me = self.session.account();
+        let phase = self.phase();
+        // Nobody hears from a session that stopped, and it hears from nobody.
+        let hears = !matches!(phase, LivePhase::Stopped { .. });
         let colors = colors(self.vault, self.people.all().map(|who| who.account).chain([me]));
         let mut people: Vec<LivePerson> = self
             .people
             .all()
+            .filter(|_| hears)
             .map(|who| LivePerson {
                 account: who.account,
                 session: who.session,
@@ -535,13 +539,13 @@ impl State {
             .collect();
         people.sort_by_key(|person| (person.account.0, person.session.0));
         LiveState {
-            phase: self.phase(),
+            phase,
             unsent: text.delivery() != Delivery::UpToDate,
             too_long: self.session.is_too_long(),
             sending_stopped: text.delivery() == Delivery::Stopped,
             undecided: self.session.is_undecided(),
             unconfirmed: !(self.started || self.seen || text.matched())
-                && people.is_empty()
+                && self.people.is_empty()
                 && self.session.is_caught_up(),
             conflict: self.session.conflict().is_some(),
             not_stored: self.not_stored,

@@ -239,6 +239,11 @@ public sealed partial class QueryTab : IWorkspaceTab
         {
             TeamQuery = teamQuery;
             Live = live;
+            if (live is not null)
+            {
+                live.Changed += (_, _) => FollowLiveVault();
+            }
+
             AutomaticTitle = teamQuery.Name;
             IsDirty = TeamUnsaved;
         }

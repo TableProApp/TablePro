@@ -23,6 +23,7 @@ public sealed record LiveOrigin(string Vault, string QueryId, string Saved);
 public sealed class LiveQueryEditing
 {
     private const string NotKept = "sync.live.not_kept";
+    private const string NoAccess = "sync.live.no_access";
 
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly ILiveQueryView _view;
@@ -105,6 +106,17 @@ public sealed class LiveQueryEditing
         Ended = null;
         End();
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Where the query can't be edited together any more, one that stopped has nothing to join again.
+    public void EndStopped(bool hasLostVault)
+    {
+        if (Notice is LiveNotice.Stopped stopped)
+        {
+            Ended = new LiveNotice.Ended(hasLostVault ? NoAccess : stopped.Code, stopped.HadJoined);
+            End();
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     // The tab closes. What was typed last still goes out.

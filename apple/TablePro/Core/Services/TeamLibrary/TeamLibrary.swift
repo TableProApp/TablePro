@@ -217,6 +217,11 @@ internal final class TeamLibrary: ObservableObject {
             && vaultScopes.contains { $0.id == destination.teamID }
     }
 
+    // Not while it isn't known: the library is read again after a sign-in, and a read can fail.
+    func hasLost(_ teamID: String) -> Bool {
+        isContentCurrent && !roles.keys.contains(teamID)
+    }
+
     func teamName(of teamID: String) -> String? {
         teamNames[teamID]
     }

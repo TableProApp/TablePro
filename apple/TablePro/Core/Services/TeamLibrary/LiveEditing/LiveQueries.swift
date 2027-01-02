@@ -27,6 +27,7 @@ internal struct LiveEditingEnd: Equatable {
 internal final class LiveQueries: ObservableObject {
     private static let logger = Logger(subsystem: "com.TablePro", category: "LiveEditing")
     private static let notKept = "sync.live.not_kept"
+    private static let noAccess = "sync.live.no_access"
 
     @Published private(set) var sessions: [UUID: LiveQuerySession] = [:]
     @Published private(set) var joining: Set<UUID> = []
@@ -40,11 +41,14 @@ internal final class LiveQueries: ObservableObject {
     weak var tabs: (any LiveTabOwner)?
     // Whether the person runs it all the same.
     var confirmsRun: @MainActor (LiveRunWarning) async -> Bool = { _ in false }
+    // Whether the library was read and no longer has the vault.
+    var hasLost: @MainActor (String) -> Bool = { _ in false }
 
     private let engine: @MainActor () async throws -> any LiveEditingEngine
     private let presenceChanged: @MainActor (LiveQuerySession) -> Void
     private let left: @MainActor (UUID) -> Void
     private var observers: [UUID: Set<AnyCancellable>] = [:]
+    private var vaultsObserver: AnyCancellable?
 
     init(
         engine: @escaping @MainActor () async throws -> any LiveEditingEngine,
@@ -54,6 +58,9 @@ internal final class LiveQueries: ObservableObject {
         self.engine = engine
         self.presenceChanged = presenceChanged
         self.left = left
+        vaultsObserver = $vaultIDs.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.endStopped() }
+        }
     }
 
     func session(for tabId: UUID?) -> LiveQuerySession? {
@@ -161,12 +168,22 @@ internal final class LiveQueries: ObservableObject {
             .sink { [weak self] notice in
                 // Once for each new notice, or each cursor that moves would draw the whole tab again.
                 if self?.notices[tabId] != notice { self?.notices[tabId] = notice }
+                if case .stopped? = notice { Task { @MainActor in self?.endStopped() } }
             }
             .store(in: &held)
         observers[tabId] = held
         presenceChanged(session)
         sessionsChanged.send()
         session.beginHidden()
+    }
+
+    // Where the query can't be edited together any more, one that stopped has nothing to join again.
+    private func endStopped() {
+        for session in sessions.values where !vaultIDs.contains(session.vaultID) {
+            guard case .stopped(let end)? = notices[session.tabId] else { continue }
+            let code = hasLost(session.vaultID) ? Self.noAccess : end.code
+            self.end(session, LiveEditingEnd(code: code, hadJoined: end.hadJoined))
+        }
     }
 
     private func end(_ session: LiveQuerySession, _ end: LiveEditingEnd) {

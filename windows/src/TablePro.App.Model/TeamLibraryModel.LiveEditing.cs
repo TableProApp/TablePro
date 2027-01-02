@@ -14,6 +14,9 @@ public sealed partial class TeamLibraryModel
     // False for every vault while the server has no live editing.
     public bool CanEditTogether(string vault) => _liveVaults.Contains(vault);
 
+    // Not while it isn't known: the library is read again after a sign-in, and a read can fail.
+    public bool HasLost(string vault) => _owner is not null && LoadFailure is null && Team(vault) is null;
+
     public bool HasLiveEditing => _liveVaults.Count > 0;
 
     public Task<ITeamCalls> GetCallsAsync() => _calls();

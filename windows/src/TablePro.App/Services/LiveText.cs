@@ -101,6 +101,7 @@ internal static class LiveText
             "sync.live.not_kept" => Strings.Get("LiveWhy_NotKept"),
             "sync.live.starting" => Strings.Get("LiveWhy_Starting"),
             "sync.live.behind" => Strings.Get("LiveWhy_Behind"),
+            "sync.live.no_access" => Strings.Get("LiveKept_VaultLost"),
             "sync.live.gone" or "sync.not_found" => Strings.Get("LiveWhy_Gone"),
             "sync.live.refused" or "sync.vault_role_required" or "sync.not_allowed" => Strings.Get("LiveWhy_ReadOnly"),
             "live_text.too_long" => Strings.Get("LiveWhy_TooLong"),

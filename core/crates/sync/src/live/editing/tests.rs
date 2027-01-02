@@ -887,6 +887,7 @@ async fn an_open_word_of_an_input_method_holds_back_only_what_touches_it() {
 async fn a_person_who_may_not_edit_any_more_keeps_the_text() {
     let world = World::new();
     let (ana, mut mine, _bo, _theirs) = world.pair().await;
+    until(|| mine.query.state().people.len() == 1).await;
     *world.server.refuses.lock().unwrap() = Some(refused(Refused::Over(Over::Person)));
     mine.type_at(8, ", 2");
     let stopped = LivePhase::Stopped {
@@ -894,6 +895,7 @@ async fn a_person_who_may_not_edit_any_more_keeps_the_text() {
         again: true,
     };
     until(|| mine.phase() == stopped).await;
+    assert!(mine.query.state().people.is_empty());
     // The server refuses the one stream of the sign-in for this query.
     assert!(ana.feed.followed().borrow().is_empty());
     mine.take();

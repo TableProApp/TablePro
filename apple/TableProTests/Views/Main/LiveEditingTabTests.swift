@@ -250,6 +250,40 @@ struct LiveEditingTabTests {
         #expect(sut.queries.notices[sut.id] == nil)
     }
 
+    // The server can say no before the library was read again, and after.
+    @Test("Whoever lost the vault keeps the text and has nothing to join again", arguments: [true, false])
+    func lostVault(readsFirst: Bool) async throws {
+        let sut = try await Self.open()
+        defer { sut.coordinator.teardown() }
+        let query = FakeLiveQuery("select 1")
+        sut.live.answer(.success(query))
+        try await join(sut)
+        func stops() {
+            query.put(FakeLiveEditing.state(.stopped(code: "sync.not_found", canJoinAgain: true)))
+            sut.live.listeners[0].liveQueryChanged()
+        }
+        if !readsFirst {
+            stops()
+            let stopped = LiveNotice.stopped(LiveEditingEnd(code: "sync.not_found", hadJoined: true))
+            try await waitUntil { sut.queries.notices[sut.id] == stopped }
+        }
+        sut.live.offer([])
+        sut.fixture.engine.hold(teams: [])
+        await sut.fixture.library.refresh()
+        if readsFirst {
+            #expect(sut.queries.session(for: sut.id) != nil)
+            stops()
+        }
+
+        let end = LiveEditingEnd(code: "sync.live.no_access", hadJoined: true)
+        try await waitUntil { sut.queries.notices[sut.id] == .ended(end) }
+        let tab = try #require(sut.tab)
+        #expect(sut.queries.sessions.isEmpty)
+        #expect(sut.coordinator.liveFooter(forTab: tab) == nil)
+        #expect(sut.coordinator.liveActions(for: .ended(end), tabId: sut.id, canStartOver: false).isEmpty)
+        #expect(tab.content.query == "select 1")
+    }
+
     @Test("A query that can't be joined says why")
     func refused() async throws {
         let sut = try await Self.open()
