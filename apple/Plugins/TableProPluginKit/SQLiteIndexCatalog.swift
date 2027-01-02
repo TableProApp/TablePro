@@ -19,7 +19,7 @@ public enum SQLiteIndexCatalog {
     public static func indexesQuery(table: String, schema: String?) -> String {
         let inSchema = SQLiteMasterQueries.pragmaSchemaArgument(schema)
         return """
-        SELECT il.name, il."unique", il.origin, ix.cid, ix.name, m.sql
+        SELECT il.name, il."unique", il.origin, ix.cid, ix.name, m.sql, ix."desc"
         FROM pragma_index_list('\(SQLiteMasterQueries.escapeLiteral(table))'\(inSchema)) il
         LEFT JOIN pragma_index_xinfo(il.name\(inSchema)) ix ON ix.key = 1
         LEFT JOIN \(SQLiteMasterQueries.catalogTable(schema: schema)) m ON m.type = 'index' AND m.name = il.name
@@ -33,7 +33,7 @@ public enum SQLiteIndexCatalog {
         let inSchema = SQLiteMasterQueries.pragmaSchemaArgument(schema)
         let catalog = SQLiteMasterQueries.catalogTable(schema: schema)
         return """
-        SELECT t.name, il.name, il."unique", il.origin, ix.cid, ix.name, m.sql
+        SELECT t.name, il.name, il."unique", il.origin, ix.cid, ix.name, m.sql, ix."desc"
         FROM \(catalog) t
         JOIN pragma_index_list(t.name\(inSchema)) il
         LEFT JOIN pragma_index_xinfo(il.name\(inSchema)) ix ON ix.key = 1
@@ -65,7 +65,10 @@ public enum SQLiteIndexCatalog {
             return spelling
         }
         let expressions = Set(index.expressions ?? [])
-        let keys = index.columns.map { expressions.contains($0) ? $0 : quote($0) }
+        let descending = Set(index.descendingColumns ?? [])
+        let keys = index.columns.map {
+            (expressions.contains($0) ? $0 : quote($0)) + (descending.contains($0) ? " DESC" : "")
+        }
         return "(\(keys.joined(separator: ", ")))"
     }
 
@@ -90,6 +93,7 @@ public enum SQLiteIndexCatalog {
         let columnId: Int?
         let column: String?
         let sql: String?
+        let isDescending: Bool
 
         init?(_ cells: [PluginCellValue], offset: Int) {
             guard cells.count >= offset + 6, let index = cells[offset].asText else { return nil }
@@ -99,6 +103,7 @@ public enum SQLiteIndexCatalog {
             self.columnId = cells[offset + 3].asText.flatMap { Int($0) }
             self.column = cells[offset + 4].asText
             self.sql = cells[offset + 5].asText
+            self.isDescending = cells.count > offset + 6 && cells[offset + 6].asText == "1"
         }
     }
 
@@ -107,14 +112,14 @@ public enum SQLiteIndexCatalog {
         let isUnique: Bool
         let isPrimary: Bool
         let sql: String?
-        var keys: [(columnId: Int?, column: String?)]
+        var keys: [(columnId: Int?, column: String?, isDescending: Bool)]
     }
 
     private static func infos(grouping rows: [Row]) -> [PluginIndexInfo] {
         var entries: [Entry] = []
         var positions: [String: Int] = [:]
         for row in rows {
-            let key = (columnId: row.columnId, column: row.column)
+            let key = (columnId: row.columnId, column: row.column, isDescending: row.isDescending)
             let hasKey = row.columnId != nil
             if let position = positions[row.index] {
                 if hasKey { entries[position].keys.append(key) }
@@ -136,11 +141,16 @@ public enum SQLiteIndexCatalog {
         let statement = entry.sql.flatMap { SQLIndexKeyList.statement($0, lexicalFeatures: lexicalFeatures) }
         let parts = statement.flatMap { $0.keyParts.count == entry.keys.count ? $0.keyParts : nil }
         var expressions: [String] = []
+        var descending: [String] = []
         let columns = entry.keys.enumerated().compactMap { offset, key -> String? in
-            if let column = key.column { return column }
+            if let column = key.column {
+                if key.isDescending { descending.append(column) }
+                return column
+            }
             guard key.columnId == expressionColumnId, let parts else { return nil }
             let expression = SQLIndexKeyList.withoutSortOrder(parts[offset], lexicalFeatures: lexicalFeatures)
             expressions.append(expression)
+            if key.isDescending { descending.append(expression) }
             return expression
         }
         return PluginIndexInfo(
@@ -154,7 +164,9 @@ public enum SQLiteIndexCatalog {
             includedColumns: nil,
             ddlMethodAndKeys: statement.map { "(\($0.keyList))" },
             ddlWhereClause: nil,
-            isValid: nil
+            isValid: nil,
+            descendingColumns: descending.isEmpty ? nil : descending,
+            isConstraint: nil
         )
     }
 }

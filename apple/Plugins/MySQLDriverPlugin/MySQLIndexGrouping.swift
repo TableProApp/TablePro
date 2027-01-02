@@ -103,9 +103,7 @@ enum MySQLIndexGrouping {
                 break
             }
         }
-        let spelling = entry.keys.contains(where: \.isDescending)
-            ? mysqlIndexKeyClause(entry.keys, type: entry.type)
-            : nil
+        let descending = entry.keys.filter(\.isDescending).map(\.part.text)
         return PluginIndexInfo(
             name: name,
             columns: entry.keys.map(\.part.text),
@@ -115,9 +113,11 @@ enum MySQLIndexGrouping {
             columnPrefixes: prefixes.isEmpty ? nil : prefixes,
             expressions: expressions.isEmpty ? nil : expressions,
             includedColumns: nil,
-            ddlMethodAndKeys: spelling,
+            ddlMethodAndKeys: descending.isEmpty ? nil : mysqlIndexKeyClause(entry.keys, type: entry.type),
             ddlWhereClause: nil,
-            isValid: nil
+            isValid: nil,
+            descendingColumns: descending.isEmpty ? nil : descending,
+            isConstraint: nil
         )
     }
 }

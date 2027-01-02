@@ -33,13 +33,13 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(result.changes.count == 2)
     }
 
-    private static func snapshot(descending: [String]?) -> TableStructureSnapshot {
+    private static func snapshot(descending: [String]?, spelling: String? = nil) -> TableStructureSnapshot {
         TableStructureSnapshot.from(
             table: table,
             columns: [PluginColumnInfo(name: "a", dataType: "int"), PluginColumnInfo(name: "b", dataType: "int")],
             indexes: [PluginIndexInfo(
                 name: "items_ab", columns: ["a", "b"], type: "NONCLUSTERED", expressions: nil, includedColumns: nil,
-                ddlMethodAndKeys: nil, ddlWhereClause: nil, isValid: nil, descendingColumns: descending, isConstraint: nil
+                ddlMethodAndKeys: spelling, ddlWhereClause: nil, isValid: nil, descendingColumns: descending, isConstraint: nil
             )],
             foreignKeys: []
         )
@@ -53,6 +53,22 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(StructureDiffEngine().compareTable(source: descending, target: descending).changes.isEmpty)
         #expect(TableDefinitionRenderer.indexLines(for: descending.indexes)
             == ["INDEX items_ab (a, b DESC) USING NONCLUSTERED"])
+    }
+
+    @Test("Where NULL goes is a difference too, read from PostgreSQL's own text whatever schema it names")
+    func nullsOrderIsADifference() {
+        let last = Self.snapshot(descending: ["b"], spelling: "USING btree (a public.int4_ops, b DESC NULLS LAST)")
+        let plain = Self.snapshot(descending: ["b"], spelling: "USING btree (a dst.int4_ops, b DESC) WITH (fillfactor='70')")
+        let lastElsewhere = Self.snapshot(descending: ["b"], spelling: "USING btree (a, b DESC NULLS LAST)")
+        let unread = Self.snapshot(descending: ["b"])
+        func changes(_ source: TableStructureSnapshot, _ target: TableStructureSnapshot) -> Int {
+            StructureDiffEngine().compareTable(source: source, target: target).changes.count
+        }
+        #expect(changes(last, plain) == 2)
+        #expect(changes(last, lastElsewhere) == 0)
+        #expect(changes(last, unread) == 0)
+        #expect(TableDefinitionRenderer.indexLines(for: last.indexes)
+            == ["INDEX items_ab (a, b DESC NULLS LAST) USING NONCLUSTERED"])
     }
 
     @Test("The same access method spelled in two cases is the same index")

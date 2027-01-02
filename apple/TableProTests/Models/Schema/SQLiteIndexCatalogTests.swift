@@ -68,16 +68,16 @@ struct SQLiteIndexCatalogTests {
     ]
 
     private static let measuredRows: [[PluginCellValue]] = [
-        ["i \"q\"", "0", "c", "-2", nil, #"CREATE INDEX "i ""q""" ON t ((lower(v)))"#],
-        ["i_colnamed", "0", "c", "5", "lower(v)", #"CREATE INDEX i_colnamed ON t ("lower(v)", "Weird, Name")"#],
-        ["i_colnamed", "0", "c", "4", "Weird, Name", #"CREATE INDEX i_colnamed ON t ("lower(v)", "Weird, Name")"#],
-        ["i_partial", "0", "c", "2", "a", "CREATE INDEX i_partial ON t (a) WHERE b IS NOT NULL"],
-        ["i_desc", "0", "c", "-2", nil, "CREATE INDEX i_desc ON t (lower(v) COLLATE NOCASE DESC, v DESC)"],
-        ["i_desc", "0", "c", "1", "v", "CREATE INDEX i_desc ON t (lower(v) COLLATE NOCASE DESC, v DESC)"],
-        ["i_fn", "0", "c", "-2", nil, "CREATE INDEX i_fn ON t (lower(v))"],
-        ["i_mix", "0", "c", "0", "id", "CREATE INDEX i_mix ON t (id, coalesce(a, b))"],
-        ["i_mix", "0", "c", "-2", nil, "CREATE INDEX i_mix ON t (id, coalesce(a, b))"],
-        ["sqlite_autoindex_t_1", "1", "u", "6", "email", nil],
+        ["i \"q\"", "0", "c", "-2", nil, #"CREATE INDEX "i ""q""" ON t ((lower(v)))"#, "0"],
+        ["i_colnamed", "0", "c", "5", "lower(v)", #"CREATE INDEX i_colnamed ON t ("lower(v)", "Weird, Name")"#, "0"],
+        ["i_colnamed", "0", "c", "4", "Weird, Name", #"CREATE INDEX i_colnamed ON t ("lower(v)", "Weird, Name")"#, "0"],
+        ["i_partial", "0", "c", "2", "a", "CREATE INDEX i_partial ON t (a) WHERE b IS NOT NULL", "0"],
+        ["i_desc", "0", "c", "-2", nil, "CREATE INDEX i_desc ON t (lower(v) COLLATE NOCASE DESC, v DESC)", "1"],
+        ["i_desc", "0", "c", "1", "v", "CREATE INDEX i_desc ON t (lower(v) COLLATE NOCASE DESC, v DESC)", "1"],
+        ["i_fn", "0", "c", "-2", nil, "CREATE INDEX i_fn ON t (lower(v))", "0"],
+        ["i_mix", "0", "c", "0", "id", "CREATE INDEX i_mix ON t (id, coalesce(a, b))", "0"],
+        ["i_mix", "0", "c", "-2", nil, "CREATE INDEX i_mix ON t (id, coalesce(a, b))", "0"],
+        ["sqlite_autoindex_t_1", "1", "u", "6", "email", nil, "0"],
     ]
 
     private func database() throws -> InMemorySQLite {
@@ -116,6 +116,8 @@ struct SQLiteIndexCatalogTests {
         #expect(descending.columns == ["lower(v) COLLATE NOCASE", "v"])
         #expect(descending.expressions == ["lower(v) COLLATE NOCASE"])
         #expect(descending.ddlMethodAndKeys == "(lower(v) COLLATE NOCASE DESC, v DESC)")
+        #expect(descending.descendingColumns == ["lower(v) COLLATE NOCASE", "v"])
+        #expect(mixed.descendingColumns == nil)
 
         #expect(indexes["i_partial"]?.columns == ["a"])
         #expect(indexes["i_partial"]?.whereClause == "b IS NOT NULL")
@@ -141,6 +143,7 @@ struct SQLiteIndexCatalogTests {
             #expect(read.expressions == index.expressions, "\(index.name)")
             #expect(read.whereClause == index.whereClause, "\(index.name)")
             #expect(read.ddlMethodAndKeys == index.ddlMethodAndKeys, "\(index.name)")
+            #expect(read.descendingColumns == index.descendingColumns, "\(index.name)")
         }
     }
 
@@ -167,6 +170,25 @@ struct SQLiteIndexCatalogTests {
         let renamed = try #require(try read(database)["i_desc_renamed"])
         #expect(renamed.columns == ["lower(v) COLLATE NOCASE", "v"])
         #expect(renamed.ddlMethodAndKeys == "(lower(v) COLLATE NOCASE DESC, v DESC)")
+    }
+
+    @Test("An index written from its fields keeps its sort order")
+    func fieldsKeepSortOrder() throws {
+        let database = try database()
+        var index = EditableIndexDefinition.from(IndexInfo(try #require(try read(database)["i_desc"])))
+        index.name = "i_edited"
+        index.columns.append("a")
+
+        try database.run(SQLiteIndexCatalog.createStatement(for: index.toPlugin(), table: "t", quote: quote))
+
+        #expect(try read(database)["i_edited"]?.ddlMethodAndKeys == #"(lower(v) COLLATE NOCASE DESC, "v" DESC, "a")"#)
+    }
+
+    @Test("A row without the order column still reads")
+    func rowWithoutTheOrder() {
+        let index = SQLiteIndexCatalog.indexes(fromRows: [["i", "0", "c", "0", "id", "CREATE INDEX i ON t (id)"]]).first
+        #expect(index?.columns == ["id"])
+        #expect(index?.descendingColumns == nil)
     }
 
     @Test("Renaming a partial index keeps its condition")

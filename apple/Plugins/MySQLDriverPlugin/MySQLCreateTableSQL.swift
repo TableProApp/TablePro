@@ -101,11 +101,14 @@ nonisolated internal func mysqlIndexKeyClause(_ keys: [MySQLIndexKey], type: Str
 
 nonisolated internal func mysqlIndexKeys(of index: PluginIndexDefinition) -> [MySQLIndexKey] {
     let expressions = Set(index.expressions ?? [])
+    // Only a b-tree takes an order, and the type can be changed in the editor.
+    let takesOrder = !["HASH", "FULLTEXT", "SPATIAL"].contains(index.indexType?.uppercased() ?? "")
+    let descending = takesOrder ? Set(index.descendingColumns ?? []) : []
     return index.columns.map { column in
         let part: MySQLIndexKeyPart = expressions.contains(column)
             ? .expression(column)
             : .column(column, prefixLength: index.columnPrefixes?[column])
-        return MySQLIndexKey(part: part, isDescending: false)
+        return MySQLIndexKey(part: part, isDescending: descending.contains(column))
     }
 }
 

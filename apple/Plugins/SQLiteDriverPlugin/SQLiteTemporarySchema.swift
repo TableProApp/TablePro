@@ -53,7 +53,7 @@ nonisolated enum SQLiteTemporarySchema {
             return SQLiteIndexCatalog.indexesQuery(table: table, schema: schema)
         }
         return """
-        SELECT il.name, il."unique", il.origin, ix.cid, ix.name, m.sql
+        SELECT il.name, il."unique", il.origin, ix.cid, ix.name, m.sql, ix."desc"
         FROM pragma_index_list('\(SQLiteMasterQueries.escapeLiteral(table))') il
         LEFT JOIN pragma_index_xinfo(il.name) ix ON ix.key = 1
         LEFT JOIN (\(objectsOfTable(table, type: "index", schema: nil))) m ON m.name = il.name

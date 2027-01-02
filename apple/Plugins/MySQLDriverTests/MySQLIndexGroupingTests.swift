@@ -48,6 +48,30 @@ struct MySQLIndexGroupingTests {
         return Dictionary(uniqueKeysWithValues: indexes.map { ($0.name, $0) })
     }
 
+    @Test("A descending key says so, and an index written from its fields keeps it")
+    func descendingKeysAreNamed() throws {
+        let read = try #require(grouped([
+            catalogRow("i_ab", column: "a"),
+            catalogRow("i_ab", column: "b", collation: "D"),
+            catalogRow("i_ab", column: nil, expression: "lower(`c`)", collation: "D")
+        ])["i_ab"])
+        #expect(read.descendingColumns == ["b", "lower(`c`)"])
+        #expect(grouped([catalogRow("i_a", column: "a")])["i_a"]?.descendingColumns == nil)
+
+        #expect(mysqlIndexKeyClause(mysqlIndexKeys(of: edited(read, type: "BTREE")), type: "BTREE")
+            == "(`a`, `b` DESC, (lower(`c`)) DESC) USING BTREE")
+        #expect(mysqlIndexKeys(of: edited(read, type: "FULLTEXT")).allSatisfy { !$0.isDescending })
+    }
+
+    private func edited(_ index: PluginIndexInfo, type: String) -> PluginIndexDefinition {
+        PluginIndexDefinition(
+            name: index.name, columns: index.columns, isUnique: index.isUnique, indexType: type,
+            columnPrefixes: nil, whereClause: nil, expressions: index.expressions, includedColumns: nil,
+            ddlMethodAndKeys: nil, ddlWhereClause: nil, descendingColumns: index.descendingColumns,
+            isConstraint: false, schema: nil
+        )
+    }
+
     /// Compare & Sync reads a table twice, once to compare and once before writing the script, and
     /// refuses the script when the two reads differ. A read that listed the same indexes in a new
     /// order every time refused a table nobody had touched.

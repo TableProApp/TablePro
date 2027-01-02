@@ -92,7 +92,10 @@ internal extension StructureDiffEngine {
 
         for index in sourceIndexes {
             let signature = indexSignature(index)
-            guard let position = remaining.firstIndex(where: { indexSignature($0) == signature }) else {
+            let nullsOrder = index.keyNullsOrder
+            guard let position = remaining.firstIndex(where: {
+                indexSignature($0) == signature && Self.agree(nullsOrder, $0.keyNullsOrder)
+            }) else {
                 changes.append(.addIndex(index.besideItsTable()))
                 continue
             }
@@ -107,6 +110,12 @@ internal extension StructureDiffEngine {
             changes.append(.deleteIndex(index))
         }
         return MemberOutcome(changes: changes, notes: notes)
+    }
+
+    // A side that doesn't say its order is no difference.
+    private static func agree(_ source: [String]?, _ target: [String]?) -> Bool {
+        guard let source, let target else { return true }
+        return source == target
     }
 
     func foreignKeyChanges(

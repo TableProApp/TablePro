@@ -190,6 +190,17 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
         catalogPredicate = nil
     }
 
+    // PostgreSQL's `NULLS FIRST` or `NULLS LAST` beside each key, which no field holds. Nil without its spelling.
+    var keyNullsOrder: [String]? {
+        guard let ddlMethodAndKeys else { return nil }
+        let parts = ddlMethodAndKeys.contains(" NULLS ")
+            ? SQLIndexKeyList.statement(ddlMethodAndKeys, lexicalFeatures: [.escapeStringPrefix, .taggedDollarQuotes])?.keyParts
+            : nil
+        return columns.indices.map { position in
+            ["NULLS FIRST", "NULLS LAST"].first { parts?[safe: position]?.hasSuffix(" \($0)") == true } ?? ""
+        }
+    }
+
     /// The column names the table must have for this index: its key columns that are not expressions,
     /// then its `INCLUDE` columns.
     var referencedColumnNames: [String] {
