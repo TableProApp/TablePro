@@ -212,3 +212,38 @@ async fn a_login_that_misses_tables_says_so() {
         assert!(!complete(owner.as_ref(), schema("staging")).await, "{flavour:?}");
     }
 }
+
+/// MariaDB keeps a key's rules from a login that may only read, and a
+/// compare took the key for missing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_may_only_read_sees_the_foreign_keys() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let root = connect_root(&fixture).await;
+        setup(root.as_ref(), SCHEMAS).await;
+        setup(
+            root.as_ref(),
+            &[
+                "CREATE TABLE staging.parents (id int PRIMARY KEY)",
+                "CREATE TABLE staging.children (id int PRIMARY KEY, a int, b int, c int,
+                 CONSTRAINT plain FOREIGN KEY (a) REFERENCES parents (id),
+                 CONSTRAINT `od``d` FOREIGN KEY (b) REFERENCES parents (id) ON DELETE CASCADE ON UPDATE SET NULL,
+                 CONSTRAINT held FOREIGN KEY (c) REFERENCES parents (id) ON DELETE NO ACTION)",
+                "GRANT SELECT ON staging.* TO 'tablepro'@'%'",
+            ],
+        )
+        .await;
+        let reader = connect(&fixture, false).await;
+        let keys = async |connection: &dyn Connection| {
+            let table = TableRef::new(Some("staging".to_owned()), "children");
+            let definition = connection.fetch_table_definition(&table, within(CALL)).await;
+            definition.expect("the definition").foreign_keys
+        };
+
+        let seen = keys(reader.as_ref()).await;
+
+        assert_eq!(seen.len(), 3, "{flavour:?}");
+        assert_eq!(seen, keys(root.as_ref()).await, "{flavour:?}");
+    }
+}

@@ -288,6 +288,23 @@ async fn a_table_the_source_could_not_read_is_not_dropped_from_the_target() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_login_cannot_see_of_a_table_is_not_dropped_from_the_target() {
+    let mut source = holding("staging", &[("orders", &["id"])]);
+    source.lists_every_table = false;
+    source.hides_parts = true;
+    let (source, _) = start(source);
+    let (target, _) = start(holding("live", &[("orders", &["id", "total"])]));
+
+    let compared = compare(&source, &target).await.unwrap();
+
+    assert_eq!(
+        statuses(&compared),
+        [("orders", TableDiffStatus::Unreadable(UnreadableSide::Source))]
+    );
+    assert!(compared.plan.steps.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_table_the_source_may_hide_or_holds_as_a_view_is_not_dropped_from_the_target() {
     let mut hiding = listing("staging", &[]);
     hiding.lists_every_table = false;

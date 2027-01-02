@@ -32,6 +32,8 @@ pub struct ConnectionScript {
     pub list_objects: Replies<FakeReply<Vec<ObjectInfo>>>,
     /// What `lists_every_table` answers.
     pub lists_every_table: bool,
+    /// What `hides_parts_of` answers.
+    pub hides_parts: bool,
     pub fetch_columns: Replies<FakeReply<Vec<ColumnInfo>>>,
     pub fetch_indexes: Replies<FakeReply<Vec<IndexInfo>>>,
     pub fetch_foreign_keys: Replies<FakeReply<Vec<ForeignKeyInfo>>>,
@@ -76,6 +78,7 @@ impl Default for ConnectionScript {
             list_databases: Replies::default(),
             list_objects: Replies::default(),
             lists_every_table: true,
+            hides_parts: false,
             fetch_columns: Replies::default(),
             fetch_indexes: Replies::default(),
             fetch_foreign_keys: Replies::default(),

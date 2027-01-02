@@ -283,6 +283,27 @@ pub(crate) async fn lists_every_table(client: &mut MssqlClient, watch: &Watch) -
         .is_some_and(|shown| shown == "1"))
 }
 
+/// Without VIEW DEFINITION on the table, the text of a default, a
+/// computed column and an index's filter reads NULL.
+const HIDES_PARTS_SQL: &str = "\
+SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.columns c
+                         LEFT JOIN sys.default_constraints d ON d.object_id = c.default_object_id
+                         LEFT JOIN sys.computed_columns p ON p.object_id = c.object_id AND p.column_id = c.column_id
+                         WHERE c.object_id = OBJECT_ID(@P1)
+                           AND (c.default_object_id <> 0 AND d.definition IS NULL
+                                OR c.is_computed = 1 AND p.definition IS NULL))
+              OR EXISTS (SELECT 1 FROM sys.indexes i
+                         WHERE i.object_id = OBJECT_ID(@P1) AND i.has_filter = 1 AND i.filter_definition IS NULL)
+            THEN '1' ELSE '0' END";
+
+pub(crate) async fn hides_parts_of(client: &mut MssqlClient, watch: &Watch, relation: &str) -> Result<bool, Interrupt> {
+    let rows = catalogue_rows(client, watch, HIDES_PARTS_SQL, &[text_param(relation)]).await?;
+    Ok(rows
+        .first()
+        .and_then(|row| Cells::new(row, "sys.columns").text(0))
+        .is_some_and(|hidden| hidden == "1"))
+}
+
 /// A dropped object has no row, and one whose text the login may not
 /// read has a NULL text: both give `None`, which the server leaves no
 /// way to tell apart. The text is kept as written, so a name written

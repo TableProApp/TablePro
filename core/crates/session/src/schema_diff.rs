@@ -11,8 +11,8 @@ use tokio_util::sync::CancellationToken;
 use crate::diagram::READS_AT_ONCE;
 use crate::{OperationError, OperationKind, Session};
 
-// A schema's tables in name order. One whose definition could not be read is in `unreadable`, so a sync leaves it alone
-// instead of taking it for missing.
+// A schema's tables in name order. One whose definition could not be read, or not all of it, is in `unreadable`, so a
+// sync leaves it alone instead of taking it, or a part of it, for missing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedSchema {
     pub schema: Option<String>,
@@ -113,11 +113,19 @@ pub async fn load_schema(
         other_kinds,
         complete,
     };
-    let mut reads = futures::stream::iter(listed.into_iter().map(|table| read_table(session, table, cancel)))
-        .buffered(READS_AT_ONCE);
+    let mut reads = futures::stream::iter(
+        listed
+            .into_iter()
+            .map(|table| read_table(session, table, complete, cancel)),
+    )
+    .buffered(READS_AT_ONCE);
     while let Some((table, read)) = reads.next().await {
         match read {
-            Ok(definition) => loaded.tables.push(definition),
+            Ok(Some(definition)) => loaded.tables.push(definition),
+            Ok(None) => {
+                tracing::warn!("the login may not see all of a table to compare");
+                loaded.unreadable.push(table);
+            }
             Err(_) if cancel.is_cancelled() => return Err(OperationError::Cancelled),
             Err(error) if concerns_one_table(&error) => {
                 tracing::warn!(category = ?error.category(), "a table to compare could not be read");
@@ -198,13 +206,19 @@ async fn lists_every_table(
 async fn read_table(
     session: &Session,
     table: TableRef,
+    complete: bool,
     cancel: &CancellationToken,
-) -> (TableRef, Result<TableDefinition, OperationError>) {
+) -> (TableRef, Result<Option<TableDefinition>, OperationError>) {
     let wanted = table.clone();
     let read = session
         .run_cancellable(OperationKind::Metadata, cancel, move |lease, options| {
             let wanted = wanted.clone();
-            async move { Ok(lease.fetch_table_definition(&wanted, options).await?) }
+            async move {
+                if !complete && lease.hides_parts_of(&wanted, options.clone()).await? {
+                    return Ok(None);
+                }
+                Ok(Some(lease.fetch_table_definition(&wanted, options).await?))
+            }
         })
         .await;
     (table, read)

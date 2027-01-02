@@ -714,7 +714,14 @@ async fn a_login_that_misses_tables_says_so() {
     let connection = connect(&fixture, false).await;
     setup(
         connection.as_ref(),
-        &["CREATE TABLE dbo.seen (id int)", "CREATE TABLE dbo.hidden (id int)"],
+        &[
+            "CREATE TABLE dbo.seen (id int)",
+            "CREATE TABLE dbo.hidden (id int)",
+            "CREATE SCHEMA other",
+            "CREATE TABLE other.stated (id int, state int DEFAULT 1)",
+            "CREATE TABLE other.computed (id int, twice AS id * 2)",
+            "CREATE TABLE other.filtered (id int, INDEX few (id) WHERE id > 0)",
+        ],
     )
     .await;
     let admin = session(connection.as_ref()).await;
@@ -722,6 +729,7 @@ async fn a_login_that_misses_tables_says_so() {
         "CREATE LOGIN partly WITH PASSWORD = N'Partly-Pass-2026!', CHECK_POLICY = OFF",
         "CREATE USER partly FOR LOGIN partly",
         "GRANT SELECT ON dbo.seen TO partly",
+        "GRANT SELECT ON SCHEMA::other TO partly",
     ] {
         run_ok(admin.as_ref(), sql).await;
     }
@@ -754,8 +762,20 @@ async fn a_login_that_misses_tables_says_so() {
     assert!(complete(connection.as_ref()).await);
     assert_eq!(tables().await, ["seen"]);
     assert!(!complete(partly.as_ref()).await);
+    let hides = async |schema: &str, table: &str| {
+        let table = TableRef::new(Some(schema.to_owned()), table);
+        let hides = partly.hides_parts_of(&table, within(CALL)).await;
+        hides.expect("an answer")
+    };
+    assert!(!hides("dbo", "seen").await);
+    for table in ["stated", "computed", "filtered"] {
+        assert!(hides("other", table).await, "{table}");
+    }
 
     run_ok(admin.as_ref(), "GRANT VIEW DEFINITION TO partly").await;
+    for table in ["stated", "computed", "filtered"] {
+        assert!(!hides("other", table).await, "{table}");
+    }
     assert_eq!(tables().await.len(), 2);
     assert!(complete(partly.as_ref()).await);
 

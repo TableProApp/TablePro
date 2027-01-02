@@ -28,7 +28,7 @@ use crate::catalog::{
     MARIADB_COLUMN_CHECKS_SQL, MARIADB_GEOMETRY_SRIDS_SQL, MySqlColumnRow, TableComparisons, character_sets,
     column_checks, column_comparisons, column_definition, column_info, columns_sql, compares_alike, geometry_srids,
     has_mode, hides_index_options, inbound_foreign_keys, index_statement, place_column_checks, printed_partitioning,
-    quoted_default, table_options, without_backslash_escapes,
+    quoted_default, state_foreign_key_rules, table_options, without_backslash_escapes,
 };
 use crate::decode::decode_row;
 use crate::dialect::MySqlDialect;
@@ -424,11 +424,12 @@ pub(crate) async fn fetch_indexes(
     Ok(indexes)
 }
 
+// MariaDB shows a login that may only read no row of REFERENTIAL_CONSTRAINTS, yet the key itself.
 const FOREIGN_KEYS_SQL: &str = "\
 SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME,
        k.REFERENCED_COLUMN_NAME, r.DELETE_RULE, r.UPDATE_RULE
 FROM information_schema.KEY_COLUMN_USAGE k
-JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS r
   ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
  AND r.TABLE_NAME = k.TABLE_NAME
 WHERE k.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL
@@ -727,7 +728,8 @@ pub(crate) async fn fetch_table_definition(
             name: Some(index.name.clone()),
             columns: index.key_columns(),
         });
-    let foreign_keys = fetch_foreign_keys(connection, flavour, table).await?;
+    let mut foreign_keys = fetch_foreign_keys(connection, flavour, table).await?;
+    state_foreign_key_rules(&create_statement, &mut foreign_keys);
     let inbound_foreign_keys = fetch_inbound_foreign_keys(connection, flavour, table).await?;
     let partitioning = printed_partitioning(&create_statement);
     let options = definition_options(&engine, flavour, &create_statement, &columns);

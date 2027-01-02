@@ -99,6 +99,12 @@ pub trait Connection: Send + Sync {
         Ok(false)
     }
 
+    /// Whether `fetch_table_definition` leaves out parts of the table
+    /// because the login may not see them, such as a column's default.
+    async fn hides_parts_of(&self, _table: &TableRef, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
+    }
+
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError>;
 
     async fn fetch_indexes(&self, table: &TableRef, options: CallOptions) -> Result<Vec<IndexInfo>, DriverError>;
