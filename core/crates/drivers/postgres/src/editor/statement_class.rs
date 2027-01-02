@@ -1,4 +1,5 @@
 use tablepro_core::sql_syntax::script::{ScriptToken, ScriptTokenKind};
+use tablepro_core::sql_syntax::{SqlGrammar, with_ascii_letters};
 
 /// What a statement does to the session's transaction, read from its
 /// leading keywords.
@@ -30,10 +31,31 @@ pub(crate) enum StatementClass {
     },
 }
 
+// A word in letters some servers take for ASCII leaves what the statement does to them, so the session is asked.
+pub(crate) fn classify(text: &str, tokens: &[ScriptToken], grammar: SqlGrammar) -> StatementClass {
+    let words = |token: &&ScriptToken| token.kind == ScriptTokenKind::Word;
+    let folded = tokens.iter().filter(words).any(|token| {
+        text.get(token.range.clone())
+            .is_some_and(|word| with_ascii_letters(word, grammar).is_some())
+    });
+    let written = classify_with(text, tokens, |word| word.to_ascii_uppercase());
+    if !folded {
+        return written;
+    }
+    let read = classify_with(text, tokens, |word| {
+        with_ascii_letters(word, grammar).map_or_else(|| word.to_ascii_uppercase(), |word| word.to_ascii_uppercase())
+    });
+    if read == written {
+        written
+    } else {
+        StatementClass::Undetermined
+    }
+}
+
 /// Classify a statement from its tokens. Only words at parenthesis depth
 /// zero count, so a keyword inside a subquery or a function body never
 /// changes the class.
-pub(crate) fn classify(text: &str, tokens: &[ScriptToken]) -> StatementClass {
+fn classify_with(text: &str, tokens: &[ScriptToken], spell: impl Fn(&str) -> String) -> StatementClass {
     let significant: Vec<&ScriptToken> = tokens.iter().filter(|token| !token.kind.is_trivia()).collect();
     if significant
         .first()
@@ -41,7 +63,7 @@ pub(crate) fn classify(text: &str, tokens: &[ScriptToken]) -> StatementClass {
     {
         return StatementClass::RowSource;
     }
-    let words = top_level_words(text, &significant);
+    let words = top_level_words(text, &significant, spell);
     let word = |index: usize| words.get(index).map(String::as_str).unwrap_or_default();
     match word(0) {
         "BEGIN" => StatementClass::TransactionStart,
@@ -86,7 +108,7 @@ impl StatementClass {
     }
 }
 
-fn top_level_words(text: &str, tokens: &[&ScriptToken]) -> Vec<String> {
+fn top_level_words(text: &str, tokens: &[&ScriptToken], spell: impl Fn(&str) -> String) -> Vec<String> {
     let mut depth = 0usize;
     let mut words = Vec::new();
     for token in tokens {
@@ -95,7 +117,7 @@ fn top_level_words(text: &str, tokens: &[&ScriptToken]) -> Vec<String> {
             ScriptTokenKind::CloseParen => depth = depth.saturating_sub(1),
             ScriptTokenKind::Word if depth == 0 => {
                 if let Some(word) = text.get(token.range.clone()) {
-                    words.push(word.to_ascii_uppercase());
+                    words.push(spell(word));
                 }
             }
             _ => {}
@@ -127,21 +149,40 @@ fn copy_direction(words: &[String]) -> StatementClass {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::sql_syntax::SqlGrammar;
     use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 
     use super::*;
 
     fn class(text: &str) -> StatementClass {
+        class_on(SqlGrammar::PostgreSql, text)
+    }
+
+    fn class_on(grammar: SqlGrammar, text: &str) -> StatementClass {
         let plan = ScriptPlan::build(
             text,
-            SqlGrammar::PostgreSql,
+            grammar,
             LexicalSettings {
                 backslash_escapes: false,
             },
         );
         let tokens: Vec<ScriptToken> = plan.tokens(0..text.len()).collect();
-        classify(text, &tokens)
+        classify(text, &tokens, grammar)
+    }
+
+    #[test]
+    fn a_keyword_in_letters_a_server_folds_leaves_the_session_to_be_asked() {
+        let class = |text| class_on(SqlGrammar::CockroachDb, text);
+        for text in ["BEG\u{131}N", "COMM\u{130}T", "ROLLBAC\u{212a}"] {
+            assert_eq!(class(text), StatementClass::Undetermined, "{text}");
+        }
+        assert_eq!(class("SELECT \u{131}l FROM t"), StatementClass::RowSource);
+        assert_eq!(
+            class("COMMIT"),
+            StatementClass::TransactionEnd {
+                rollback: false,
+                chain: false
+            }
+        );
     }
 
     #[test]

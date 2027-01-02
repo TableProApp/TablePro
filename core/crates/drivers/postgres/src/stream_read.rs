@@ -14,14 +14,18 @@ use crate::editor::statement_class::{StatementClass, classify};
 use crate::errors::{map_error, read_only_refusal};
 use crate::read_only;
 use crate::server_product::ServerProduct;
-use crate::workspace_call::{decode_row, describe};
+use crate::workspace_call::{PLAIN_STRINGS, decode_row, describe};
 
 /// The read's transaction. Its SELECT takes the snapshot, after which
 /// PostgreSQL refuses SET TRANSACTION READ WRITE and any other way of
 /// making the transaction writable, so user SQL cannot write in it.
-fn begin(product: ServerProduct) -> String {
+fn begin(product: ServerProduct, read: &ReadStatement) -> String {
+    let strings = match read {
+        ReadStatement::Generated(statement) if statement.sql().contains('\\') => format!("{PLAIN_STRINGS}; "),
+        ReadStatement::Generated(_) | ReadStatement::User(_) => String::new(),
+    };
     format!(
-        "{}; SET LOCAL statement_timeout = 0; SELECT 1",
+        "{}; SET LOCAL statement_timeout = 0; {strings}SELECT 1",
         read_only::start(product)
     )
 }
@@ -42,7 +46,7 @@ pub(crate) async fn stream(
         refuse_transaction_control(sql.as_str(), product.grammar(), conforming)?;
     }
     client
-        .batch_execute(&begin(product))
+        .batch_execute(&begin(product, read))
         .await
         .map_err(|error| map_error(&error))?;
     let mut emitter = ReadEmitter::new(sink);
@@ -88,7 +92,7 @@ fn refuse_control_as_written(sql: &str, grammar: SqlGrammar, conforming: bool) -
     );
     for statement in plan.statements() {
         let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
-        let class = classify(sql, &tokens);
+        let class = classify(sql, &tokens, grammar);
         if class.is_transaction_control() || class == StatementClass::Undetermined {
             return Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
         }

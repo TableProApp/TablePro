@@ -113,7 +113,7 @@ impl<'a> Run<'a> {
                     return Ok(end_after_stop(interrupt, &DriverError::Cancelled));
                 }
                 let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
-                let class = classify(rest, &tokens);
+                let class = classify(rest, &tokens, self.core.product.grammar());
                 self.watch.begin_statement(self.core.statement_timeout());
                 if let Some(error) = self.statement(statement.text(rest), class).await? {
                     let before = sql.get(..offset + statement.range.start).unwrap_or_default();

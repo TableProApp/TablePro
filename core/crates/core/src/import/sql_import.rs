@@ -18,11 +18,11 @@ use crate::result_event::{ResultEvent, RunEnd};
 use crate::result_sink::{ResultSink, SinkFlow};
 use crate::row_limit::RowLimit;
 use crate::run_options::RunOptions;
-use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::script::{
     LexicalSettings, RefusedUnit, ScriptPlan, ScriptTokenKind, ScriptUnit, ScriptUnitKind, TransactionControl,
     transaction_control,
 };
+use crate::sql_syntax::{SqlGrammar, with_ascii_letters};
 use crate::timeout_phase::TimeoutPhase;
 use crate::transaction_state::TransactionState;
 use crate::user_sql::UserSql;
@@ -553,7 +553,10 @@ impl<'a> Run<'a> {
         // statements, or run one from a string; either would end the
         // import's transaction and leave what came before it kept. A
         // PostgreSQL PREPARE TRANSACTION hands it to two-phase commit.
-        if self.wrapped && (ends_transaction(&unit.text, self.grammar) || two_phase(&unit.text, self.grammar)) {
+        let ends = |text: &str| ends_transaction(text, self.grammar) || two_phase(text, self.grammar);
+        if self.wrapped
+            && (ends(&unit.text) || with_ascii_letters(&unit.text, self.grammar).is_some_and(|read| ends(&read)))
+        {
             self.failure(&unit, SqlImportFault::FileEndsTransaction);
             self.report.end = SqlImportEnd::Stopped;
             return;
@@ -933,6 +936,16 @@ mod tests {
         assert!(runs_other_code("EXEC sys.sp_executesql N'COMMIT'", ms));
         assert!(!runs_other_code("INSERT INTO t VALUES (N'EXEC')", ms));
         assert!(!runs_other_code("EXEC p", SqlGrammar::PostgreSql));
+    }
+
+    #[test]
+    fn a_commit_in_letters_a_server_folds_is_a_commit() {
+        let control = |text| transaction_control(text, SqlGrammar::CockroachDb);
+
+        assert_eq!(control("COMM\u{131}T"), Some(TransactionControl::Commit));
+        assert_eq!(control("BEG\u{130}N"), Some(TransactionControl::Begin));
+        assert_eq!(control("ROLLBAC\u{212a}"), Some(TransactionControl::Rollback));
+        assert_eq!(control("SELECT 'COMM\u{131}T'"), None);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
-use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken, ScriptTokenKind};
+use crate::sql_syntax::{SqlGrammar, with_ascii_letters};
 
 use super::copy_rows::CopyRows;
 use super::directive_scan::delimiter_line;
@@ -414,6 +414,11 @@ pub enum TransactionControl {
 /// TRANSACTION, COMMIT, END and ROLLBACK, not a ROLLBACK TO a savepoint or
 /// a prepared transaction's COMMIT.
 pub fn transaction_control(text: &str, grammar: SqlGrammar) -> Option<TransactionControl> {
+    control_as_written(text, grammar)
+        .or_else(|| with_ascii_letters(text, grammar).and_then(|read| control_as_written(&read, grammar)))
+}
+
+fn control_as_written(text: &str, grammar: SqlGrammar) -> Option<TransactionControl> {
     let plan = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar));
     let words: Vec<String> = plan
         .tokens(0..text.len())
