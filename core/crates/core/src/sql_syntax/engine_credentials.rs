@@ -43,7 +43,7 @@ impl SqlGrammar {
     const fn credential_rules(self) -> &'static CredentialRules {
         match self {
             Self::PostgreSql => &POSTGRESQL,
-            Self::MySql => &MYSQL,
+            Self::MySql | Self::StarRocks => &MYSQL,
             Self::Sqlite => &SQLITE,
             Self::MsSql => &MSSQL,
             Self::ClickHouse => &CLICKHOUSE,

@@ -113,7 +113,7 @@ fn carries_credentials(
 fn runs_text_as_sql(grammar: SqlGrammar, statements: &[Vec<StatementToken<'_>>]) -> bool {
     let runners: &[&str] = match grammar {
         SqlGrammar::MsSql => &["EXEC", "EXECUTE", "sp_executesql"],
-        SqlGrammar::MySql => &["PREPARE", "EXECUTE"],
+        SqlGrammar::MySql | SqlGrammar::StarRocks => &["PREPARE", "EXECUTE"],
         SqlGrammar::PostgreSql => &["EXECUTE"],
         // Any routine a block or a CALL names may hand its argument to EXECUTE IMMEDIATE.
         SqlGrammar::Oracle => &["BEGIN", "CALL", "EXEC", "EXECUTE"],
@@ -134,8 +134,8 @@ fn runs_text_as_sql(grammar: SqlGrammar, statements: &[Vec<StatementToken<'_>>])
 fn names_a_variable(grammar: SqlGrammar, tokens: &[StatementToken<'_>]) -> bool {
     tokens.iter().enumerate().any(|(at, token)| match (grammar, token) {
         (SqlGrammar::MsSql, StatementToken::Word(word)) => word.starts_with('@') && !word.starts_with("@@"),
-        (SqlGrammar::MySql, StatementToken::Word(word)) => word.starts_with('@'),
-        (SqlGrammar::MySql, StatementToken::Punct('@')) => {
+        (SqlGrammar::MySql | SqlGrammar::StarRocks, StatementToken::Word(word)) => word.starts_with('@'),
+        (SqlGrammar::MySql | SqlGrammar::StarRocks, StatementToken::Punct('@')) => {
             let system = |index: Option<usize>| {
                 index
                     .and_then(|index| tokens.get(index))
@@ -185,7 +185,7 @@ pub(super) fn string_value(text: &str, grammar: SqlGrammar) -> String {
     }
     let (escapes, quoted) = match text.strip_prefix(['E', 'e']) {
         Some(rest) if rest.starts_with('\'') => (true, rest),
-        _ => (grammar == SqlGrammar::MySql, text),
+        _ => (grammar.lexes_like() == SqlGrammar::MySql, text),
     };
     let quote = if quoted.starts_with('"') { '"' } else { '\'' };
     let inner = quoted

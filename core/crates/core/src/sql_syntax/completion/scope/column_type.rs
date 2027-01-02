@@ -305,7 +305,7 @@ fn column_action(name: &Lexeme<'_>, head: &[Lexeme<'_>], grammar: SqlGrammar, li
     let alter = verb.is_word("ALTER");
     let written = match grammar {
         SqlGrammar::PostgreSql | SqlGrammar::DuckDb | SqlGrammar::Sqlite => add && !listed,
-        SqlGrammar::MySql => add || (modify && !listed),
+        SqlGrammar::MySql | SqlGrammar::StarRocks => add || (modify && !listed),
         SqlGrammar::ClickHouse => (add || modify) && column && !listed,
         // SQL Server writes ADD and ALTER COLUMN, SAP HANA ADD (...) and ALTER (...).
         SqlGrammar::MsSql => (add && !column) || (alter && column != listed),

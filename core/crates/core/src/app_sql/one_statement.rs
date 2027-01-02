@@ -12,7 +12,7 @@ const MYSQL_BODY_OPENERS: [&str; 9] = [
 pub fn one_statement(sql: &str, grammar: SqlGrammar) -> Result<(), AppSqlError> {
     let plan = plan(sql, grammar);
     let runs: u64 = plan.batches().iter().map(|batch| u64::from(batch.repeat.get())).sum();
-    let ends_on_the_server = || grammar == SqlGrammar::MySql && mysql_statements(sql, &plan).is_none();
+    let ends_on_the_server = || grammar.lexes_like() == SqlGrammar::MySql && mysql_statements(sql, &plan).is_none();
     if runs <= 1 || (ends_on_the_server() && opens_mysql_body(sql, &plan)) {
         return Ok(());
     }

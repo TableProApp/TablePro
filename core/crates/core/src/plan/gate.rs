@@ -105,7 +105,7 @@ pub fn gate_explain(
 // The MySQL driver sends a script with a DELIMITER line and nothing left open as these batches, one at a time, so
 // no server reads the text whole, DELIMITER lines and all.
 fn sent_in_batches(sql: &str, grammar: SqlGrammar, plan: &ScriptPlan) -> bool {
-    grammar == SqlGrammar::MySql
+    grammar.lexes_like() == SqlGrammar::MySql
         && plan.diagnostics().is_empty()
         && plan
             .tokens(0..sql.len())

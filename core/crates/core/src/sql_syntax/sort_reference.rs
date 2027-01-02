@@ -66,7 +66,7 @@ fn is_plain_column(sql: &str, grammar: SqlGrammar, width: usize, column: usize, 
     match item_at(&items, width, column) {
         Some(Item::Named(item)) => same_name(item, name),
         // MySQL looks an ORDER BY name up in the select list before the FROM tables.
-        Some(Item::Qualified(item)) => grammar == SqlGrammar::MySql && same_name(item, name),
+        Some(Item::Qualified(item)) => grammar.lexes_like() == SqlGrammar::MySql && same_name(item, name),
         // A driver puts U+FFFD where it could not decode a name, and the name it read then finds no column.
         Some(Item::Wildcard) => !name.contains(char::REPLACEMENT_CHARACTER),
         _ => false,
