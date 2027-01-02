@@ -64,7 +64,7 @@ pub(crate) struct TypeFacts<'a> {
 }
 
 impl<'a> TypeFacts<'a> {
-    fn of(row: &'a MySqlColumnRow) -> Self {
+    fn of(row: &'a MySqlColumnRow, flavour: MySqlFlavour) -> Self {
         Self {
             data_type: &row.data_type,
             column_type: &row.column_type,
@@ -72,7 +72,9 @@ impl<'a> TypeFacts<'a> {
             numeric_scale: row.numeric_scale,
             datetime_precision: row.datetime_precision,
             character_maximum_length: row.character_maximum_length,
-            has_character_set: row.character_set.is_some(),
+            // StarRocks reports no charset for its string columns, but they are UTF-8 text, never the binary
+            // charset; its bytes live in BINARY and VARBINARY, which classify on their own names.
+            has_character_set: row.character_set.is_some() || flavour.is_starrocks(),
         }
     }
 }
@@ -109,6 +111,8 @@ pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
         "mediumint" => integer(IntegerWidth::W24),
         "int" | "integer" => integer(IntegerWidth::W32),
         "bigint" => integer(IntegerWidth::W64),
+        // StarRocks LARGEINT is a signed 128-bit integer.
+        "largeint" => integer(IntegerWidth::W128),
         // An unsigned DECIMAL keeps the modifier only in its declaration:
         // the server enforces the range.
         "decimal" | "numeric" | "fixed" => ColumnKind::Decimal {
@@ -201,7 +205,7 @@ pub(crate) fn column_type(facts: &TypeFacts<'_>) -> ColumnType {
 }
 
 pub(crate) fn column_info(row: &MySqlColumnRow, flavour: MySqlFlavour) -> ColumnInfo {
-    let column_type = column_type(&TypeFacts::of(row));
+    let column_type = column_type(&TypeFacts::of(row, flavour));
     let extra = MySqlExtra::parse(&row.extra);
     let generated = extra.generated.is_some() || row.generation_expression.is_some();
     let default = match generated {
@@ -650,5 +654,29 @@ mod tests {
             generated(mariadb),
             Some(("concat(`a`,'x')".to_owned(), GeneratedStorage::Stored))
         );
+    }
+
+    #[test]
+    fn a_starrocks_string_has_no_charset_but_reads_as_text() {
+        let varchar = MySqlColumnRow {
+            name: "v".to_owned(),
+            data_type: "varchar".to_owned(),
+            column_type: "varchar(200)".to_owned(),
+            nullable: true,
+            character_maximum_length: Some(200),
+            character_set: None,
+            ..MySqlColumnRow::default()
+        };
+
+        // StarRocks reports no charset, but the column is text, so the grid offers the text operators.
+        assert!(matches!(
+            column_info(&varchar, MySqlFlavour::StarRocks).column_type.kind,
+            ColumnKind::Text { .. }
+        ));
+        // On MySQL the missing charset is the binary charset, so the same row is bytes.
+        assert!(matches!(
+            column_info(&varchar, MySqlFlavour::MySql).column_type.kind,
+            ColumnKind::Bytes { .. }
+        ));
     }
 }

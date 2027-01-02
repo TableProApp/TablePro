@@ -14,7 +14,7 @@ use tablepro_core::column::ColumnInfo;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dml::{build_delete, build_insert, build_update};
 use tablepro_core::edit::CellInput;
-use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
+use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter, operators_for};
 use tablepro_core::meta::{ObjectScope, RowIdentity};
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
@@ -661,6 +661,52 @@ async fn starrocks_reads_a_filter_value_as_text() {
     }
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {HDB}")).await;
+    connection.close().await.expect("close");
+}
+
+// The filter dropdown's operators come from each column's kind. Text matches as text; numbers and dates compare.
+// One assertion per type, so a misread type (its own charset, a name with no branch) shows as the wrong operators.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_maps_each_type_to_its_filter_operators() {
+    const TDB: &str = "tablepro_types";
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+    for sql in [
+        format!("DROP DATABASE IF EXISTS {TDB}"),
+        format!("CREATE DATABASE {TDB}"),
+        format!(
+            "CREATE TABLE {TDB}.t (\
+               id INT NOT NULL, s STRING, c CHAR(10), v VARCHAR(50), j JSON, \
+               big LARGEINT, amt DECIMAL(10,2), d DATE, ts DATETIME) \
+             DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+    ] {
+        let (summary, _) = run(editor.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
+    }
+
+    let t = TableRef::new(Some(TDB.to_owned()), "t");
+    let columns = connection.fetch_columns(&t, within(CALL)).await.expect("columns");
+    let ops = |name: &str| {
+        let column = columns
+            .iter()
+            .find(|column| column.name == name)
+            .unwrap_or_else(|| panic!("no column {name}"));
+        operators_for(&column.column_type.kind)
+    };
+
+    for name in ["s", "c", "v", "j"] {
+        assert!(ops(name).contains(&FilterOp::Contains), "{name} matches as text: {:?}", ops(name));
+    }
+    for name in ["big", "amt", "d", "ts"] {
+        assert!(ops(name).contains(&FilterOp::Between), "{name} compares: {:?}", ops(name));
+        assert!(!ops(name).contains(&FilterOp::Contains), "{name} is not text: {:?}", ops(name));
+    }
+
+    run_ok(editor.as_ref(), &format!("DROP DATABASE {TDB}")).await;
     connection.close().await.expect("close");
 }
 
