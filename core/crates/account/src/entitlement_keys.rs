@@ -15,8 +15,8 @@ const RELEASE_KEYS: &[(&str, &str)] = &[
     ),
     // The reserve, offline. It signs nothing unless the first key leaks or is lost (core ADR 0171).
     (
-        "@tablepro_reserve_kid@",
-        "@tablepro_reserve_x@",
+        "D16H9PFkl4LLtie3JmnPP_0vv_USl1OAmf9l11tjFD8",
+        "rlcN4InZNrF6ljjiqskwC1rgwk13SnAoMmvP8to8H4c",
     ),
 ];
 // kids no build trusts any more, such as a leaked key's, shipped with updates (api.md, Entitlement token).

@@ -7,12 +7,12 @@ use crate::entitlement_keys::{KeyError, keyed};
 // (kid, RFC 8037 `x`) of the license keys, the one that signs then its reserve, both offline (core ADR 0171).
 const RELEASE_KEYS: &[(&str, &str)] = &[
     (
-        "@license_a_kid@",
-        "@license_a_x@",
+        "dwkbnkuxajnrA5zoT6MQvbI0r2BR4KdpESXc7dkM9ec",
+        "0bsH_C3xyAd1FcUHiZdXFKDlBS-tYotR_Haaal1asdk",
     ),
     (
-        "@license_b_kid@",
-        "@license_b_x@",
+        "BJm_UhRp3jS3mPRh-WYjZpfMV0Co8aMdm1I7WirJlpU",
+        "z_j_f_GXG7sGXbThOxvna6x8QKOubWHHBO6BuhUxtPc",
     ),
 ];
 // kids no build trusts any more, shipped with updates.

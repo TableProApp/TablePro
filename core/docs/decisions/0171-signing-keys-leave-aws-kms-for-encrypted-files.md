@@ -1,7 +1,7 @@
 # 0171: The signing keys leave AWS KMS for encrypted files
 
 - **Status**: Accepted; supersedes 0044's Key custody and 0115's License files; amends 0047 and 0050
-- **Date**: @created@
+- **Date**: 2027-01-02
 
 ## Context
 
@@ -12,8 +12,8 @@ KMS never gives a key out. A reserve there is lost with the AWS account, and it 
 ## Decision
 
 - **A license is signed with an offline key.** The key file is encrypted with age, and `license sign --key-file` in TableProApp/cloud opens it in memory on the operator's Mac. No server and no cloud account holds it.
-- **Two new license keys replace the KMS keys** in the apps and the server: `@license_a_kid@` signs, and `@license_b_kid@` is its reserve. The KMS keys `Yo4CIBJnxzUMSLPnsLId8ngVVe5xuZgHkOU9Z-Hgo04` and `J5yCP_8iTKHyXvyYQ9y4-D2-Z_U4hbtGDvwkfzv57R0` leave the list.
-- **tablepro.app's entitlement key stays** `wLT5qcqj3sxp-0NB_21spMxboiyTAW1BwmsXhhgA-XA`, a file on the server. Its reserve is a new offline key, `@tablepro_reserve_kid@`, in place of the KMS key `0yrmf39RwtTR9HU4gTiEcxcH-aFy18sSrj92_mwL7vI`, which never signed.
+- **Two new license keys replace the KMS keys** in the apps and the server: `dwkbnkuxajnrA5zoT6MQvbI0r2BR4KdpESXc7dkM9ec` signs, and `BJm_UhRp3jS3mPRh-WYjZpfMV0Co8aMdm1I7WirJlpU` is its reserve. The KMS keys `Yo4CIBJnxzUMSLPnsLId8ngVVe5xuZgHkOU9Z-Hgo04` and `J5yCP_8iTKHyXvyYQ9y4-D2-Z_U4hbtGDvwkfzv57R0` leave the list.
+- **tablepro.app's entitlement key stays** `wLT5qcqj3sxp-0NB_21spMxboiyTAW1BwmsXhhgA-XA`, a file on the server. Its reserve is a new offline key, `D16H9PFkl4LLtie3JmnPP_0vv_USl1OAmf9l11tjFD8`, in place of the KMS key `0yrmf39RwtTR9HU4gTiEcxcH-aFy18sSrj92_mwL7vI`, which never signed.
 - The keys are in `core/crates/account/src/license_keys.rs` and `entitlement_keys.rs`, so every app on the core carries the same ones. cloud's `docs/design/operations.md`, Keys, has the steps.
 
 What stays from 0044: two license keys in every build, a list of revoked `kid` values that ships with updates, license keys apart from entitlement keys, and a person who signs each request.
