@@ -562,6 +562,33 @@ mod tests {
         assert!(!SqlDialect::capabilities(&starrocks).exact_row_counts);
     }
 
+    // StarRocks inlines every value, so the statement recorded in history is the one the server runs, not a ? form.
+    #[test]
+    fn a_starrocks_insert_inlines_its_values() {
+        let columns = [column(ColumnKind::Text {
+            length: TextLength::Unbounded,
+        })];
+        let cells = [tablepro_core::edit::CellInput::Value(Value::Text("o'brien".to_owned()))];
+        let insert = |flavour| {
+            tablepro_core::dml::build_insert(
+                &dialect(flavour),
+                &tablepro_core::meta::TableRef::unqualified("t"),
+                &columns,
+                &cells,
+            )
+            .expect("insert")
+        };
+
+        let starrocks = insert(MySqlFlavour::StarRocks);
+        assert!(starrocks.sql().contains("'o''brien'"), "{}", starrocks.sql());
+        assert!(!starrocks.sql().contains('?'), "{}", starrocks.sql());
+        assert!(starrocks.params().is_empty());
+
+        let mysql = insert(MySqlFlavour::MySql);
+        assert!(mysql.sql().contains('?'), "{}", mysql.sql());
+        assert_eq!(mysql.params().len(), 1);
+    }
+
     #[test]
     fn starrocks_quotes_text_with_backslash_escapes() {
         // A quoted string, backslash-escaped: X'..' would refuse a JSON target.
