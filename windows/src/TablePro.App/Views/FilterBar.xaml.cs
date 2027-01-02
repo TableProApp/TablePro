@@ -565,29 +565,21 @@ public sealed partial class FilterBar : UserControl
             return;
         }
 
-        var name = await PromptPresetNameAsync(
+        await PromptPresetNameAsync(
             Strings.Get("FilterPresetSaveTitle"),
             Strings.Get("FilterPresetSaveAction"),
-            string.Empty).ConfigureAwait(true);
-        if (name is not null)
-        {
-            Change(() => _tab.SaveFilterPreset(name, filter));
-        }
+            string.Empty,
+            name => Change(() => _tab.SaveFilterPreset(name, filter))).ConfigureAwait(true);
     }
 
-    private async Task RenamePresetAsync(FilterPreset preset)
-    {
-        var name = await PromptPresetNameAsync(
+    private Task RenamePresetAsync(FilterPreset preset) =>
+        PromptPresetNameAsync(
             Strings.Get("FilterPresetRenameTitle"),
             Strings.Get("FilterPresetRenameAction"),
-            preset.Name).ConfigureAwait(true);
-        if (name is not null)
-        {
-            Change(() => _tab.RenameFilterPreset(preset.Id, name));
-        }
-    }
+            preset.Name,
+            name => Change(() => _tab.RenameFilterPreset(preset.Id, name)));
 
-    private async Task<string?> PromptPresetNameAsync(string title, string action, string initial)
+    private async Task PromptPresetNameAsync(string title, string action, string initial, Action<string> accept)
     {
         var box = new TextBox
         {
@@ -607,10 +599,15 @@ public sealed partial class FilterBar : UserControl
             IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(initial),
         };
         box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(box.Text);
-        var result = await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
-        return result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(box.Text)
-            ? box.Text.Trim()
-            : null;
+        // ShowAsync returns only once the dialog has closed, and the menu can be opened before that.
+        dialog.PrimaryButtonClick += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(box.Text))
+            {
+                accept(box.Text.Trim());
+            }
+        };
+        await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
     }
 
     private async void OnApply(object sender, RoutedEventArgs e) => await ApplyAsync().ConfigureAwait(true);

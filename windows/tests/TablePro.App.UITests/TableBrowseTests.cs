@@ -82,23 +82,27 @@ public sealed partial class ShellTests
         column.Collapse();
         app.Find("FilterValue0").AsTextBox().Text = "5";
 
-        app.Find("FilterPresetsButton").AsButton().Invoke();
+        OpenFilterPresets(app);
         app.FindMenuItem("Save filter as preset...").Patterns.Invoke.Pattern.Invoke();
         app.Find("FilterPresetNameBox").AsTextBox().Text = "Rock and roll";
         app.Screenshot("54-filter-preset-name");
         app.PressDialogButton();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("FilterPresetNameBox") is null,
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
 
-        app.Find("FilterPresetsButton").AsButton().Invoke();
+        OpenFilterPresets(app);
         app.FindMenuItem("Rock and roll").Patterns.Invoke.Pattern.Invoke();
         AppSession.WaitForText(app.Find("TableStatus"), text => text.StartsWith("Rows: 12 ", StringComparison.Ordinal));
-        app.Find("FilterPresetsButton").AsButton().Invoke();
+        OpenFilterPresets(app);
         app.FindMenuItem("Open this table with the applied filter").Patterns.Invoke.Pattern.Invoke();
         Assert.True(Retry.WhileFalse(
             () => app.TryFind("FilterIsDefault") is { IsOffscreen: false },
             AppSession.Wait,
             throwOnTimeout: false).Success);
 
-        app.Find("FilterPresetsButton").AsButton().Invoke();
+        OpenFilterPresets(app);
         Assert.NotNull(app.FindMenuItem("Rock and roll (default)"));
         app.Screenshot("55-filter-presets");
         app.FindMenuItem("Remove default filter").Patterns.Invoke.Pattern.Invoke();
@@ -106,5 +110,13 @@ public sealed partial class ShellTests
             () => app.TryFind("FilterIsDefault") is null or { IsOffscreen: true },
             AppSession.Wait,
             throwOnTimeout: false).Success);
+    }
+
+    // The button is off while a filter is applied.
+    private static void OpenFilterPresets(AppSession app)
+    {
+        var button = app.Find("FilterPresetsButton").AsButton();
+        Assert.True(Retry.WhileFalse(() => button.IsEnabled, AppSession.Wait, throwOnTimeout: false).Success);
+        button.Invoke();
     }
 }
