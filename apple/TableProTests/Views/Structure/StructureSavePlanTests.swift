@@ -45,6 +45,12 @@ private final class SavePlanDriver: PluginDriverStub, @unchecked Sendable {
         "ALTER TABLE \(qualified(table)) ADD COLUMN \"\(column.name)\" \(column.dataType)"
     }
 
+    func generateAddIndexSQL(table: String, index: PluginIndexDefinition) -> String? {
+        let columns = index.columns.joined(separator: "\", \"")
+        let condition = index.whereClause.map { " WHERE \($0)" } ?? ""
+        return "CREATE INDEX \"\(index.name)\" ON \(qualified(table)) (\"\(columns)\")\(condition)"
+    }
+
     func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? { refusal }
 
     func generateModifyPrimaryKeySQL(
@@ -342,6 +348,29 @@ struct StructureSavePlanTests {
         #expect(prepared.scope == session.scope)
     }
 
+    @Test(
+        "An index added in the same save is in the script, ahead of the COMMIT, and a comment leaves its semicolon alone",
+        arguments: [(nil, ";"), ("ArtistId > 0 -- known", " WHERE ArtistId > 0 -- known;\n;")] as [(String?, String)]
+    )
+    func addedIndexIsInTheScript(condition: String?, end: String) async throws {
+        let (connection, sessionDriver) = Self.inject(
+            type: .sqlite, database: "main", sessionSchema: nil, hasSchemas: false
+        )
+        defer { Self.tearDown(connection) }
+        sessionDriver.rebuildPlan = Self.rebuildPlan(isRunnable: true)
+        let session = TestFixtures.makeStructureSession(connection: connection, database: "main", table: "Album")
+        var index = EditableIndexDefinition.placeholder()
+        index.name = "Album_Artist"
+        index.columns = ["ArtistId"]
+        index.whereClause = condition
+
+        let plan = try await session.stagedSavePlan(for: [.addForeignKey(Self.completeForeignKey()), .addIndex(index)])
+
+        #expect(plan.displayStatements.suffix(3) == [
+            "CREATE INDEX \"Album_Artist\" ON \"Album\" (\"ArtistId\")\(end)", "COMMIT", "PRAGMA foreign_keys = on"
+        ])
+    }
+
     // MARK: - Preview
 
     @Test("Preview shows the ALTER statements Save would run")
@@ -420,7 +449,7 @@ struct StructureSavePlanTests {
 
         #expect(coordinator.activeSheet?.id == ActiveSheet.tableRebuildReview.id)
         let preview = try #require(coordinator.tableRebuildRequest)
-        #expect(preview.scriptStatements == plan.scriptStatements)
+        #expect(preview.scriptStatements == plan.scriptStatements.map { $0 + ";" })
         #expect(preview.warning == plan.caveats.joined(separator: " "))
         #expect(preview.isRunnable == isRunnable)
         #expect(preview.runnableAction == nil)

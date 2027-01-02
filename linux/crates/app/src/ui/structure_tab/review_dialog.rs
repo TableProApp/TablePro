@@ -327,6 +327,7 @@ mod tests {
             ],
             renumbers_rowids: true,
             numbered_column: None,
+            ..TableRebuild::default()
         });
 
         assert_eq!(
@@ -342,6 +343,7 @@ mod tests {
             recreated: Vec::new(),
             renumbers_rowids: true,
             numbered_column: Some("code".to_owned()),
+            ..TableRebuild::default()
         });
 
         assert_eq!(

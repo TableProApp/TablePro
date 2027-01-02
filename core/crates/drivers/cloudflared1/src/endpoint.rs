@@ -5,7 +5,6 @@ use serde_json::Value as Json;
 use tablepro_core::{ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, TimeoutPhase, Value};
 use tablepro_net::http::{HttpRoute, RequestStage};
 use tablepro_net::tls::CertificateRequests;
-use tablepro_sqlite_dialect::{SqliteVersion, check_runtime_version};
 
 use crate::client::D1Client;
 use crate::value::decode;
@@ -76,35 +75,26 @@ impl D1Endpoint {
         Ok(D1Statement::from(first))
     }
 
-    /// The SQLite the database runs. The first request is where a refused
-    /// token or a failed handshake shows up.
-    pub(crate) async fn identify(&self) -> Result<SqliteVersion, DriverError> {
+    /// The first request is where a refused token or a failed handshake
+    /// shows up. D1 refuses `sqlite_version()`, so it asks for nothing.
+    pub(crate) async fn log_in(&self) -> Result<(), DriverError> {
         let bound = self.liveness.connect_timeout + self.liveness.login_timeout;
         let attempt = self.certificate_requests.attempt();
         let stage = RequestStage::Login {
             tls_requested: self.route.tls_requested(),
         };
-        let asking = self.ask(stage, "SELECT sqlite_version()");
-        let answer = match tokio::time::timeout(bound, asking).await {
-            Err(_) => {
-                return Err(DriverError::Timeout {
-                    phase: TimeoutPhase::Login,
-                    server_cancelled: false,
-                });
-            }
+        let asking = self.ask(stage, "SELECT 1");
+        match tokio::time::timeout(bound, asking).await {
+            Err(_) => Err(DriverError::Timeout {
+                phase: TimeoutPhase::Login,
+                server_cancelled: false,
+            }),
             Ok(Err(error)) => {
                 let failed = attempt.explain(self.explain(error).await);
-                return Err(self.route.refused_in_the_clear(failed).await);
+                Err(self.route.refused_in_the_clear(failed).await)
             }
-            Ok(Ok(answer)) => answer,
-        };
-        let version = match answer {
-            Value::Text(text) => SqliteVersion::parse(&text),
-            _ => None,
+            Ok(Ok(_)) => Ok(()),
         }
-        .ok_or_else(|| DriverError::Protocol("the server named no SQLite version".to_owned()))?;
-        check_runtime_version(&version)?;
-        Ok(version)
     }
 
     pub(crate) async fn explain(&self, error: DriverError) -> DriverError {

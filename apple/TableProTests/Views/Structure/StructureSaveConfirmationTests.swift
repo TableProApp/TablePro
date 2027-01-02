@@ -307,6 +307,17 @@ struct StructureSaveConfirmationTests {
         #expect(preview.warning == nil)
     }
 
+    @Test("A rebuild's script runs as it is copied, in a transaction of its own")
+    func reviewedScriptBringsItsTransaction() {
+        let request = TableRebuildReviewRequest(
+            tableName: "album", scope: Self.scope, plan: Self.plan(cost: .tableRebuild), action: nil
+        )
+        #expect(request.scriptStatements.first == "BEGIN;")
+        #expect(request.scriptStatements.last == "COMMIT;")
+        #expect(request.scriptStatements.allSatisfy { $0.hasSuffix(";") })
+        #expect(!Self.plan(cost: .metadataOnly).scriptStatements.contains("BEGIN"))
+    }
+
     @Test("A rebuild the review sheet confirmed is not confirmed again, and still asks for Touch ID")
     func reviewedRebuildIsConfirmedOnce() async {
         let request = StructureRebuildPlanRunner.authorizationRequest(

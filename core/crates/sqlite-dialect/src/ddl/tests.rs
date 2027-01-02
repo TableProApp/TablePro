@@ -1459,6 +1459,7 @@ fn a_rebuild_names_what_it_drops_and_makes_again() {
     let keyed = alter(&loose, |draft| draft.columns[0].primary_key = true).expect("the rebuild plans");
     let native = alter(&orders, |draft| draft.columns[3].name = "memo".to_owned()).expect("the rename plans");
 
+    let script = retyped.rebuild.clone().expect("a rebuild").script;
     assert_eq!(
         retyped.rebuild,
         Some(TableRebuild {
@@ -1469,6 +1470,7 @@ fn a_rebuild_names_what_it_drops_and_makes_again() {
             ],
             renumbers_rowids: false,
             numbered_column: None,
+            script,
         })
     );
     assert!(keyed.rebuild.is_some_and(|rebuild| rebuild.renumbers_rowids));
@@ -1557,4 +1559,43 @@ fn every_offered_catalog_operation_plans_and_no_other() {
         catalog::plan_drop_database(&dialect, "sales", &DropDatabaseOptions::default()),
         Err(BuildDdlError::Unsupported(DdlOperation::DropDatabase))
     );
+}
+
+/// D1 refuses a count that reads the keys of its own tables.
+#[test]
+fn a_drop_or_a_truncate_on_d1_counts_the_keys_of_the_users_tables() {
+    let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+    let orders = TableRef::unqualified("orders");
+    let probes = |dialect: &SqliteDialect| {
+        [
+            dialect.plan_drop_table(&orders, DropTableOptions::default()),
+            dialect.plan_truncate_table(&orders, &TruncateTableOptions::default()),
+        ]
+        .map(|plan| plan.unwrap().precondition.unwrap().probe.sql().to_owned())
+    };
+
+    let left_out = " AND m.name NOT LIKE '!_cf!_%' ESCAPE '!'";
+    assert!(probes(&d1).iter().all(|probe| probe.contains(left_out)));
+    assert!(probes(&dialect()).iter().all(|probe| !probe.contains("_cf")));
+}
+
+#[test]
+fn d1_offers_and_plans_no_rebuild() {
+    let (orders, d1) = (orders(), SqliteDialect::d1(SqliteVersion::new(3, 46, 0)));
+    let mut retyped = TableDraft::from_definition(&orders);
+    retype(&mut retyped, "note", "BLOB");
+    let mut renamed = TableDraft::from_definition(&orders);
+    renamed.columns[3].name = "memo".to_owned();
+    let plan = |draft: &TableDraft| d1.plan_alter_table(&orders, &diff_table(&orders, draft));
+
+    assert_eq!(
+        refusal(&plan(&retyped)),
+        Some(("note", DdlOperation::AlterColumnType, &RefusalReason::EngineUnsupported))
+    );
+    assert!(plan(&renamed).is_ok_and(|plan| plan.rebuild.is_none()));
+    assert_eq!(
+        d1.column_capabilities(&orders, &orders.columns[3]).alter_type,
+        Permission::Refused(RefusalReason::EngineUnsupported)
+    );
+    assert!(!d1.table_capabilities(&orders).add_foreign_key);
 }
