@@ -356,7 +356,17 @@ public sealed partial class MainWindow
         }
     }
 
-    private void OnFilterRows(object sender, RoutedEventArgs e) => (Workspace?.ActiveTab as TableTabView)?.ToggleFilter();
+    private void OnFilterRows(object sender, RoutedEventArgs e)
+    {
+        if (Workspace?.ActiveTab is TableTabView table)
+        {
+            table.ToggleFilter();
+            if (MenuPlaceIsGone)
+            {
+                table.FocusContent();
+            }
+        }
+    }
 
     private async void OnHighlightRules(object sender, RoutedEventArgs e)
     {

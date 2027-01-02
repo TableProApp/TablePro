@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace TablePro.App.Model.Tests;
 
 public sealed class MenuFocusTests
@@ -32,6 +34,29 @@ public sealed class MenuFocusTests
         _focus.Enter("Database", MenuFocusFrom.Window, "closed tab", isWalking: false);
 
         Assert.Null(_focus.Enter("Database", MenuFocusFrom.OpenMenu, "item", isWalking: false));
+    }
+
+    [Fact]
+    public void APlaceTheKeyboardNeverCameBackToIsLetGo()
+    {
+        var focus = new MenuFocus<object>(_ => true);
+        var place = OpenAMenuFromAPlaceOfItsOwn(focus);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(place.IsAlive);
+        Assert.Null(focus.Place);
+    }
+
+    // On its own, since a debug build keeps a method's locals to its end.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference OpenAMenuFromAPlaceOfItsOwn(MenuFocus<object> focus)
+    {
+        var place = new object();
+        focus.Enter("Query", MenuFocusFrom.Window, place, isWalking: false);
+        return new WeakReference(place);
     }
 
     [Fact]

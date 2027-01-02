@@ -37,6 +37,10 @@ public sealed partial class MainWindow
         }
     }
 
+    // A menu's command took away what had the keyboard before. Its shortcut runs it too, with no menu open.
+    private bool MenuPlaceIsGone => FocusManager.GetFocusedElement(Root.XamlRoot) is MenuFlyoutItemBase
+        && _menuFocus?.Place is { } place && !CanTakeKeyboard(place);
+
     private bool CanTakeKeyboard(DependencyObject place)
     {
         if (place is not Control { IsLoaded: true } control
@@ -57,9 +61,20 @@ public sealed partial class MainWindow
                 return false;
             }
 
+            if (at is UIElement { Visibility: not Visibility.Visible })
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(at, Root))
+            {
+                return true;
+            }
+
             inside.Add(at);
         }
 
-        return true;
+        // Out of the window, as a closed tab is.
+        return false;
     }
 }
