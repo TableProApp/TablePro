@@ -277,7 +277,7 @@ internal final class LiveQuerySession: ObservableObject {
         mayDiffer = false
         if case .stopped = handle.state().phase { return }
         let (shown, shared) = (surface.liveText, handle.attach())
-        guard (shown as NSString).length != (shared as NSString).length else { return }
+        guard !(shown as NSString).isEqual(to: shared) else { return }
         surface.applyLive(Self.difference(from: shown, to: shared))
     }
 

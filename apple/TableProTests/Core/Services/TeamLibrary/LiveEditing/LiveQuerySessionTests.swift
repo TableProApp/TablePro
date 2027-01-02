@@ -129,6 +129,17 @@ struct LiveQuerySessionTests {
         #expect(surface.liveText == "select 1, 3")
     }
 
+    @Test("Two texts of the same length are evened out too")
+    func evensOutTheSameLength() {
+        let (query, tab, surface) = (FakeLiveQuery("select 1, 2"), Tab("select 1, 2"), Surface("select 1, 2"))
+        let live = session(query, tab)
+        live.show(in: surface)
+        surface.liveText = "select 1, 9"
+        query.receive([edit(0, 6, "SELECT")])
+        live.sync()
+        #expect(surface.liveText == "SELECT 1, 2")
+    }
+
     @Test("A document with Windows line ends comes in with the shared text's")
     func replacedWithReturns() {
         let (query, tab, surface) = (FakeLiveQuery("a\nb"), Tab("a\nb"), Surface("a\nb"))
