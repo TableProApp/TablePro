@@ -208,10 +208,6 @@ internal final class TypesenseConnection: @unchecked Sendable {
         path: String,
         onDocument: ([String: Any]?) async -> Bool
     ) async throws {
-        let session: URLSession = try lock.withLock {
-            guard let session = _streamSession else { throw TypesenseError.notConnected }
-            return session
-        }
         guard let url = TypesensePathEncoding.resolve(path, against: baseURL) else {
             throw TypesenseError.invalidResponse(
                 String(format: String(localized: "Not a path on this server: %@"), path)
@@ -224,32 +220,45 @@ internal final class TypesenseConnection: @unchecked Sendable {
         request.setValue(apiKey, forHTTPHeaderField: Self.apiKeyHeader)
         request.timeoutInterval = queryTimeout.requestTimeoutInterval
 
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw TypesenseError.invalidResponse("Not an HTTP response")
+        // Made under the lock `disconnect` invalidates with: an invalidated session has no delegate left to lend.
+        let body = try lock.withLock { () throws -> HeldBackBody in
+            guard let session = _streamSession else { throw TypesenseError.notConnected }
+            return HeldBackBody(request, like: session)
         }
-        guard (200 ..< 300).contains(http.statusCode) else {
-            var body = ""
-            for try await line in bytes.lines where body.count < 2_000 {
-                body += line
-            }
-            throw mapError(
-                TypesenseResponse(
-                    statusCode: http.statusCode,
-                    json: body.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) },
-                    rawText: body
-                ),
-                fallback: "Export failed"
-            )
-        }
-
-        for try await line in bytes.lines {
+        var lines = ByteLines()
+        var failure = Data()
+        func hand(_ line: Data) async throws {
             try Task.checkCancellation()
-            guard !line.isEmpty else { continue }
-            let document = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
-            if await !onDocument(document) { return }
+            guard !line.isEmpty else { return }
+            let document = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
+            if await !onDocument(document) { throw LinesNoLongerWanted() }
         }
+        do {
+            let response = try await body.read { response, chunk in
+                guard (200 ..< 300).contains(response.statusCode) else {
+                    failure.append(chunk.prefix(Self.errorBodyByteCap - failure.count))
+                    return
+                }
+                for line in lines.take(chunk) { try await hand(line) }
+            }
+            guard (200 ..< 300).contains(response.statusCode) else {
+                throw mapError(
+                    TypesenseResponse(
+                        statusCode: response.statusCode,
+                        json: try? JSONSerialization.jsonObject(with: failure),
+                        rawText: String(bytes: failure, encoding: .utf8) ?? ""
+                    ),
+                    fallback: "Export failed"
+                )
+            }
+            if let rest = lines.rest() { try await hand(rest) }
+        } catch is LinesNoLongerWanted {}
     }
+
+    // An error body is a message for the user.
+    private static let errorBodyByteCap = 65_536
+
+    private struct LinesNoLongerWanted: Error {}
 
     // MARK: - Raw Request
 

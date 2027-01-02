@@ -65,10 +65,10 @@ struct SQLiteTableRebuildPlannerTests {
         let plan = try plan(reorder)
         #expect(plan.cost == .tableRebuild)
         #expect(plan.statements[0] == "PRAGMA legacy_alter_table = on")
-        #expect(plan.statements[1].hasPrefix("CREATE TABLE \"x_tablepro_rebuild\""))
-        #expect(plan.statements[2].hasPrefix("INSERT INTO \"x_tablepro_rebuild\""))
+        #expect(plan.statements[1].hasPrefix("CREATE TABLE \"_tablepro_rebuild_x\""))
+        #expect(plan.statements[2].hasPrefix("INSERT OR ABORT INTO \"_tablepro_rebuild_x\""))
         #expect(plan.statements[3] == "DROP TABLE \"x\"")
-        #expect(plan.statements[4] == "ALTER TABLE \"x_tablepro_rebuild\" RENAME TO \"x\"")
+        #expect(plan.statements[4] == "ALTER TABLE \"_tablepro_rebuild_x\" RENAME TO \"x\"")
         #expect(plan.statements.contains("CREATE INDEX ix_x_b ON x(b)"))
     }
 
@@ -114,7 +114,7 @@ struct SQLiteTableRebuildPlannerTests {
 
     @Test("The copy names only the columns INSERT accepts, leaving the generated one out")
     func excludesGeneratedColumnsFromTheCopy() throws {
-        let insert = try #require(plan(reorder).statements.first { $0.hasPrefix("INSERT INTO") })
+        let insert = try #require(plan(reorder).statements.first { $0.hasPrefix("INSERT OR ABORT INTO") })
         #expect(insert.contains("\"a\", \"b\", \"c\""))
         #expect(!insert.contains("\"d\""))
     }
@@ -145,7 +145,7 @@ struct SQLiteTableRebuildPlannerTests {
                 sql: "CREATE TABLE x(a TEXT, b TEXT)", copyable: ["a", "b"], dependents: []
             )
         )
-        let insert = try #require(plan.statements.first { $0.hasPrefix("INSERT INTO") })
+        let insert = try #require(plan.statements.first { $0.hasPrefix("INSERT OR ABORT INTO") })
         #expect(insert.contains("(rowid, \"b\", \"a\")"))
         #expect(insert.contains("SELECT rowid, \"b\", \"a\""))
     }
@@ -156,7 +156,7 @@ struct SQLiteTableRebuildPlannerTests {
     /// that is. Measured on 3.54, both ways.
     @Test("A table with an INTEGER PRIMARY KEY names rowid too, because the two cannot be told apart")
     func namesRowidEvenAlongsideAnAlias() throws {
-        let insert = try #require(plan(reorder).statements.first { $0.hasPrefix("INSERT INTO") })
+        let insert = try #require(plan(reorder).statements.first { $0.hasPrefix("INSERT OR ABORT INTO") })
         #expect(insert.contains("(rowid, "))
     }
 
@@ -171,7 +171,7 @@ struct SQLiteTableRebuildPlannerTests {
                 copyable: ["k", "v"], dependents: []
             )
         )
-        let insert = try #require(plan.statements.first { $0.hasPrefix("INSERT INTO") })
+        let insert = try #require(plan.statements.first { $0.hasPrefix("INSERT OR ABORT INTO") })
         #expect(!insert.contains("rowid"))
         #expect(plan.statements.contains { $0.hasSuffix("WITHOUT ROWID") })
     }

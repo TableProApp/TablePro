@@ -14,6 +14,7 @@ mod table_change;
 pub use browse::{AppBrowse, AppSort, browse_sql, window_statement};
 pub use error::{AppRowRefusal, AppSqlError};
 pub use filter::{AppColumnKind, AppFilter, AppFilterOp, AppFilterRule};
+pub(crate) use one_statement::ends_in_line_comment;
 pub use one_statement::one_statement;
 pub use parameter::{AppParameter, AppValue, AppValueKind};
 pub use placeholders::fill_placeholders;

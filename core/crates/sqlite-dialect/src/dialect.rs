@@ -30,6 +30,9 @@ pub(crate) enum SqliteHost {
     Library,
     /// A libSQL server, which refuses VACUUM, ANALYZE and ATTACH.
     LibSqlServer,
+    /// Cloudflare D1, which also keeps nothing from one request to the
+    /// next and cannot turn foreign keys off.
+    D1,
 }
 
 impl SqliteDialect {
@@ -45,6 +48,14 @@ impl SqliteDialect {
         Self {
             version,
             host: SqliteHost::LibSqlServer,
+        }
+    }
+
+    /// The dialect of Cloudflare D1, by the SQLite it was built from.
+    pub fn d1(version: SqliteVersion) -> Self {
+        Self {
+            version,
+            host: SqliteHost::D1,
         }
     }
 

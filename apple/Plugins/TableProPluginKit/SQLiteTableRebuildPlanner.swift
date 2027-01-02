@@ -68,6 +68,13 @@ public enum SQLiteTableRebuildPlanner {
         /// broke fails the transaction instead of being committed broken.
         public let dependentValidationSQL: [String]
 
+        // Nil in a context that wasn't read from a database, whose script then can't tell whether the table changed.
+        internal var stored: [StoredObject]?
+        internal var referencingTables: [String] = []
+        internal var neededBy: [String] = []
+        // A key to columns that aren't unique makes SQLite refuse to check its whole table.
+        internal var uncheckableTables: Set<String> = []
+
         public init(
             parsed: SQLiteTableDDL.Parsed,
             copyableColumns: [String],
@@ -114,9 +121,14 @@ public enum SQLiteTableRebuildPlanner {
         }
     }
 
-    /// The columns SQLite reserves as an alias for the rowid. A table that defines one of these as
-    /// a real column shadows the alias, so the copy cannot name it.
-    private static let rowidAliases: Set<String> = ["ROWID", "OID", "_ROWID_"]
+    internal struct StoredObject: Sendable, Equatable {
+        let type: String
+        let name: String
+        let sql: String
+    }
+
+    // A column of one of these names hides it, and the rowid still has the others.
+    private static let rowidNames = ["rowid", "_rowid_", "oid"]
 
     public static func plan(
         tableName: String,
@@ -157,11 +169,16 @@ public enum SQLiteTableRebuildPlanner {
         let accountedFor = Set(carried.map { $0.sourceName.lowercased() }).union(dropped)
         guard copyable.isSubset(of: accountedFor) else { return nil }
         var targetColumns = carried.map { SQLiteTableDDL.quote($0.name) }
-        var sourceColumns = carried.map { SQLiteTableDDL.quote($0.sourceName) }
+        let numbered = columnThatBecomesTheRowid(from: context.parsed, to: respecified.createTableSQL)?.lowercased()
+        var sourceColumns = carried.map { column in
+            let quoted = SQLiteTableDDL.quote(column.sourceName)
+            // The rowid takes a NULL and gives the row a number, and refuses a text.
+            return column.name.lowercased() == numbered ? "ifnull(\(quoted), 'NULL')" : quoted
+        }
 
-        if carriesRowid(context: context, respecified: respecified, respecification: respecification) {
-            targetColumns.insert("rowid", at: 0)
-            sourceColumns.insert("rowid", at: 0)
+        if let rowid = rowidName(context: context, respecified: respecified, respecification: respecification) {
+            targetColumns.insert(rowid, at: 0)
+            sourceColumns.insert(rowid, at: 0)
         }
         guard !targetColumns.isEmpty else { return nil }
 
@@ -171,11 +188,13 @@ public enum SQLiteTableRebuildPlanner {
         /// just dropped; at 1 a later `DROP COLUMN` silently leaves a dependent trigger or view
         /// broken instead of refusing. Relying on the connection's inherited value is not an
         /// option either way: Apple's libsqlite3 defaults it to 1 and upstream defaults it to 0.
+        let createIndex = 1, copyIndex = 2, dropIndex = 3
+        // OR ABORT, or a constraint's own ON CONFLICT IGNORE or REPLACE drops rows from the copy without an error.
         var statements = [
             "PRAGMA legacy_alter_table = on",
             respecified.createTableSQL,
             """
-            INSERT INTO \(quotedTemporary) (\(targetColumns.joined(separator: ", "))) \
+            INSERT OR ABORT INTO \(quotedTemporary) (\(targetColumns.joined(separator: ", "))) \
             SELECT \(sourceColumns.joined(separator: ", ")) FROM \(quotedOriginal)
             """,
             "DROP TABLE \(quotedOriginal)",
@@ -193,6 +212,14 @@ public enum SQLiteTableRebuildPlanner {
                 """)
         }
         statements.append(contentsOf: context.dependentObjectSQL)
+        let recreated = ["table \(tableName)"]
+            + (context.stored ?? []).filter { $0.type != "table" }.map { "\($0.type) \($0.name)" }
+        var notes = [
+            SQLiteRebuildScript.Note(
+                statement: statements.count - 1,
+                sql: SQLiteRebuildScript.names(recreated, without: temporaryName(for: tableName))
+            )
+        ]
 
         /// Now the edits only `ALTER TABLE` can make correctly. SQLite rewrites the column's name
         /// through every index, trigger and view itself, which is why they run here rather than
@@ -208,6 +235,14 @@ public enum SQLiteTableRebuildPlanner {
         }
         for (from, to) in respecification.renamedColumns.sorted(by: { $0.key < $1.key }) {
             statements.append(SQLiteTableDDL.renameColumnStatement(table: tableName, from: from, to: to))
+        }
+        if !respecification.renamedColumns.isEmpty || !respecification.droppedColumns.isEmpty {
+            let kept = context.parsed.columnNames.filter { !dropped.contains($0.lowercased()) }
+            let columns = kept.map { respecification.renamedColumns[$0] ?? $0 } + respecification.addedColumns.map(\.name)
+            notes.append(SQLiteRebuildScript.Note(
+                statement: statements.count - 1,
+                sql: SQLiteRebuildScript.columns(columns, of: tableName)
+            ))
         }
 
         /// Compiling each dependent object's body catches what the `ALTER`s do not refuse. Measured:
@@ -252,6 +287,31 @@ public enum SQLiteTableRebuildPlanner {
             )
         }
 
+        /// Checked after a retype as well as after a key change. Measured: copying a child's TEXT '007' into an INTEGER
+        /// column stores 7, which no longer matches a parent's TEXT '007', and the copy runs with enforcement off so
+        /// nothing else would notice. A retyped parent column breaks the keys of other tables the same way.
+        let concerned: [String] = if respecification.retypesAColumn {
+            [tableName] + context.referencingTables
+        } else {
+            respecification.touchesForeignKeys ? [tableName] : []
+        }
+        let keyTables = concerned.filter { table in
+            !context.uncheckableTables.contains(table) || (table == tableName && respecification.touchesForeignKeys)
+        }
+        let unchecked = concerned.filter { !keyTables.contains($0) }
+        if !unchecked.isEmpty {
+            caveats.append(String(
+                format: String(
+                    localized: """
+                        SQLite can't check the foreign keys of %@, because one of them points at columns that aren't \
+                        unique. Rows there may no longer match after this change.
+                        """
+                ),
+                unchecked.joined(separator: ", ")
+            ))
+        }
+
+        let temporary = SQLiteRebuildScript.literal(temporaryName(for: tableName))
         return PluginColumnReorderPlan(
             statements: statements,
             prologue: ["PRAGMA foreign_keys = off"],
@@ -259,22 +319,52 @@ public enum SQLiteTableRebuildPlanner {
                 "PRAGMA legacy_alter_table = \(context.legacyAlterTableWasOn ? "on" : "off")",
                 "PRAGMA foreign_keys = \(context.foreignKeysWereOn ? "on" : "off")"
             ],
+            compensation: [],
             isTransactional: true,
             cost: .tableRebuild,
             caveats: caveats,
             isRunnable: isRunnable,
-            /// Checked after a retype as well as after a key change. Measured: copying a child's
-            /// TEXT '007' into an INTEGER column stores 7, which no longer matches a parent's TEXT
-            /// '007', and the copy runs with enforcement off so nothing else would notice.
-            verifications: respecification.touchesForeignKeys || respecification.retypesAColumn
-                ? [foreignKeyCheck(on: quotedOriginal)]
-                : []
+            verifications: keyTables.map { foreignKeyCheck(on: SQLiteTableDDL.quote($0)) },
+            rebuildScript: SQLiteRebuildScript(
+                keepsTransaction: isRunnable,
+                createIndex: createIndex,
+                copyIndex: copyIndex,
+                dropIndex: dropIndex,
+                nameTaken: "SELECT count(*), 0 FROM sqlite_master WHERE name = \(temporary) COLLATE NOCASE",
+                unchanged: context.stored.map { unchanged($0, tableName: tableName) },
+                sameKeys: respecification.retypesAColumn
+                    ? sameKeys(context.referencingTables, tableName: tableName) : nil,
+                rows: "SELECT (SELECT count(*) FROM \(quotedTemporary)), (SELECT count(*) FROM \(quotedOriginal))",
+                notes: notes,
+                keyTables: keyTables,
+                keepsKeys: !respecification.touchesForeignKeys,
+                neededBy: context.neededBy
+            )
         )
+    }
+
+    // The app compares a fingerprint before it runs the plan. A script can be run much later.
+    private static func unchanged(_ stored: [StoredObject], tableName: String) -> String {
+        let list = stored.map { SQLiteRebuildScript.literal($0.sql) }.joined(separator: ", ")
+        return """
+            SELECT sum(CASE WHEN sql IN (\(list)) THEN 1 ELSE -1 END), \(stored.count) FROM sqlite_master \
+            WHERE tbl_name = \(SQLiteRebuildScript.literal(tableName)) COLLATE NOCASE AND sql IS NOT NULL
+            """
+    }
+
+    // Only the tables that pointed here when the script was written have their keys checked after a new type.
+    private static func sameKeys(_ referencing: [String], tableName: String) -> String {
+        let known = ([tableName] + referencing).map(SQLiteRebuildScript.literal).joined(separator: ", ")
+        return """
+            SELECT count(*), 0 FROM sqlite_master m, pragma_foreign_key_list(m.name, 'main') f \
+            WHERE m.type = 'table' AND f."table" = \(SQLiteRebuildScript.literal(tableName)) COLLATE NOCASE \
+            AND m.name COLLATE NOCASE NOT IN (\(known))
+            """
     }
 
     private static func foreignKeyCheck(on quotedTable: String) -> PluginPlanVerification {
         PluginPlanVerification(
-            sql: "PRAGMA foreign_key_check(\(quotedTable))",
+            sql: foreignKeyCheckSQL(on: quotedTable),
             failureMessageFormat: String(
                 localized: """
                     %lld rows do not match the foreign keys this change asks for, so nothing was \
@@ -284,33 +374,50 @@ public enum SQLiteTableRebuildPlanner {
         )
     }
 
+    private static func foreignKeyCheckSQL(on quotedTable: String) -> String {
+        "PRAGMA foreign_key_check(\(quotedTable))"
+    }
+
     /// The name the rebuilt table is created under before it takes the original's place.
     public static func temporaryName(for tableName: String) -> String {
-        "\(tableName)_tablepro_rebuild"
+        "_tablepro_rebuild_\(tableName)"
     }
 
     internal static func escapeLiteral(_ value: String) -> String {
         PluginSQLQuoting.stringLiteralBody(value)
     }
 
-    /// Whether the copy names `rowid`, which every rowid table needs and no other table can accept.
+    /// The name the copy gives the rowid, which every rowid table needs and no other table can accept.
     ///
     /// Named even when the table has an `INTEGER PRIMARY KEY`, which *is* the rowid and would carry
     /// it anyway. Measured on 3.54: naming both writes the same value twice and is accepted, while
     /// deciding not to name it cannot be done safely, because `INTEGER PRIMARY KEY DESC` is **not**
     /// an alias (its rowid runs independently) and `PRAGMA table_xinfo` reports it identically to
     /// one that is. Skipping the copy on that table renumbers every row.
-    private static func carriesRowid(
+    private static func rowidName(
         context: Context,
         respecified: SQLiteRespecifiedTable,
         respecification: PluginTableRespecification
-    ) -> Bool {
-        guard SQLiteTableDDL.isRowidTable(context.parsed) else { return false }
+    ) -> String? {
+        guard SQLiteTableDDL.isRowidTable(context.parsed) else { return nil }
         /// A column the save *adds* under one of these names shadows the alias in the new table just
         /// as an existing one does, so it counts here too.
-        let names = respecified.carriedColumns.flatMap { [$0.name, $0.sourceName] }
+        let taken = respecified.carriedColumns.flatMap { [$0.name, $0.sourceName] }
             + respecification.addedColumns.map(\.name)
-        return !names.contains { rowidAliases.contains($0.uppercased()) }
+        return rowidNames.first { name in !taken.contains { $0.lowercased() == name } }
+    }
+
+    // INT PRIMARY KEY is a column of its own and INTEGER PRIMARY KEY is the rowid, unless DESC follows it.
+    private static func columnThatBecomesTheRowid(from old: SQLiteTableDDL.Parsed, to createTableSQL: String) -> String? {
+        guard let new = SQLiteTableDDL.parse(createTableSQL: createTableSQL),
+              let column = SQLiteTableDDL.rowidAliasColumn(new), SQLiteTableDDL.rowidAliasColumn(old) == nil,
+              let entry = new.entries.first(where: { $0.columnName?.lowercased() == column.lowercased() })
+        else { return nil }
+        let keywords = SQLiteTokenizer.tokenize(entry.text).map(\.keyword)
+        let descending = zip(keywords, zip(keywords.dropFirst(), keywords.dropFirst(2))).contains { first, rest in
+            first == "PRIMARY" && rest.0 == "KEY" && rest.1 == "DESC"
+        }
+        return descending ? nil : column
     }
 }
 
@@ -344,12 +451,16 @@ public extension SQLiteTableRebuildPlanner {
         // The indexes and triggers `DROP TABLE` takes with it; an auto-index has no `sql` and comes back with the table.
         // SQLite stores a trailing open comment as written, which would swallow the next statement of the script.
         let stored = try await execute("""
-            SELECT sql FROM sqlite_master
+            SELECT type, name, sql FROM sqlite_master
             WHERE tbl_name = '\(literal)' AND type IN ('index', 'trigger') AND sql IS NOT NULL
             ORDER BY type, name
-            """).rows.compactMap { $0[safe: 0]?.asText }
-        guard !stored.contains(where: SQLiteSQLScanner.endsOpen) else { return nil }
-        let dependents = stored.map { SQLiteSQLScanner.endsInLineComment($0) ? $0 + "\n" : $0 }
+            """).rows.compactMap { row -> StoredObject? in
+            guard let type = row[safe: 0]?.asText, let name = row[safe: 1]?.asText, let sql = row[safe: 2]?.asText
+            else { return nil }
+            return StoredObject(type: type, name: name, sql: sql)
+        }
+        guard !stored.contains(where: { SQLiteSQLScanner.endsOpen($0.sql) }) else { return nil }
+        let dependents = stored.map { SQLiteSQLScanner.endsInLineComment($0.sql) ? $0.sql + "\n" : $0.sql }
 
         var highWaterMark: Int64?
         if createSQL.uppercased().contains("AUTOINCREMENT") {
@@ -364,7 +475,7 @@ public extension SQLiteTableRebuildPlanner {
         let legacyAlterTableWasOn = (try await execute("PRAGMA legacy_alter_table")
             .rows.first?[safe: 0]?.asText).map { $0 == "1" || $0.lowercased() == "true" } ?? false
 
-        return Context(
+        var context = Context(
             parsed: parsed,
             copyableColumns: copyable,
             dependentObjectSQL: dependents,
@@ -373,6 +484,61 @@ public extension SQLiteTableRebuildPlanner {
             legacyAlterTableWasOn: legacyAlterTableWasOn,
             dependentValidationSQL: try await dependentValidationSQL(execute: execute)
         )
+        context.stored = [StoredObject(type: "table", name: tableName, sql: createSQL)] + stored
+        (context.referencingTables, context.neededBy) = try await uses(of: tableName, execute: execute)
+        for table in [tableName] + context.referencingTables where await !canCheckKeys(of: table, execute: execute) {
+            context.uncheckableTables.insert(table)
+        }
+        return context
+    }
+
+    // EXPLAIN compiles the check, which is where it fails, and reads no rows.
+    private static func canCheckKeys(
+        of table: String,
+        execute: (String) async throws -> PluginQueryResult
+    ) async -> Bool {
+        do {
+            _ = try await execute("EXPLAIN " + foreignKeyCheckSQL(on: SQLiteTableDDL.quote(table)))
+            return true
+        } catch {
+            return !error.localizedDescription.contains("foreign key mismatch")
+        }
+    }
+
+    // The tables whose foreign keys point here, and everything a DROP TABLE would delete from or break while the keys
+    // are on. Names are matched in the stored text, so a view that only uses the word counts too.
+    private static func uses(
+        of tableName: String,
+        execute: (String) async throws -> PluginQueryResult
+    ) async throws -> (referencing: [String], neededBy: [String]) {
+        func isTable(_ name: String) -> Bool { name.lowercased() == tableName.lowercased() }
+        let rows = try await execute("""
+            SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name
+            """).rows
+        var referencing: [String] = []
+        var neededBy: [String] = []
+        for row in rows {
+            guard let type = row[safe: 0]?.asText, let name = row[safe: 1]?.asText,
+                  let owner = row[safe: 2]?.asText, let sql = row[safe: 3]?.asText, !isTable(owner) else { continue }
+            let tokens = SQLiteTokenizer.tokenize(sql)
+            switch type {
+            case "table":
+                guard zip(tokens, tokens.dropFirst()).contains(where: { $0.keyword == "REFERENCES" && isTable($1.text) })
+                else { continue }
+                referencing.append(name)
+                let keys = try await execute("PRAGMA foreign_key_list(\(SQLiteTableDDL.quote(name)))").rows
+                let deletes = keys.contains { key in
+                    guard let parent = key[safe: 2]?.asText, isTable(parent) else { return false }
+                    return ["CASCADE", "SET NULL", "SET DEFAULT"].contains(key[safe: 6]?.asText?.uppercased())
+                }
+                if deletes { neededBy.append("table \(name)") }
+            case "view", "trigger":
+                if tokens.contains(where: { isTable($0.text) }) { neededBy.append("\(type) \(name)") }
+            default:
+                continue
+            }
+        }
+        return (referencing, neededBy)
     }
 
     /// One statement per dependent object that compiles its body without running it.
