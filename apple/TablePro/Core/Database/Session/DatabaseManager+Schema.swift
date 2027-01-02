@@ -48,7 +48,9 @@ extension DatabaseManager {
         let route = schemaChangeRoute(for: scope)
         let statements = script.statements
 
-        let request = Self.schemaChangeAuthorizationRequest(statements, databaseType: databaseType, scope: scope)
+        let request = Self.schemaChangeAuthorizationRequest(
+            statements, databaseType: databaseType, scope: scope, note: script.warning
+        )
         let schemaKind = request.kind
         if let denial = await gate.authorize(request).denialError {
             throw denial
@@ -174,7 +176,8 @@ extension DatabaseManager {
     nonisolated static func schemaChangeAuthorizationRequest(
         _ statements: [SchemaStatement],
         databaseType: DatabaseType,
-        scope: DatabaseScope
+        scope: DatabaseScope,
+        note: String? = nil
     ) -> OperationRequest {
         let combinedSQL = statements.map(\.sql).joined(separator: "\n")
         return OperationRequest(
@@ -184,7 +187,8 @@ extension DatabaseManager {
             kind: schemaOperationKind(for: statements, combinedSQL: combinedSQL, databaseType: databaseType),
             caller: .userInterface,
             capabilities: .interactiveUser,
-            operationDescription: String(localized: "Apply Schema Changes")
+            operationDescription: String(localized: "Apply Schema Changes"),
+            note: note
         )
     }
 

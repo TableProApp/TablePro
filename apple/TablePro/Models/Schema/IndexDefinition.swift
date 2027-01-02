@@ -190,6 +190,13 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
         catalogPredicate = nil
     }
 
+    // For a server that reads `DESC` and keeps every key ascending.
+    mutating func dropKeyOrder() {
+        guard !descendingColumns.isEmpty else { return }
+        descendingColumns = []
+        catalogKeys = nil
+    }
+
     /// The column names the table must have for this index: its key columns that are not expressions,
     /// then its `INCLUDE` columns.
     var referencedColumnNames: [String] {

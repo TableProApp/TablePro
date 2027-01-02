@@ -80,6 +80,16 @@ internal struct TableStructureSnapshot: Hashable {
         return copy
     }
 
+    internal var hasDescendingKeys: Bool { indexes.contains { !$0.isPrimary && !$0.descendingColumns.isEmpty } }
+
+    internal func droppingKeyOrder() -> TableStructureSnapshot {
+        var copy = self
+        for index in copy.indexes.indices {
+            copy.indexes[index].dropKeyOrder()
+        }
+        return copy
+    }
+
     internal func droppingUnreadableColumns() -> TableStructureSnapshot {
         var copy = self
         copy.columns = columns.filter(\.isReadable)

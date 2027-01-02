@@ -368,6 +368,7 @@ extension SQLReviewSheet {
             statements: state.previewStatements,
             databaseType: state.databaseType,
             changes: state.previewChanges,
+            warning: state.previewWarning,
             failure: state.previewFailure,
             failureTitle: String(localized: "Couldn't Build the Statements"),
             primaryAction: state.previewFailure == nil ? save : nil
