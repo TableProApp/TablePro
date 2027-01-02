@@ -226,6 +226,11 @@ pub(crate) async fn lists_every_table(
     flavour: MySqlFlavour,
     scope: &ObjectScope,
 ) -> Result<bool, DriverError> {
+    // StarRocks grants are its own RBAC, which SHOW GRANTS does not print in this form, so the list may miss a
+    // table the login cannot read.
+    if flavour.is_starrocks() {
+        return Ok(false);
+    }
     let schema = match scope {
         ObjectScope::DefaultSchema => catalog_rows(connection, flavour, "SELECT DATABASE()", "DATABASE", &[])
             .await?
@@ -257,6 +262,10 @@ pub(crate) async fn hides_parts_of(
     dialect: &MySqlDialect,
     table: &TableRef,
 ) -> Result<bool, DriverError> {
+    // StarRocks grants are its own RBAC, not read here, so a table may hide parts the login cannot see.
+    if dialect.flavour().is_starrocks() {
+        return Ok(true);
+    }
     let printed = printed_columns(&show_create(connection, dialect, table).await?);
     let listed = fetch_columns(connection, dialect.flavour(), table).await?.len();
     Ok(listed < printed)

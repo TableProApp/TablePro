@@ -265,6 +265,20 @@ async fn starrocks_full_surface() {
             .map(|s| format!("{} sets", s.len())),
     );
 
+    // StarRocks does not claim to list every table, and a table is treated as hiding parts, so compare never
+    // drops what the login could not see.
+    assert!(
+        !connection
+            .lists_every_table(&ObjectScope::Schema(DB.to_owned()), within(CALL))
+            .await
+            .expect("lists_every_table"),
+        "StarRocks does not list every table"
+    );
+    assert!(
+        connection.hides_parts_of(&pk, within(CALL)).await.expect("hides_parts_of"),
+        "StarRocks is treated as hiding parts of a table"
+    );
+
     note(
         &mut fail,
         "query_bound kinds (int/text/date/decimal/null/array/json)",
