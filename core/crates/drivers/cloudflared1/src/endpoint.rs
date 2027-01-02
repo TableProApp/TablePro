@@ -5,10 +5,11 @@ use serde_json::Value as Json;
 use tablepro_core::{ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, TimeoutPhase, Value};
 use tablepro_net::http::{HttpRoute, RequestStage};
 use tablepro_net::tls::CertificateRequests;
+use tablepro_sqlite_dialect::reports_changes;
 
 use crate::client::D1Client;
-use crate::value::decode;
-use crate::wire::RawResult;
+use crate::value::{LargeNumber, decode};
+use crate::wire::{QueryBody, RawResult};
 
 /// Everything needed to reach one D1 database.
 pub(crate) struct D1Endpoint {
@@ -25,19 +26,23 @@ pub(crate) struct D1Statement {
     pub changes: u64,
 }
 
-impl From<RawResult> for D1Statement {
-    fn from(raw: RawResult) -> Self {
+impl D1Statement {
+    fn new(raw: RawResult, large: LargeNumber) -> Self {
         Self {
             columns: raw.results.columns,
             rows: raw
                 .results
                 .rows
                 .into_iter()
-                .map(|row| row.into_iter().map(decode).collect())
+                .map(|row| row.into_iter().map(|cell| decode(cell, large)).collect())
                 .collect(),
             changes: raw.meta.changes,
         }
     }
+}
+
+fn own_changes(count: &RawResult) -> Option<u64> {
+    count.results.rows.first()?.first()?.as_u64()
 }
 
 impl D1Endpoint {
@@ -60,19 +65,37 @@ impl D1Endpoint {
         &self.liveness
     }
 
-    /// One statement to the API, its single result decoded.
+    /// One statement to the API, its single result decoded. A write is
+    /// counted by the rows it changed itself, not those of its triggers.
     pub(crate) async fn query_one(
         &self,
         stage: RequestStage,
         sql: &str,
         params: &[Json],
+        large: LargeNumber,
     ) -> Result<D1Statement, DriverError> {
-        let results = self.client.query(stage, sql, params).await?;
-        let first = results
-            .into_iter()
+        let writes = reports_changes(sql);
+        let results = if writes {
+            let count = QueryBody {
+                sql: "SELECT changes()",
+                params: &[],
+            };
+            self.client.batch(stage, &[QueryBody { sql, params }, count]).await?
+        } else {
+            self.client.query(stage, sql, params).await?
+        };
+        let mut results = results.into_iter();
+        let mut first = results
             .next()
             .ok_or_else(|| DriverError::Protocol("the server answered no statement".to_owned()))?;
-        Ok(D1Statement::from(first))
+        // A `WITH` that only reads changes nothing and leaves `changes()`
+        // at an earlier statement's count.
+        if first.meta.changes > 0
+            && let Some(own) = results.next().as_ref().and_then(own_changes)
+        {
+            first.meta.changes = own;
+        }
+        Ok(D1Statement::new(first, large))
     }
 
     /// The first request is where a refused token or a failed handshake
@@ -115,7 +138,7 @@ impl D1Endpoint {
 
     /// The one value of a query.
     async fn ask(&self, stage: RequestStage, sql: &str) -> Result<Value, DriverError> {
-        let statement = self.query_one(stage, sql, &[]).await?;
+        let statement = self.query_one(stage, sql, &[], LargeNumber::Unmarked).await?;
         statement
             .rows
             .into_iter()

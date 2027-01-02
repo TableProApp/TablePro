@@ -1,8 +1,8 @@
 use tablepro_core::column::{ColumnInfo, ColumnKind, ColumnType, SqlExpression};
 use tablepro_core::ddl::DdlDialect;
 use tablepro_core::dialect::{
-    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LikeCase, LikeForm, LiteralError,
-    Placeholder, SqlDialect,
+    BindError, BindTarget, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection, LikeCase, LikeForm,
+    LiteralError, Placeholder, SqlDialect,
 };
 use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
@@ -15,7 +15,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::Value;
 
-use crate::catalog::{SqliteVersion, declared_column_type};
+use crate::catalog::{SqliteVersion, declared_column_type, may_store_integers};
 
 /// How SQLite spells SQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +121,19 @@ impl SqlDialect for SqliteDialect {
             }
             BindTarget::Column(column) => column_param(value, column)?,
         };
-        Ok(Placeholder::bound("?", BoundParam::new(value, param_type)?))
+        let marker = match self.host {
+            SqliteHost::D1 if is_i64(&value) => D1_INTEGER_MARKER,
+            _ => "?",
+        };
+        Ok(Placeholder::bound(marker, BoundParam::new(value, param_type)?))
+    }
+
+    fn projection(&self, column: &ColumnInfo) -> String {
+        let name = self.quote_identifier(&column.name);
+        if self.host != SqliteHost::D1 || !may_store_integers(&column.column_type.name) {
+            return name;
+        }
+        format!("{} AS {name}", exact_in_json(&name))
     }
 
     fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
@@ -199,11 +211,15 @@ impl SqlDialect for SqliteDialect {
 
     fn engine_row_id(&self, id: EngineRowId) -> Option<String> {
         match id {
-            EngineRowId::SqliteRowid => Some(format!(
-                "{} AS {}",
-                self.engine_row_id_column(EngineRowIdPart::SqliteRowid)?,
-                self.quote_identifier(EngineRowIdPart::SqliteRowid.projection_alias())
-            )),
+            EngineRowId::SqliteRowid => {
+                let rowid = self.engine_row_id_column(EngineRowIdPart::SqliteRowid)?;
+                let value = match self.host {
+                    SqliteHost::D1 => exact_in_json(&rowid),
+                    _ => rowid,
+                };
+                let alias = self.quote_identifier(EngineRowIdPart::SqliteRowid.projection_alias());
+                Some(format!("{value} AS {alias}"))
+            }
             EngineRowId::PostgresCtid | EngineRowId::PostgresTableoidCtid | EngineRowId::OracleRowid => None,
         }
     }
@@ -231,12 +247,56 @@ impl SqlDialect for SqliteDialect {
         SqlGrammar::Sqlite.history_recording(sql)
     }
 
+    /// D1 takes 100 parameters in a statement.
+    fn insert_batch_limits(&self) -> InsertBatchLimits {
+        match self.host {
+            SqliteHost::D1 => InsertBatchLimits {
+                rows: 100,
+                params: 100,
+                ..InsertBatchLimits::DEFAULT
+            },
+            _ => InsertBatchLimits::DEFAULT,
+        }
+    }
+
     fn ddl(&self) -> Option<&dyn DdlDialect> {
         Some(self)
     }
 
     fn dump(&self) -> Option<&dyn DumpDialect> {
         Some(self)
+    }
+}
+
+/// The integers a double holds without rounding.
+const MAX_EXACT_IN_JSON: i64 = (1 << 53) - 1;
+
+/// D1 binds every JSON number as a real, so an integer is turned back into
+/// one. The plus takes the cast's affinity away: with it, a text '5' in an
+/// untyped column would equal the integer 5.
+const D1_INTEGER_MARKER: &str = "+CAST(? AS INTEGER)";
+
+/// What stands before the digits of an integer `exact_in_json` sent as
+/// text. Digits alone would read as a text value.
+pub const D1_LARGE_INTEGER_PREFIX: &str = "tablepro:int64:";
+
+/// D1 answers in JSON, whose numbers are doubles, so it rounds an integer
+/// past 2^53. Such a one is asked for as marked text.
+fn exact_in_json(column: &str) -> String {
+    format!(
+        "CASE WHEN typeof({column}) = 'integer' AND {column} NOT BETWEEN -{MAX_EXACT_IN_JSON} AND {MAX_EXACT_IN_JSON} \
+         THEN '{D1_LARGE_INTEGER_PREFIX}' || {column} ELSE {column} END"
+    )
+}
+
+/// Whether the value is an integer SQLite can store. CAST would cut a
+/// larger one to the nearest it can.
+fn is_i64(value: &Value) -> bool {
+    match value {
+        Value::Bool(_) | Value::Int32(_) | Value::Int(_) => true,
+        Value::UInt(value) => i64::try_from(*value).is_ok(),
+        Value::WideInt(value) => value.to_i128().is_some_and(|wide| i64::try_from(wide).is_ok()),
+        _ => false,
     }
 }
 
@@ -396,6 +456,50 @@ mod tests {
             typed_other.param.map(|param| param.value().clone()),
             Some(Value::Text("kept".to_owned()))
         );
+    }
+
+    #[test]
+    fn d1_binds_an_integer_as_an_integer_and_nothing_else_differently() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+        let untyped = column("", false);
+        let marker = |value| {
+            d1.placeholder(0, value, BindTarget::Column(&untyped))
+                .expect("a placeholder")
+                .sql
+        };
+
+        assert_eq!(marker(Value::Int(9_007_199_254_740_993)), "+CAST(? AS INTEGER)");
+        assert_eq!(marker(Value::Bool(true)), "+CAST(? AS INTEGER)");
+        assert_eq!(marker(Value::UInt(u64::MAX)), "?", "a cast would cut it to i64::MAX");
+        assert_eq!(marker(Value::Float64(5.0)), "?");
+        assert_eq!(marker(Value::Text("5".to_owned())), "?");
+        assert_eq!(
+            dialect()
+                .placeholder(0, Value::Int(5), BindTarget::Column(&untyped))
+                .expect("a placeholder")
+                .sql,
+            "?"
+        );
+    }
+
+    #[test]
+    fn d1_marks_a_large_integer_where_a_column_can_hold_one() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+
+        for declared in ["INTEGER", "NUMERIC", ""] {
+            let projection = d1.projection(&column(declared, false));
+            assert!(
+                projection.contains("THEN 'tablepro:int64:' || \"c\""),
+                "{declared}: {projection}"
+            );
+            assert!(projection.ends_with("END AS \"c\""), "{declared}: {projection}");
+        }
+        assert_eq!(d1.projection(&column("TEXT", false)), "\"c\"");
+        assert_eq!(d1.projection(&column("REAL", false)), "\"c\"");
+        assert_eq!(dialect().projection(&column("INTEGER", false)), "\"c\"");
+
+        let rowid = d1.engine_row_id(EngineRowId::SqliteRowid).expect("a row id");
+        assert!(rowid.contains("THEN 'tablepro:int64:' || \"rowid\""), "{rowid}");
     }
 
     #[test]

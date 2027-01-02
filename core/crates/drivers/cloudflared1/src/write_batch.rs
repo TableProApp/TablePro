@@ -17,7 +17,7 @@ use tablepro_sqlite_dialect::reports_changes;
 use crate::endpoint::D1Endpoint;
 use crate::errors::is_statement_failure;
 use crate::read::count;
-use crate::value::encode_params;
+use crate::value::{LargeNumber, encode_params};
 
 pub(crate) async fn run(
     endpoint: &D1Endpoint,
@@ -94,7 +94,12 @@ async fn prove(
 /// Run one statement to its end and give back the rows it changed.
 async fn execute(endpoint: &D1Endpoint, statement: &Statement) -> Result<u64, DriverError> {
     let result = endpoint
-        .query_one(RequestStage::Statement, statement.sql(), &encode_params(statement)?)
+        .query_one(
+            RequestStage::Statement,
+            statement.sql(),
+            &encode_params(statement)?,
+            LargeNumber::Unmarked,
+        )
         .await?;
     Ok(result.changes)
 }

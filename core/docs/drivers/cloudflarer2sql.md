@@ -1,5 +1,7 @@
 # Cloudflare R2 SQL
 
+Cloudflare now calls it Basin SQL. The driver keeps the id it had.
+
 Driver id `cloudflarer2sql`, crate `core/crates/drivers/cloudflarer2sql`. It speaks the R2 SQL query API over HTTPS, on a hyper-util client whose connector dials through the transport and whose TLS is hyper-rustls with the driver's own rustls config, the same stack the ClickHouse and libSQL drivers use. There is no client crate: R2 SQL has no Rust SDK on crates.io, and its wire format is one JSON request and one JSON reply. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 R2 SQL answers read-only queries against Apache Iceberg tables held in an R2 bucket's data catalog. The engine has no writes, no DDL, no transactions, no foreign keys and no bound parameters, and one reply carries at most 10,000 rows.
@@ -21,7 +23,7 @@ The connect dialog labels these Username, Password and Database until the core g
 
 HTTP has no login and no long-lived session:
 
-- Every request is one `POST` to `https://api.sql.cloudflarestorage.com:443/api/v1/accounts/{account}/r2-sql/query/{bucket}`, with `Content-Type: application/json`, `Accept: application/json` and the bearer token, carrying `{"query": "..."}`.
+- Every request is one `POST` to `https://api.sql.cloudflarestorage.com:443/api/v1/accounts/{account}/basin-sql/query/{bucket}`, with `Content-Type: application/json`, `Accept: application/json` and the bearer token, carrying `{"query": "..."}`.
 - hyper keeps idle connections for 10 s. The URL names only the service, for the `Host` header and the TLS name, so an SSH forward never needs a DNS lookup of a name only the far side can resolve.
 - A redirect is never followed, so the token cannot leak to another host.
 - The connect is the first request, `SHOW NAMESPACES`, within the connect and login timeouts together. R2 SQL names no server version, so it only has to answer. A refused token or a failed handshake shows up there.
@@ -77,4 +79,13 @@ R2 SQL's grammar is Apache DataFusion's, close to PostgreSQL: double-quoted iden
 
 ## Tests
 
-The unit tests cover the wire decode, the type map, the catalog parse, the error map, the dialect and the result build. R2 SQL has no local server and no Docker image, so there is no integration suite; the conformance suites need a real Cloudflare account with an R2 bucket and a token.
+The unit tests cover the wire decode, the type map, the catalog parse, the error map, the dialect and the result build.
+
+There is no local server and no Docker image, so `tests/integration` runs against a real bucket and is ignored without one. It checks a refused token, the namespaces and tables, a missing table, and that `DROP` and `INSERT` are refused:
+
+```sh
+TABLEPRO_R2SQL_ACCOUNT=… TABLEPRO_R2SQL_BUCKET=… TABLEPRO_R2SQL_TOKEN=… \
+  cargo test -p tablepro-driver-cloudflarer2sql --test integration -- --ignored
+```
+
+Not checked against a live table yet: each column type, paging with `OFFSET`, filters, the plan `EXPLAIN` returns, and a result past 500 rows, where Cloudflare documents a default `LIMIT` of 500.

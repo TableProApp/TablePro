@@ -8,6 +8,7 @@ use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client as HyperClient;
 use hyper_util::rt::TokioExecutor;
 use secrecy::ExposeSecret;
+use serde::Serialize;
 use serde_json::Value as Json;
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
@@ -16,7 +17,7 @@ use tablepro_net::http::{HttpRoute, RequestStage, TransportConnector, network_er
 use tablepro_net::tls::{CertificateRequests, build_client_config};
 
 use crate::errors::api_error;
-use crate::wire::{Envelope, QueryBody, RawResult};
+use crate::wire::{BatchBody, Envelope, QueryBody, RawResult};
 
 /// A connection kept longer may be one a proxy between has let go, and a
 /// request on it would wait for an answer that never comes.
@@ -90,7 +91,20 @@ impl D1Client {
         sql: &str,
         params: &[Json],
     ) -> Result<Vec<RawResult>, DriverError> {
-        let response = self.send(stage, &QueryBody { sql, params }).await?;
+        self.answer(stage, &QueryBody { sql, params }).await
+    }
+
+    /// Several statements in one request, one result for each.
+    pub(crate) async fn batch(
+        &self,
+        stage: RequestStage,
+        batch: &[QueryBody<'_>],
+    ) -> Result<Vec<RawResult>, DriverError> {
+        self.answer(stage, &BatchBody { batch }).await
+    }
+
+    async fn answer(&self, stage: RequestStage, body: &impl Serialize) -> Result<Vec<RawResult>, DriverError> {
+        let response = self.send(stage, body).await?;
         let status = response.status();
         let bytes = collected(response, stage).await?;
         if status != StatusCode::OK {
@@ -104,7 +118,7 @@ impl D1Client {
         Ok(envelope.results())
     }
 
-    async fn send(&self, stage: RequestStage, body: &QueryBody<'_>) -> Result<Response<Incoming>, DriverError> {
+    async fn send(&self, stage: RequestStage, body: &impl Serialize) -> Result<Response<Incoming>, DriverError> {
         let body = serde_json::to_vec(body)
             .map_err(|error| DriverError::Protocol(format!("a request could not be written: {error}")))?;
         let request = Request::builder()

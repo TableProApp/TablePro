@@ -1,8 +1,10 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use tablepro_core::value::UndecodableReason;
 use tablepro_core::{
-    DriverError, ErrorCategory, ReadEmitter, ResultEvent, ResultSink, RowLimit, RunOptions, UserSql, deadline_elapsed,
+    DriverError, ErrorCategory, ReadEmitter, ResultEvent, ResultSink, RowLimit, RunOptions, ServerNotice, UserSql,
+    Value, deadline_elapsed,
 };
 use tablepro_net::http::RequestStage;
 use tablepro_sqlite_dialect::{reports_changes, split_statements};
@@ -12,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::endpoint::D1Endpoint;
 use crate::read::pending;
 use crate::read_only;
+use crate::value::LargeNumber;
 
 /// Why a run stopped before its statements did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,8 +97,11 @@ impl EditorRun {
         }
         let result = self
             .stop
-            .or(self.endpoint.query_one(RequestStage::Statement, statement, &[]))
+            .or(self
+                .endpoint
+                .query_one(RequestStage::Statement, statement, &[], LargeNumber::Unmarked))
             .await?;
+        let rounded = rounded_notice(&result.columns, &result.rows);
         let mut columns = pending(result.columns);
         if columns.is_empty() {
             let rows_affected = reports_changes(statement).then_some(result.changes);
@@ -123,6 +129,53 @@ impl EditorRun {
             emitter.send(ResultEvent::RowLimitReached { retained }).await?;
         }
         emitter.finish_with(past_limit).await?;
+        if let Some(notice) = rounded {
+            emitter.send(ResultEvent::Notice(notice)).await?;
+        }
         Ok(())
+    }
+}
+
+/// Says why a cell of the result can't be read: D1 rounded its number.
+fn rounded_notice(columns: &[String], rows: &[Vec<Value>]) -> Option<ServerNotice> {
+    let is_rounded =
+        |cell: &Value| matches!(cell, Value::Undecodable(why) if why.reason == UndecodableReason::OutOfRange);
+    let names: Vec<&str> = columns
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| rows.iter().any(|row| row.get(*index).is_some_and(is_rounded)))
+        .map(|(_, name)| name.as_str())
+        .collect();
+    let first = names.first()?;
+    Some(ServerNotice {
+        severity: "WARNING".to_owned(),
+        message: format!(
+            "D1 rounds whole numbers past 9007199254740991, so the ones in {} are not shown. \
+             CAST({first} AS TEXT) shows such a number whole.",
+            names.join(", ")
+        ),
+        code: None,
+        unit: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::value::UndecodedValue;
+
+    use super::*;
+
+    #[test]
+    fn a_rounded_number_is_explained_and_an_exact_one_is_not() {
+        let columns = ["id".to_owned(), "total".to_owned()];
+        let rounded = Value::Undecodable(Box::new(UndecodedValue {
+            type_name: "INTEGER".to_owned(),
+            reason: UndecodableReason::OutOfRange,
+        }));
+
+        let notice = rounded_notice(&columns, &[vec![Value::Int(1), rounded]]).expect("a notice");
+        assert!(notice.message.contains("the ones in total are"), "{}", notice.message);
+        assert!(notice.message.contains("CAST(total AS TEXT)"), "{}", notice.message);
+        assert!(rounded_notice(&columns, &[vec![Value::Int(1), Value::Null]]).is_none());
     }
 }

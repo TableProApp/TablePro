@@ -9,7 +9,7 @@ use tablepro_sqlite_dialect::{PendingColumns, split_statements};
 
 use crate::endpoint::{D1Endpoint, D1Statement};
 use crate::read_only;
-use crate::value::encode_params;
+use crate::value::{LargeNumber, encode_params};
 
 pub(crate) fn pending(columns: Vec<String>) -> PendingColumns {
     // `/raw` names no declared type, so the columns resolve from the first
@@ -28,7 +28,12 @@ pub(crate) async fn collect(
     limit: RowLimit,
 ) -> Result<QueryResult, DriverError> {
     let result = endpoint
-        .query_one(RequestStage::Statement, statement.sql(), &encode_params(statement)?)
+        .query_one(
+            RequestStage::Statement,
+            statement.sql(),
+            &encode_params(statement)?,
+            LargeNumber::Marked,
+        )
         .await?;
     let mut columns = pending(result.columns);
     let mut rows = result.rows;
@@ -65,7 +70,12 @@ pub(crate) async fn stream_bound(
     sink: &mut dyn ResultSink,
 ) -> Result<(), DriverError> {
     let result = endpoint
-        .query_one(RequestStage::Statement, statement.sql(), &encode_params(statement)?)
+        .query_one(
+            RequestStage::Statement,
+            statement.sql(),
+            &encode_params(statement)?,
+            LargeNumber::Marked,
+        )
         .await?;
     emit(result, Some(limit), sink).await.map(|_| ())
 }
@@ -77,8 +87,12 @@ pub(crate) async fn stream_read(
     read: &ReadStatement,
     sink: &mut dyn ResultSink,
 ) -> Result<StreamSummary, DriverError> {
-    let (sql, args) = match read {
-        ReadStatement::Generated(statement) => (statement.sql().to_owned(), encode_params(statement)?),
+    let (sql, args, large) = match read {
+        ReadStatement::Generated(statement) => (
+            statement.sql().to_owned(),
+            encode_params(statement)?,
+            LargeNumber::Marked,
+        ),
         ReadStatement::User(sql) => {
             let statements = split_statements(sql.as_str());
             let [statement] = statements[..] else {
@@ -88,10 +102,10 @@ pub(crate) async fn stream_read(
                 )));
             };
             read_only::ensure_read(statement)?;
-            (statement.to_owned(), Vec::new())
+            (statement.to_owned(), Vec::new(), LargeNumber::Unmarked)
         }
     };
-    let result = endpoint.query_one(RequestStage::Statement, &sql, &args).await?;
+    let result = endpoint.query_one(RequestStage::Statement, &sql, &args, large).await?;
     emit(result, None, sink).await.map(StreamSummary::new)
 }
 

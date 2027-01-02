@@ -8413,6 +8413,7 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
+ "tablepro-test-support",
  "tokio",
  "tokio-util",
  "tracing",

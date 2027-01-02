@@ -6,7 +6,7 @@ use tablepro_net::http::RequestStage;
 use tablepro_sqlite_dialect::{CatalogQuery, CatalogReader, CatalogRow, RowVisitor};
 
 use crate::endpoint::D1Endpoint;
-use crate::value::catalog_param;
+use crate::value::{LargeNumber, catalog_param};
 
 /// Runs the shared catalog queries, one request each.
 ///
@@ -28,7 +28,10 @@ impl CatalogReader for D1Catalog {
     async fn read(&mut self, query: CatalogQuery, visit: RowVisitor<'_>) -> Result<(), DriverError> {
         let CatalogQuery { sql, params } = query;
         let args: Vec<_> = params.into_iter().map(catalog_param).collect();
-        let statement = self.endpoint.query_one(RequestStage::Statement, &sql, &args).await?;
+        let statement = self
+            .endpoint
+            .query_one(RequestStage::Statement, &sql, &args, LargeNumber::Unmarked)
+            .await?;
         let names = statement.columns;
         for values in statement.rows {
             visit(&NamedRow { names: &names, values })?;

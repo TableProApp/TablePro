@@ -17,21 +17,35 @@ pub(crate) fn is_statement_failure(error: &DriverError) -> bool {
 pub(crate) fn api_error(status: StatusCode, envelope: Envelope) -> DriverError {
     let first = envelope.errors.into_iter().next();
     let message = first.as_ref().map_or_else(|| status.to_string(), message);
-    let diagnostics = diagnostics(&message);
+    let mut diagnostics = diagnostics(&message);
+    if first.is_some_and(|error| names_no_database(&error)) {
+        diagnostics.hint = Some("The database is the ID Cloudflare shows for it, not its name.".to_owned());
+    }
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => DriverError::auth(Some(diagnostics)),
         _ => DriverError::reported(diagnostics),
     }
 }
 
-/// D1 wraps a SQLite error as ``D1_ERROR: `...` ``.
+/// The answer to a database given by its name, which is no UUID.
+fn names_no_database(error: &ApiError) -> bool {
+    error.message.contains("databaseId") && error.message.contains("Invalid uuid")
+}
+
+/// SQLite's own message. D1 puts `D1_ERROR: ` before it, or the result
+/// code after it, as in
+/// `UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)`.
 fn message(error: &ApiError) -> String {
-    error
-        .message
-        .strip_prefix("D1_ERROR: ")
-        .unwrap_or(&error.message)
-        .trim()
-        .to_owned()
+    let message = error.message.strip_prefix("D1_ERROR: ").unwrap_or(&error.message);
+    let message = message
+        .rsplit_once(" (extended: SQLITE_")
+        .map_or(message, |(before, _)| before);
+    match message.rsplit_once(": SQLITE_") {
+        Some((before, code)) if code.chars().all(|c| c.is_ascii_uppercase() || c == '_') => before,
+        _ => message,
+    }
+    .trim()
+    .to_owned()
 }
 
 /// D1's numeric code has no `ServerCode` of its own yet, so the reason is
@@ -62,6 +76,37 @@ mod tests {
             panic!("{error:?}");
         };
         assert_eq!(diagnostics.message, "no such table: t");
+    }
+
+    #[test]
+    fn a_sql_error_loses_its_result_code() {
+        let message = |text: &str| {
+            message(&ApiError {
+                message: text.to_owned(),
+            })
+        };
+
+        assert_eq!(message("no such table: t: SQLITE_ERROR"), "no such table: t");
+        assert_eq!(
+            message("UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"),
+            "UNIQUE constraint failed: t.id"
+        );
+        assert_eq!(message("no such column: SQLITE_x"), "no such column: SQLITE_x");
+    }
+
+    #[test]
+    fn a_database_given_by_name_is_told_to_use_the_id() {
+        let error = api_error(
+            StatusCode::BAD_REQUEST,
+            body(
+                r#"{"success":false,"errors":[{"code":7400,"message":"Invalid property: databaseId => Invalid uuid"}]}"#,
+            ),
+        );
+
+        let DriverError::Server(diagnostics) = &error else {
+            panic!("{error:?}");
+        };
+        assert!(diagnostics.hint.as_deref().is_some_and(|hint| hint.contains("ID")));
     }
 
     #[test]
