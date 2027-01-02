@@ -13,9 +13,10 @@ use secrecy::SecretString;
 use tablepro_core::admin::ProcessList;
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::dml::{build_delete, build_insert, build_update};
+use tablepro_core::dml::{BuildSqlError, build_delete, build_insert, build_update};
 use tablepro_core::edit::CellInput;
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter, operators_for};
+use tablepro_core::import::{ImportColumn, plan_import};
 use tablepro_core::meta::{ObjectScope, RowIdentity};
 use tablepro_core::save::{ChangeSet, RowChange, plan_save};
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
@@ -1136,9 +1137,14 @@ async fn guard_refuses_a_same_key_insert(connection: &dyn Connection, dialect: &
         changes: vec![row(1, "first"), row(1, "second")],
     };
     let plan = plan_save(dialect, &pk, &cols, &pk_id, &both).expect("plan same-key inserts");
+    let outcome = connection.write_batch(&plan.batch, within(CALL)).await;
     assert!(
-        connection.write_batch(&plan.batch, within(CALL)).await.is_err(),
-        "the second same-key insert is refused"
+        matches!(
+            &outcome,
+            Err(DriverError::PartiallyApplied { applied: 1, source, .. })
+                if matches!(source.as_ref(), DriverError::RowGuardFailed { expected: 0, actual: 1, .. })
+        ),
+        "the first same-key insert lands and the second is refused by its guard: {outcome:?}"
     );
     let got = rows(connection, &format!("SELECT v FROM {GDB}.pk WHERE id = 1")).await;
     assert_eq!(text(&got[0][0]), "first", "the first row stands");
@@ -1208,9 +1214,17 @@ async fn guard_probes_a_default_key(connection: &dyn Connection, dialect: &dyn S
         .await
         .expect("first default-region insert");
     let plan = plan_save(dialect, &def, &cols, &def_id, &insert("second")).expect("plan second");
+    let outcome = connection.write_batch(&plan.batch, within(CALL)).await;
     assert!(
-        connection.write_batch(&plan.batch, within(CALL)).await.is_err(),
-        "the second insert through the default key is refused"
+        matches!(
+            &outcome,
+            Err(DriverError::RowGuardFailed {
+                expected: 0,
+                actual: 1,
+                ..
+            })
+        ),
+        "the second insert through the default key is refused by its guard: {outcome:?}"
     );
     let got = rows(
         connection,
@@ -1220,9 +1234,95 @@ async fn guard_probes_a_default_key(connection: &dyn Connection, dialect: &dyn S
     assert_eq!(text(&got[0][0]), "first", "the default-key row is not overwritten");
 }
 
-// An insert is guarded by its whole key, even across one batch: two rows with the same key do not overwrite each
-// other, a delete and an insert of one key run in order, and a key column left to a literal default is probed by
-// that default.
+async fn guard_skips_an_auto_increment_key(connection: &dyn Connection, dialect: &dyn SqlDialect) {
+    let ai = TableRef::new(Some(GDB.to_owned()), "ai");
+    let ai_id = RowIdentity::UniqueKey {
+        columns: vec!["id".to_owned()],
+    };
+    let cols = connection.fetch_columns(&ai, within(CALL)).await.expect("ai columns");
+    // StarRocks leaves EXTRA empty, so the auto-increment id reads with no default and is not probed; the server
+    // fills it, and two rows that leave it out both land.
+    let insert = |v: &str| ChangeSet {
+        changes: vec![RowChange::Insert {
+            cells: vec![CellInput::Default, CellInput::Value(Value::Text(v.to_owned()))],
+        }],
+    };
+    let plan = plan_save(dialect, &ai, &cols, &ai_id, &insert("one")).expect("plan one");
+    assert!(
+        plan.batch.steps[0].guard.probe().is_none(),
+        "an insert that leaves out the auto-increment key is not probed"
+    );
+    connection
+        .write_batch(&plan.batch, within(CALL))
+        .await
+        .expect("first auto-increment insert");
+    let plan = plan_save(dialect, &ai, &cols, &ai_id, &insert("two")).expect("plan two");
+    connection
+        .write_batch(&plan.batch, within(CALL))
+        .await
+        .expect("second auto-increment insert");
+    assert_eq!(
+        count(connection, &format!("SELECT count(*) FROM {GDB}.ai")).await,
+        2,
+        "both auto-increment rows landed"
+    );
+}
+
+async fn guard_refuses_a_server_computed_key(connection: &dyn Connection, dialect: &dyn SqlDialect) {
+    let tok = TableRef::new(Some(GDB.to_owned()), "tok_key");
+    let tok_id = RowIdentity::UniqueKey {
+        columns: vec!["tok".to_owned()],
+    };
+    let cols = connection
+        .fetch_columns(&tok, within(CALL))
+        .await
+        .expect("tok_key columns");
+    // The key's default is uuid(), which the server computes; the probe cannot name it, so the save is refused
+    // rather than probed for the literal text "uuid()".
+    let insert = ChangeSet {
+        changes: vec![RowChange::Insert {
+            cells: vec![CellInput::Default, CellInput::Value(Value::Text("v".to_owned()))],
+        }],
+    };
+    let outcome = plan_save(dialect, &tok, &cols, &tok_id, &insert);
+    assert!(
+        matches!(outcome, Err(BuildSqlError::ServerComputedValue { .. })),
+        "a uuid() key default is refused, not probed as text: {outcome:?}"
+    );
+}
+
+async fn guard_imports_a_key_left_to_its_default(connection: &dyn Connection, dialect: &dyn SqlDialect) {
+    let imp = TableRef::new(Some(GDB.to_owned()), "imp");
+    let definition = connection
+        .fetch_table_definition(&imp, within(CALL))
+        .await
+        .expect("imp definition");
+    let columns: Vec<ImportColumn> = definition.columns.iter().map(ImportColumn::from_definition).collect();
+    // The file writes only v; region is the key and falls to its "eu" default, so both rows probe the same key
+    // and the second is refused instead of overwriting the first without a word.
+    let file_rows = vec![
+        vec![CellInput::Default, CellInput::Value(Value::Text("first".to_owned()))],
+        vec![CellInput::Default, CellInput::Value(Value::Text("second".to_owned()))],
+    ];
+    let plan = plan_import(dialect, &imp, &columns, file_rows).expect("import plan");
+    let outcome = connection.write_batch(&plan.batch, within(CALL)).await;
+    assert!(
+        matches!(
+            &outcome,
+            Err(DriverError::PartiallyApplied { applied: 1, source, .. })
+                if matches!(source.as_ref(), DriverError::RowGuardFailed { expected: 0, actual: 1, .. })
+        ),
+        "the import's second defaulted-key row is refused, the first stands: {outcome:?}"
+    );
+    let got = rows(connection, &format!("SELECT v FROM {GDB}.imp WHERE region = 'eu'")).await;
+    assert_eq!(got.len(), 1, "only the first import row landed");
+    assert_eq!(text(&got[0][0]), "first", "the first import row is not overwritten");
+}
+
+// An insert is guarded by its whole key, even across one batch and on an import: two rows with the same key do not
+// overwrite each other, a delete and an insert of one key run in order, a key column left to a literal default is
+// probed by that default, an auto-increment key is left unprobed for the server to fill, and a key whose default
+// the server computes is refused.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires a running starrocks/allin1 on 9030"]
 async fn starrocks_guards_inserts_by_their_full_key() {
@@ -1244,6 +1344,18 @@ async fn starrocks_guards_inserts_by_their_full_key() {
             "CREATE TABLE {GDB}.def (region VARCHAR(20) NOT NULL DEFAULT \"eu\", id INT NOT NULL, v VARCHAR(50)) \
              PRIMARY KEY(region, id) DISTRIBUTED BY HASH(region, id) PROPERTIES(\"replication_num\"=\"1\")"
         ),
+        format!(
+            "CREATE TABLE {GDB}.ai (id BIGINT NOT NULL AUTO_INCREMENT, v VARCHAR(50)) \
+             PRIMARY KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {GDB}.tok_key (tok VARCHAR(64) NOT NULL DEFAULT (uuid()), v VARCHAR(50)) \
+             PRIMARY KEY(tok) DISTRIBUTED BY HASH(tok) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {GDB}.imp (region VARCHAR(20) NOT NULL DEFAULT \"eu\", v VARCHAR(50)) \
+             PRIMARY KEY(region) DISTRIBUTED BY HASH(region) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
     ] {
         let (summary, _) = run(editor.as_ref(), &sql).await;
         assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
@@ -1252,6 +1364,9 @@ async fn starrocks_guards_inserts_by_their_full_key() {
     guard_refuses_a_same_key_insert(connection.as_ref(), dialect).await;
     guard_runs_a_delete_then_reinsert(connection.as_ref(), dialect).await;
     guard_probes_a_default_key(connection.as_ref(), dialect).await;
+    guard_skips_an_auto_increment_key(connection.as_ref(), dialect).await;
+    guard_refuses_a_server_computed_key(connection.as_ref(), dialect).await;
+    guard_imports_a_key_left_to_its_default(connection.as_ref(), dialect).await;
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {GDB}")).await;
     connection.close().await.expect("close");
