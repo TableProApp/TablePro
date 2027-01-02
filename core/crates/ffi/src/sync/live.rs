@@ -484,6 +484,7 @@ impl SyncService {
     }
 }
 
-#[cfg(test)]
+// Its vault key exists only with debug assertions.
+#[cfg(all(test, debug_assertions))]
 #[path = "live_tests.rs"]
 mod tests;
