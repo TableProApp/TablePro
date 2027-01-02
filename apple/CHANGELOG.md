@@ -9,6 +9,14 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
+## [0.93.2](https://github.com/TableProApp/TablePro/releases/tag/v0.93.2) - 2027-01-02 [CRITICAL]
+
+### Fixed
+
+- Since 0.21.0, Cloudflare D1 showed whole numbers above 9007199254740992 rounded, and an edit could reach another row. ([#5934](https://github.com/TableProApp/TablePro/pull/5934))
+- Comments in SQL on StarRocks and Doris connections were read by MySQL's rules. ([#5938](https://github.com/TableProApp/TablePro/pull/5938))
+
+
 ## [0.93.1](https://github.com/TableProApp/TablePro/releases/tag/v0.93.1) - 2026-12-30
 
 ### Fixed
