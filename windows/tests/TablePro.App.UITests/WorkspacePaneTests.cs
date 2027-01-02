@@ -124,6 +124,85 @@ public sealed partial class ShellTests
         app.Chord(() => editor.Properties.HasKeyboardFocus.ValueOrDefault, VirtualKeyShort.F6);
     }
 
+    // The pane would take it along.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void HidingTheObjectPaneFromTheMenuLeavesTheKeyboardOutOfIt(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Album", app.Find("ObjectTree"));
+        app.Click(app.Find("ObjectFilter"), () => HoldsKeyboard(app, "ObjectFilter"));
+
+        app.Chord(() => app.TryFindMenuItem("Objects") is { IsEnabled: true }, VirtualKeyShort.ALT, VirtualKeyShort.KEY_V);
+        app.Chord(() => app.TryFindMenuItem("Objects") is null, VirtualKeyShort.KEY_O);
+
+        AssertPaneShows(app, false);
+        Assert.True(Retry.WhileFalse(
+            () => AppSession.Holds(() => app.Find("ViewMenu").Properties.HasKeyboardFocus.ValueOrDefault),
+            AppSession.Wait).Success);
+    }
+
+    // By letter and by mouse: the menu may close before or after its command runs.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void HidingTheFilterBarFromTheMenuGivesTheKeyboardToTheRows(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.Click(app.FindByName("Track", app.Find("ObjectTree")), () => app.TryFind("TableStatus") is not null);
+        bool IsOpen() => app.TryFindMenuItem("Filter rows") is { IsEnabled: true };
+        bool IsHidden() => app.TryFindMenuItem("Filter rows") is null
+            && app.TryFind("FilterValue0") is null or { IsOffscreen: true };
+        void ShowTheBar()
+        {
+            app.Find("FilterButton").Patterns.Toggle.Pattern.Toggle();
+            app.Click(
+                app.Find("FilterValue0"),
+                () => AppSession.Holds(() => app.Find("FilterValue0").Properties.HasKeyboardFocus.ValueOrDefault));
+        }
+
+        void AssertTheRowsHaveIt() => Assert.True(Retry.WhileFalse(
+            () => AppSession.Holds(() => app.Find("ResultsGrid").Properties.HasKeyboardFocus.ValueOrDefault),
+            AppSession.Wait).Success);
+
+        ShowTheBar();
+        app.Chord(IsOpen, VirtualKeyShort.ALT, VirtualKeyShort.KEY_Q);
+        app.Chord(IsHidden, VirtualKeyShort.KEY_F);
+        AssertTheRowsHaveIt();
+
+        ShowTheBar();
+        app.Click(app.Find("QueryMenu"), IsOpen);
+        app.Click(app.FindMenuItem("Filter rows"), IsHidden);
+        AssertTheRowsHaveIt();
+    }
+
+    // Settings hides the tab strip, and what sits in it still looks able to take the keyboard.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ACommandThatHidesTheTabStripLeavesTheKeyboardSomewhere(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.Click(app.FindByName("Album", app.Find("ObjectTree")), () => app.TryFind("TableStatus") is not null);
+        var tab = app.Window.FindFirstDescendant(condition =>
+            condition.ByControlType(ControlType.TabItem).And(condition.ByName("Album")));
+        Assert.NotNull(tab);
+        tab.Focus();
+        Assert.True(Retry.WhileFalse(() => tab.Properties.HasKeyboardFocus.ValueOrDefault, AppSession.Wait).Success);
+
+        app.Chord(
+            () => app.TryFindMenuItem("Settings") is { IsEnabled: true }, VirtualKeyShort.ALT, VirtualKeyShort.KEY_F);
+        app.Chord(
+            () => app.TryFindMenuItem("Settings") is null && app.TryFind("SettingsPage") is not null,
+            VirtualKeyShort.KEY_S);
+
+        Assert.True(Retry.WhileFalse(
+            () => AppSession.Holds(() => app.Find("FileMenu").Properties.HasKeyboardFocus.ValueOrDefault)
+                || HoldsKeyboard(app, "SettingsPage"),
+            AppSession.Wait).Success);
+    }
+
     private static bool HoldsKeyboard(AppSession app, string automationId) =>
         AppSession.Holds(() => app.Find(automationId).FindAllDescendants()
             .Any(element => element.Properties.HasKeyboardFocus.ValueOrDefault));

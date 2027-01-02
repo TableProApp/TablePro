@@ -129,6 +129,30 @@ public sealed partial class ShellTests
         Assert.StartsWith("select\n", EditorLines(app), StringComparison.Ordinal);
     }
 
+    // Wrap text, since Format query puts the keyboard on the editor itself.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AMenuThatClosesGivesTheKeyboardBackToTheEditor(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        OpenSample(app);
+        app.TypeInto("Query 1", "select 1");
+        var editor = app.FindEditor("Query 1");
+        bool IsOpen() => app.TryFindMenuItem("Wrap text") is { IsEnabled: true };
+        bool IsBack() => app.TryFindMenuItem("Wrap text") is null && editor.Properties.HasKeyboardFocus.ValueOrDefault;
+
+        app.Chord(IsOpen, VirtualKeyShort.ALT, VirtualKeyShort.KEY_V);
+        app.Chord(IsBack, VirtualKeyShort.KEY_W);
+
+        app.Click(app.Find("ViewMenu"), IsOpen);
+        app.Click(app.FindMenuItem("Wrap text"), IsBack);
+
+        app.Chord(() => app.TryFindMenuItem("Format query") is not null, VirtualKeyShort.ALT, VirtualKeyShort.KEY_Q);
+        app.Chord(() => app.TryFindMenuItem("Server processes") is not null, VirtualKeyShort.LEFT);
+        app.Chord(IsOpen, VirtualKeyShort.LEFT);
+        app.Chord(IsBack, VirtualKeyShort.ESCAPE);
+    }
+
     [Theory]
     [MemberData(nameof(Themes))]
     public void FormatQueryReflowsTheSelectionAloneFromTheQueryMenu(string theme)

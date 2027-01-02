@@ -479,7 +479,8 @@ public sealed class QueryTabLiveTests
             Assert.Equal(new LiveNotice.Stopped("sync.not_found", HadJoined: true), tab.Live!.Notice);
         }
 
-        _teams.Calls.Teams = [.. _teams.Calls.Teams.Where(team => team.TeamId != QueryMoveFixture.Acme)];
+        var before = _teams.Calls.Teams;
+        _teams.Calls.Teams = [.. before.Where(team => team.TeamId != QueryMoveFixture.Acme)];
         _teams.Calls.LiveVaults.Clear();
         await _teams.Library.RefreshAsync();
         tab.FollowTeamQuery();
@@ -493,6 +494,12 @@ public sealed class QueryTabLiveTests
         Assert.Null(tab.Live.Session);
         Assert.False(tab.ShowsLiveBar);
         Assert.Equal("SELECT 33", _view.WholeText);
+
+        // Also for somebody who may only read from here on.
+        _teams.Calls.Teams = before;
+        await _teams.Library.RefreshAsync();
+        tab.FollowTeamQuery();
+        Assert.Null(tab.Live.Notice);
     }
 
     // Somebody who was taken out presses Edit together before the library was read again.

@@ -49,6 +49,7 @@ extension MainContentCoordinator {
             flushEditorText(forTab: tab.id)
             guard let held = tabManager.tabs.first(where: { $0.id == tab.id }),
                   let origin = held.content.teamOrigin else { continue }
+            if !teamLibrary.hasLost(origin.teamID) { liveQueries.vaultIsBack(for: tab.id) }
             if let session = liveQueries.session(for: tab.id) {
                 followLiveQuery(held, origin, session)
                 continue
