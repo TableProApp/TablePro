@@ -413,6 +413,7 @@ public sealed partial class TeamLibraryModel
             var conflicts = await calls.GetConflictsAsync().ConfigureAwait(true);
             var moves = await calls.GetQueryMovesAsync(owner).ConfigureAwait(true);
             var histories = await HistoriesAsync(calls, teams).ConfigureAwait(true);
+            var keptLiveTexts = await ReadKeptLiveTextsAsync(calls).ConfigureAwait(true);
             if (generation != _generation)
             {
                 return;
@@ -425,6 +426,8 @@ public sealed partial class TeamLibraryModel
             Unsent = unsent;
             _moves = moves;
             _histories = histories;
+            KeptLiveTexts = keptLiveTexts;
+            _liveVaults = [.. Teams.Select(team => team.TeamId).Where(vault => AllowsLiveEditing(calls, vault))];
             LoadFailure = null;
             if (read == _conflictReads)
             {
@@ -659,6 +662,7 @@ public sealed partial class TeamLibraryModel
         LoadFailure = null;
         ConflictFailure = null;
         ForgetKept();
+        ForgetLive();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -821,8 +825,12 @@ public sealed record TeamSignOutQuestion(
 {
     // With this computer's sync data for the account unreadable, no upload can run (the macOS app's stateUnreadable).
     public bool CanUpload => Names is not null
-        ? !AreLost
+        ? Names.Count > 0 && !AreLost
         : ListFailure is not ("sync.state.wrong_identity" or "sync.state.integrity");
+
+    // Queries edited together whose last text never reached the others, null when they could not be listed. No upload
+    // sends them: each goes out when its query is opened again.
+    public int? LiveTexts { get; init; } = 0;
 }
 
 // Sign out's part for Team Library (the macOS app's TeamLibrary.signOut): edits the teams have not taken are listed
@@ -860,7 +868,8 @@ public static class TeamSignOut
                 unlisted = error.Code;
             }
 
-            if (names is { Count: 0 })
+            var liveTexts = await CountLiveTextsAsync(calls).ConfigureAwait(true);
+            if (names is { Count: 0 } && liveTexts == 0)
             {
                 return true;
             }
@@ -881,12 +890,13 @@ public static class TeamSignOut
             }
 
             // An upload that went through but left edits behind says so.
-            if (uploaded && !lost && failure is null && names is not null)
+            if (uploaded && !lost && failure is null && names is { Count: > 0 })
             {
                 failure = "sync.team_library.not_pulled";
             }
 
-            switch (await ask(new TeamSignOutQuestion(names, failure, unlisted, lost)).ConfigureAwait(true))
+            switch (await ask(new TeamSignOutQuestion(names, failure, unlisted, lost) { LiveTexts = liveTexts })
+                .ConfigureAwait(true))
             {
                 case TeamSignOutAnswer.Upload:
                     uploaded = true;
@@ -907,6 +917,18 @@ public static class TeamSignOut
                 default:
                     return false;
             }
+        }
+    }
+
+    private static async Task<int?> CountLiveTextsAsync(ITeamCalls calls)
+    {
+        try
+        {
+            return (await calls.GetUnsentLiveTextsAsync().ConfigureAwait(true)).Count;
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            return null;
         }
     }
 

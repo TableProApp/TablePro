@@ -255,6 +255,26 @@ public final class SuggestionController: NSWindowController {
         }
     }
 
+    // MARK: - Edits From Elsewhere
+
+    func textWillShift(_ shift: PositionShift, in textView: TextViewController) {
+        guard model.activeTextView === textView, !model.textWillShift(shift) else { return }
+        close()
+    }
+
+    // An edit above the word can move its line on screen.
+    func textDidShift(in textView: TextViewController) {
+        guard model.activeTextView === textView, model.isPresented, popover == nil,
+              let caret = textView.textView.selectionManager.textSelections.first?.range.location,
+              let rect = textView.textView.layoutManager.rectForOffset(caret),
+              let parent = textView.view.window else { return }
+        constrainWindowToScreenEdges(
+            cursorRect: parent.convertToScreen(textView.textView.convert(rect, to: nil)),
+            font: textView.font,
+            editorFrame: parent.convertToScreen(textView.view.convert(textView.view.bounds, to: nil))
+        )
+    }
+
     // MARK: - Keyboard Event Monitoring
 
     private func setupEventMonitors() {

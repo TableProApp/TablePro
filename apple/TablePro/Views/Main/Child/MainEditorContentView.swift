@@ -21,6 +21,7 @@ struct MainEditorContentView: View {
     @ObservedObject var coordinator: MainContentCoordinator
 
     @ObservedObject var selectedEdits: SelectedTabEdits
+    @ObservedObject var liveQueries: LiveQueries
     @ObservedObject var catalogSnapshot: ConnectionCatalogSnapshot
     private var changeManager: DataChangeManager { selectedEdits.manager }
     let connection: DatabaseConnection
@@ -1133,8 +1134,11 @@ extension MainEditorContentView {
                 )
                 Divider()
             })
+        } else {
+            header = coordinator.liveHeader(forTab: tab)
         }
-        var footer: AnyView?
+        let liveBar = coordinator.liveFooter(forTab: tab)
+        var footer = liveBar
         if isParameterPanelVisible.wrappedValue && !parameters.wrappedValue.isEmpty {
             footer = AnyView(VStack(alignment: .leading, spacing: 0) {
                 Divider()
@@ -1143,6 +1147,7 @@ extension MainEditorContentView {
                     onRun: { coordinator.runFromParameterFields(onTab: tab.id) },
                     onDismiss: { isParameterPanelVisible.wrappedValue = false }
                 )
+                liveBar
             })
         }
         let tabId = tab.id
@@ -1193,7 +1198,9 @@ extension MainEditorContentView {
             },
             onShareQuery: { text in
                 coordinator.presentShareQuery(text, title: tab.title)
-            }
+            },
+            liveQueries: coordinator.liveQueries,
+            livePersonName: { coordinator.livePersonName($0) }
         )
         return QueryTabInput(
             pane: QueryEditorPaneInput(header: header, footer: footer, editor: editor),

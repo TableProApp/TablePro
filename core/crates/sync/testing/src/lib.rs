@@ -10,6 +10,8 @@ pub mod cloudkit;
 pub mod device_store;
 pub mod key_flows;
 pub mod legacy;
+#[cfg(debug_assertions)]
+pub mod live_alone;
 pub mod sealed;
 pub mod service;
 pub mod state;

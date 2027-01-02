@@ -5,6 +5,7 @@
 
 import AppKit
 import TableProEditorKit
+import TableProTextEngine
 
 // What a query tab leaves in the shared editor while another tab is shown. Every part is a place in `text`, so it
 // comes back only while the tab still holds that text.
@@ -29,6 +30,18 @@ final class EditorUndoHistories {
 
     func take(for tabId: UUID) -> EditorTabHistory? {
         entries.removeValue(forKey: tabId)
+    }
+
+    /// The tab's text changed through these while another tab was shown, and its places moved with it.
+    func move(_ tabId: UUID, to text: String, through shifts: [PositionShift]) {
+        guard let saved = entries[tabId] else { return }
+        entries[tabId] = EditorTabHistory(
+            text: text,
+            undo: nil,
+            vimMarks: nil,
+            selection: saved.selection.map { range in shifts.reduce(range) { $1.moved($0) } },
+            scrollPosition: saved.scrollPosition
+        )
     }
 
     func forget(_ tabId: UUID) {

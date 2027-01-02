@@ -78,12 +78,22 @@ public sealed partial class SqlEditor
         _completionHooked = true;
         _model.SelectionsChanged += (_, _) =>
         {
+            if (_model.IsApplyingRemote)
+            {
+                FollowCaret();
+                return;
+            }
             _completionTimer?.Stop();
             CancelCompletionRequest();
             FollowCaret();
         };
         Document.Changed += (_, change) =>
         {
+            if (_model.IsApplyingRemote)
+            {
+                FollowRemote(change);
+                return;
+            }
             CancelCompletionRequest();
             if (_unmatched is { } unmatched && change.Offset < unmatched.Start)
             {
@@ -269,6 +279,32 @@ public sealed partial class SqlEditor
         _completion = completion;
         _completionStart = start;
         Narrow(word);
+    }
+
+    // Somebody else's change leaves the list open unless it is in the word, and a list being read is read again.
+    private void FollowRemote(TextChange change)
+    {
+        if (_completionRequest is not null)
+        {
+            CancelCompletionRequest();
+            ScheduleCompletion();
+        }
+        if (_unmatched is { } unmatched)
+        {
+            _unmatched = change.Offset + change.RemovedLength <= unmatched.Start
+                ? (unmatched.Start + change.InsertedLength - change.RemovedLength, unmatched.Word)
+                : change.Offset <= unmatched.Start + unmatched.Word.Length ? null : unmatched;
+        }
+        if (_completionStart >= 0 && change.Offset <= _completionStart)
+        {
+            if (change.Offset + change.RemovedLength > _completionStart)
+            {
+                CloseCompletion();
+                return;
+            }
+            _completionStart += change.InsertedLength - change.RemovedLength;
+            _placedAt = null;
+        }
     }
 
     private void FollowCaret()

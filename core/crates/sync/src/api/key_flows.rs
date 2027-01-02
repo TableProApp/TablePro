@@ -1297,6 +1297,13 @@ pub struct HeldVaultKey {
 }
 
 impl HeldVaultKey {
+    // A record nobody verified, for a test outside this crate. No build that ships has it, whatever features it is given:
+    // the release profiles have no debug assertions.
+    #[cfg(all(feature = "fakes", debug_assertions))]
+    pub fn unverified(record: VersionRecord, key: ScopeKey) -> Self {
+        Self { record, key }
+    }
+
     pub fn version(&self) -> Version {
         self.record.key.version
     }

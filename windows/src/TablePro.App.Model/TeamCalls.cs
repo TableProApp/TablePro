@@ -3,7 +3,7 @@ using TablePro.Interop;
 namespace TablePro.App.Model;
 
 // The core's Team Library and team key calls as the team models make them, so each model is tested without the core.
-public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls, IVaultCalls, IItemHistoryCalls
+public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls, IVaultCalls, IItemHistoryCalls, ILiveCalls
 {
     // The owner the engine's sign-in binds Team Library to, null while there is no engine. A Team Library call takes the
     // owner the caller read under the sign-in it means, and another account's engine refuses it.

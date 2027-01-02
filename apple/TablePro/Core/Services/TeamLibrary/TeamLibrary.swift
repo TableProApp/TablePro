@@ -98,6 +98,10 @@ internal final class TeamLibrary: ObservableObject {
     @Published private(set) var editableTeamIDs: Set<String> = []
     // Of those, the ones that take a move now: nothing of theirs waits for a key, an approval or an update.
     @Published private(set) var moveTeams: [TeamLibraryTeam] = []
+    // The vaults whose queries this account can edit together with others.
+    @Published private(set) var liveVaultIDs: Set<String> = []
+    // What was typed with others in a vault this account lost, and never reached them.
+    @Published private(set) var keptLiveTexts: [UnsentLiveTextInfo] = []
     private(set) var ownedTeamIDs: Set<String> = []
     // What the account says before any team answers, so a restart offline knows it too.
     private var planTakesChanges = false
@@ -213,6 +217,11 @@ internal final class TeamLibrary: ObservableObject {
             && vaultScopes.contains { $0.id == destination.teamID }
     }
 
+    // Not while it isn't known: the library is read again after a sign-in, and a read can fail.
+    func hasLost(_ teamID: String) -> Bool {
+        isContentCurrent && !roles.keys.contains(teamID)
+    }
+
     func teamName(of teamID: String) -> String? {
         teamNames[teamID]
     }
@@ -232,6 +241,15 @@ internal final class TeamLibrary: ObservableObject {
         let value = try await call(engine, owner)
         guard session == shownSession else { throw TeamLibraryFailure.signedOut }
         return value
+    }
+
+    func liveEngine() async throws -> any LiveEditingEngine {
+        try await source.engine()
+    }
+
+    func discardLiveText(_ kept: UnsentLiveTextInfo) async throws {
+        try await source.engine().discardLiveText(vault: kept.vault, queryId: kept.queryId)
+        keptLiveTexts.removeAll { $0 == kept }
     }
 
     // A call on a vault's versions for the sign-in `vault` was opened in, whose answer is dropped once it ends.
@@ -315,6 +333,7 @@ internal final class TeamLibrary: ObservableObject {
             for vault in teams where vault.vaultOf != nil {
                 vaultKeys[vault.teamId] = try? await engine.vaultKey(vault: vault.teamId)
             }
+            let keptLiveTexts = (try? await engine.unsentLiveTexts())?.filter { $0.blocked != nil } ?? self.keptLiveTexts
             var history: [String: ItemHistoryAccessTag] = [:]
             for team in teams {
                 history[team.teamId] = (try? await engine.itemHistoryAccess(vault: team.teamId)) ?? self.history[team.teamId]
@@ -323,6 +342,9 @@ internal final class TeamLibrary: ObservableObject {
             if history != self.history {
                 self.history = history
             }
+            let liveVaultIDs = Set(teams.map(\.teamId).filter { (try? engine.canEditTogether(vault: $0)) == true })
+            if liveVaultIDs != self.liveVaultIDs { self.liveVaultIDs = liveVaultIDs }
+            if keptLiveTexts != self.keptLiveTexts { self.keptLiveTexts = keptLiveTexts }
             commit(
                 teams: teams,
                 statuses: statuses,
@@ -691,6 +713,17 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
+    // What was typed with others and never reached them. Nil when it could not be read.
+    func unsentLiveTextCount() async -> Int? {
+        guard owner != nil else { return 0 }
+        do {
+            return try await source.engine().unsentLiveTexts().count
+        } catch {
+            Self.logger.error("Listing the unsent live texts failed: \(error.publicLogShape, privacy: .public)")
+            return nil
+        }
+    }
+
     // Upload: one pass now. What the team has still not taken comes back, with why.
     func upload() async -> (unsent: Result<TeamLibraryUnsentEdits, TeamLibraryFailure>, failure: TeamLibraryFailure?) {
         var failure: TeamLibraryFailure?
@@ -901,6 +934,8 @@ internal final class TeamLibrary: ObservableObject {
         vaults = []
         vaultScopes = []
         ownedTeamIDs = []
+        liveVaultIDs = []
+        keptLiveTexts = []
         roles = [:]
         readFailure = nil
         unsentFailure = nil

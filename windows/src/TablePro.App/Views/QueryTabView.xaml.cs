@@ -23,7 +23,7 @@ internal sealed record AssistantRequest(AiAction Action, string Statement, strin
 // The editor over the run's results; the run, the close, the transaction and the result's edits are QueryTab's.
 public sealed partial class QueryTabView
     : UserControl, IPaneContent, IQueryTabView, IQueryFileView, IResultEditView, IShareSource, IExportSource,
-        IFileAccessSource, ITeamQueryView
+        IFileAccessSource, ITeamQueryView, ILiveQueryView
 {
     // In the order macOS lists them, after the editor's own commands.
     private static readonly AiAction[] EditorActions = [AiAction.Review, AiAction.Explain, AiAction.Optimize];
@@ -101,6 +101,7 @@ public sealed partial class QueryTabView
             teamQuery: teamQuery,
             teams: teamQuery is null ? null : workbench.TeamLibrary,
             teamView: this,
+            live: teamQuery is null ? null : LiveEditing(),
             stopsAtError: stopsAtError);
         Results.WrapsText = _model.WrapsText;
         Results.PendingEdits = () => _model.ResultEdits;
@@ -163,6 +164,7 @@ public sealed partial class QueryTabView
         if (teamQuery is not null)
         {
             FollowTeamLibrary();
+            FollowLiveEditing();
         }
     }
 
@@ -317,14 +319,19 @@ public sealed partial class QueryTabView
 
     public void FocusContent() => SqlText.Focus(FocusState.Programmatic);
 
-    IReadOnlyList<WindowPane> ITabContent.MorePanes => [new WindowPane(ResultsPart, Results.FocusContent)];
+    IReadOnlyList<WindowPane> ITabContent.MorePanes =>
+        [.. _model.PartsAfterTheEditor.Select(part => part == QueryTabPart.LiveBar
+            ? new WindowPane(LiveBar)
+            : new WindowPane(ResultsPart, Results.FocusContent))];
 
     public void Rename(string name) => _model.Rename(name);
 
     // Null with no statement at the caret, which the status line then says.
-    internal string? AssistantStatement()
+    internal string? AssistantStatement() => StatementHere()?.Text;
+
+    private TypedStatement? StatementHere()
     {
-        var statement = _model.AssistantStatement();
+        var statement = _model.StatementHere();
         if (statement is null)
         {
             StatusText.Text = Strings.Get("StatusNoStatement");
@@ -349,13 +356,15 @@ public sealed partial class QueryTabView
     internal async void ExplainPlan(ExplainVariant variant)
     {
         ArgumentNullException.ThrowIfNull(variant);
-        if (_closed || AssistantStatement() is not { } statement)
+        if (_closed || StatementHere() is not { } typed)
         {
             return;
         }
 
         // A plan that runs the statement, such as EXPLAIN ANALYZE or SQL Server's actual plan, writes what it writes.
-        if (!await _model.MayExplainAsync(_share.Session.GateExplain(statement, variant)).ConfigureAwait(true) || _closed)
+        var statement = typed.Text;
+        var gate = _share.Session.GateExplain(statement, variant);
+        if (!await _model.MayExplainAsync(typed, gate, variant.RunsStatement).ConfigureAwait(true) || _closed)
         {
             return;
         }

@@ -106,12 +106,14 @@ extension MainContentCoordinator {
         take(\.chartOptions, tabId)
         take(\.navigationHistories, tabId)
         editorUndoHistories.forget(tabId)
+        liveQueries.leave(tabId)
         releaseGridModel(forTab: tabId)
         releaseEdits(ofTab: tabId)
     }
 
     private var tabIdsHoldingState: Set<UUID> {
         var ids = tabsWithStagedPrincipals
+        ids.formUnion(liveQueries.tabIds)
         ids.formUnion(structureSessions.keys)
         ids.formUnion(structureKindRechecks.keys)
         ids.formUnion(createTableDrafts.keys)

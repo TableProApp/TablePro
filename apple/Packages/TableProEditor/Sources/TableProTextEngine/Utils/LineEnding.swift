@@ -63,6 +63,14 @@ public enum LineEnding: String, CaseIterable {
         }
     }
 
+    // By code unit: `\r\n` is one grapheme cluster, so a Character search for `\r` misses a text with CRLF only.
+    static func toLineFeeds(_ string: String) -> String {
+        guard (string as NSString).range(of: carriageReturn.rawValue).location != NSNotFound else { return string }
+        return string
+            .replacingOccurrences(of: carriageReturnLineFeed.rawValue, with: lineFeed.rawValue, options: .literal)
+            .replacingOccurrences(of: carriageReturn.rawValue, with: lineFeed.rawValue, options: .literal)
+    }
+
     /// The UTF-16 Length of the line ending.
     public var length: Int {
         rawValue.utf16.count

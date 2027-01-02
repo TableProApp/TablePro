@@ -73,6 +73,18 @@ internal extension HostedTabRouting {
         return nil
     }
 
+    // A query has one session in the app, and a restored window can have a second tab of it.
+    func revealSharedTab(of origin: LiveQueryOrigin, besides tabId: UUID) -> Bool {
+        for coordinator in allCoordinators() {
+            let match = coordinator.tabManager.tabs.first { tab in
+                guard tab.id != tabId, let other = tab.content.teamOrigin else { return false }
+                return other.teamID == origin.vaultID && other.id == origin.queryID && coordinator.liveQueries.isShared(tab.id)
+            }
+            if let match, reveal(coordinator, match.id) { return true }
+        }
+        return false
+    }
+
     /// Reveals the first tab of the connection that matches, trying the next one when a reveal
     /// fails, so a tab whose window has gone does not stop the search.
     @discardableResult

@@ -59,6 +59,10 @@ class MarkedTextManager {
         }
     }
 
+    func move(through shift: PositionShift) {
+        markedRanges = markedRanges.map(shift.moved)
+    }
+
     /// Finds any marked ranges for a line and returns them.
     /// - Parameter lineRange: The range of the line.
     /// - Returns: A `MarkedRange` struct with information about attributes and ranges. `nil` if there is no marked

@@ -222,6 +222,7 @@ public sealed partial class TeamKeysView : UserControl
             .. _workbench.TeamVaults.Teams.SelectMany(VaultRows),
             .. library.Kept.Select(kept =>
                 $"{kept.Scope}\t{library.IsCopied(kept)}\t{string.Join('\t', kept.Edits.Select(edit => edit.Item.Id))}"),
+            .. library.KeptLiveTexts.Select(kept => $"{kept.Vault}\t{kept.QueryId}\t{kept.Blocked}\t{kept.Text}"),
             .. _models.Values.SelectMany(model =>
                 model.ToRotate.Select(credential => _keyCards.CopyName(model.Team.Id, credential) ?? string.Empty)),
         ]);
@@ -262,6 +263,7 @@ public sealed partial class TeamKeysView : UserControl
         }
 
         AddKept();
+        AddKeptLiveTexts();
         AddVaults();
         if (_models.Count == 0 && !_workbench.TeamVaults.Teams.SelectMany(VaultRows).Any())
         {

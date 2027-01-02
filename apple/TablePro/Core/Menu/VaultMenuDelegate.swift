@@ -28,9 +28,17 @@ internal enum VaultMenuGroup {
 @MainActor
 internal final class VaultMenuDelegate: NSObject, NSMenuDelegate {
     private let vaults: @MainActor () -> TeamVaults
+    private let offersEditTogether: @MainActor () -> Bool
+    private let cursors: @MainActor () -> [LiveCursorTarget]
 
-    internal init(vaults: @escaping @MainActor () -> TeamVaults = { .shared }) {
+    internal init(
+        vaults: @escaping @MainActor () -> TeamVaults = { .shared },
+        offersEditTogether: @escaping @MainActor () -> Bool = { !TeamLibrary.shared.liveVaultIDs.isEmpty },
+        cursors: @escaping @MainActor () -> [LiveCursorTarget] = { VaultMenuDelegate.cursorsInFront() }
+    ) {
         self.vaults = vaults
+        self.offersEditTogether = offersEditTogether
+        self.cursors = cursors
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -42,6 +50,23 @@ internal final class VaultMenuDelegate: NSObject, NSMenuDelegate {
             keyEquivalent: ""
         )
         menu.addItem(new)
+        if offersEditTogether() {
+            menu.addItem(NSMenuItem(
+                title: String(localized: "Edit Together"),
+                action: #selector(MainSplitViewController.toggleEditTogether(_:)),
+                keyEquivalent: ""
+            ))
+            // The bar's own menu takes the keyboard only with Keyboard Navigation on.
+            for cursor in cursors() {
+                let item = NSMenuItem(
+                    title: String(format: String(localized: "Go to Cursor of %@"), cursor.name),
+                    action: #selector(MainSplitViewController.goToLiveCursor(_:)),
+                    keyEquivalent: ""
+                )
+                item.representedObject = cursor
+                menu.addItem(item)
+            }
+        }
         let offered = vaults.teams.filter { vaults.offersVaults($0.id) }
         guard !offered.isEmpty else { return }
         menu.addItem(.separator())
@@ -64,6 +89,11 @@ internal final class VaultMenuDelegate: NSObject, NSMenuDelegate {
         }
     }
 
+    private static func cursorsInFront() -> [LiveCursorTarget] {
+        let action = #selector(MainSplitViewController.toggleEditTogether(_:))
+        return (NSApp.target(forAction: action, to: nil, from: nil) as? MainSplitViewController)?.liveCursors ?? []
+    }
+
     // No row carries a key equivalent, so a keystroke never needs the list built.
     func menuHasKeyEquivalent(
         _ menu: NSMenu,
@@ -79,4 +109,9 @@ internal struct VaultMenuTarget: Equatable {
     let id: String
     let name: String
     let teamID: String
+}
+
+internal struct LiveCursorTarget: Equatable {
+    let person: LivePersonInfo
+    let name: String
 }
