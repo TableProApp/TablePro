@@ -98,7 +98,10 @@ pub(crate) async fn perform(
         WriteKind::RowChanges => Some(plan.settings.statement_timeout),
         WriteKind::SchemaChanges | WriteKind::DatabaseChanges => None,
     };
-    let begin = Preamble::new(Access::ReadWrite, statement_timeout, plan.settings.lock_timeout);
+    let mut begin = Preamble::new(Access::ReadWrite, statement_timeout, plan.settings.lock_timeout);
+    if plan.batch.kind == WriteKind::SchemaChanges {
+        begin = begin.with_plain_strings(plan.batch.steps.iter().map(|step| step.statement.sql()));
+    }
     let started = Instant::now();
     if let Err(error) = client.batch_execute(begin.sql()).await {
         let error = map_error(&error);

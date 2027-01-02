@@ -181,7 +181,7 @@ async fn reads_a_backslash_as_a_character(connection: &dyn Connection) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
-async fn a_backslash_in_a_filter_is_a_character_whatever_the_role_sets() {
+async fn a_backslash_in_a_filter_or_a_default_is_a_character_whatever_the_role_sets() {
     let fixture = start().await;
     let owner = connect(&fixture, false).await;
     reads_a_backslash_as_a_character(owner.as_ref()).await;
@@ -202,6 +202,20 @@ async fn a_backslash_in_a_filter_is_a_character_whatever_the_role_sets() {
     );
 
     reads_a_backslash_as_a_character(escaping.as_ref()).await;
+
+    setup(
+        escaping.as_ref(),
+        &[
+            "CREATE TABLE folders (id int)",
+            r"ALTER TABLE folders ADD COLUMN path text DEFAULT 'C:\temp'",
+            "INSERT INTO folders (id) VALUES (1)",
+        ],
+    )
+    .await;
+    assert_eq!(
+        scalar(escaping.as_ref(), "SELECT path FROM folders").await,
+        Value::Text(r"C:\temp".into())
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

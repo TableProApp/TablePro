@@ -88,10 +88,10 @@ impl Preamble {
         self
     }
 
-    // A typed filter was read with a backslash literal in `'...'`, which is the server's default. A role, a database or an
-    // earlier statement can turn that off, so a statement that holds one sets it for its own transaction.
-    pub(crate) fn with_plain_strings(mut self, sql: &str) -> Self {
-        if sql.contains('\\') {
+    // The app reads a typed filter, type and default with a backslash literal in `'...'`, which is the server's default.
+    // A role or a database can turn that off, so a transaction whose text holds one turns it on for itself.
+    pub(crate) fn with_plain_strings<'a>(mut self, statements: impl IntoIterator<Item = &'a str>) -> Self {
+        if statements.into_iter().any(|sql| sql.contains('\\')) {
             self.sql.push_str("; ");
             self.sql.push_str(PLAIN_STRINGS);
         }

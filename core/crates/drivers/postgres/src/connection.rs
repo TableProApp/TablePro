@@ -499,7 +499,7 @@ impl Connection for PgConnection {
         limit: RowLimit,
         options: CallOptions,
     ) -> Result<QueryResult, DriverError> {
-        let begin = self.read_preamble(&options).with_plain_strings(statement.sql());
+        let begin = self.read_preamble(&options).with_plain_strings([statement.sql()]);
         self.read_in(options, begin.clone(), query_bound_op(statement.clone(), limit, begin))
             .await
     }
@@ -514,7 +514,7 @@ impl Connection for PgConnection {
         sink: &mut dyn ResultSink,
         options: CallOptions,
     ) -> Result<(), DriverError> {
-        let begin = self.read_preamble(&options).with_plain_strings(statement.sql());
+        let begin = self.read_preamble(&options).with_plain_strings([statement.sql()]);
         let statement = statement.clone();
         bridged_sink(sink, |relay| {
             self.read_in(options, begin.clone(), stream_bound_op(statement, limit, begin, relay))
@@ -523,7 +523,7 @@ impl Connection for PgConnection {
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {
-        let begin = self.read_preamble(&options).with_plain_strings(statement.sql());
+        let begin = self.read_preamble(&options).with_plain_strings([statement.sql()]);
         self.read_in(options, begin, count_op(statement.clone())).await
     }
 
