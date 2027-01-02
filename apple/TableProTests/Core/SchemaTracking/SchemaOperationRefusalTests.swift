@@ -251,7 +251,7 @@ struct SchemaOperationRefusalTests {
         #expect(refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver())?.contains("ix ") == true)
     }
 
-    @Test("Another type drops PostgreSQL's operator class and options, and never a collation or MySQL's comment")
+    @Test("Another type goes without PostgreSQL's operator class and order, and is refused for everything else")
     func typeChangesKeepWhatFits() {
         func change(_ spelling: String) -> String? {
             let index = read(["a", "b"], spelling)
@@ -259,7 +259,9 @@ struct SchemaOperationRefusalTests {
             edited.type = .hash
             return refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver())
         }
-        #expect(change("USING btree (a text_ops, b) WITH (fillfactor='70')") == nil)
+        #expect(change("USING btree (a text_ops, b DESC NULLS LAST)") == nil)
+        #expect(change("USING btree (a text_ops, b) WITH (fillfactor='70')")?.contains(" WITH (fillfactor='70').") == true)
+        #expect(change("USING btree (a, b) SOMETHING new")?.contains(" SOMETHING new.") == true)
         #expect(change(#"USING btree (a COLLATE "C", b)"#)?.contains(#" COLLATE "C"."#) == true)
         #expect(change("(`a`, `b`) USING BTREE COMMENT 'x'")?.contains(" COMMENT 'x'.") == true)
     }
@@ -273,13 +275,6 @@ struct SchemaOperationRefusalTests {
         let old = index
         index.columns.append("qty")
         #expect(refusal(of: .modifyIndex(old: old, new: index), driver: RefusingDDLDriver()) == nil)
-    }
-
-    @Test("The review says what creating an index again can lose, only when an index changes")
-    func reviewWarnsAboutAChangedIndex() {
-        let old = read(["a"], "USING btree (a)")
-        #expect(StructureSavePlan.warning(for: [.modifyIndex(old: old, new: old)]) != nil)
-        #expect(StructureSavePlan.warning(for: [.addIndex(old), .deleteIndex(old)]) == nil)
     }
 
     @Test("An index edited in place and a dropped index reach the driver as their own operations")

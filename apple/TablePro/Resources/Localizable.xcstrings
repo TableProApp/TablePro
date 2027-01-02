@@ -233566,6 +233566,126 @@
         }
       }
     },
+    "Index %@ is created again without a comment or tablespace it had. If it was the table's replica identity, the table has none afterwards." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ est recréé sans son éventuel commentaire ni tablespace. S’il était l’identité de réplica de la table, celle-ci n’en a plus ensuite."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@이(가) 기존 주석이나 테이블스페이스 없이 다시 생성됩니다. 테이블의 복제 식별자(replica identity)였다면 이후 테이블에 식별자가 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi, varsa yorumu ve tablespace’i olmadan yeniden oluşturulur. Tablonun replica identity’siyse tabloda artık bir kimlik kalmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ được tạo lại mà không có chú thích hoặc tablespace đã có. Nếu nó là replica identity của bảng, bảng sẽ không còn replica identity."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新创建后没有原有的注释或表空间。如果它是表的副本标识 (replica identity)，之后表将没有副本标识。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新建立後沒有原有的註解或表空間。如果它是資料表的複本識別 (replica identity)，之後資料表將沒有複本識別。"
+          }
+        }
+      }
+    },
+    "Index %@ is created again without its comment, and visible if it was hidden." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ est recréé sans son commentaire, et visible s’il était masqué."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@이(가) 주석 없이 다시 생성되며, 숨겨져 있었다면 표시 상태가 됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi yorumu olmadan yeniden oluşturulur ve gizliyse görünür olur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ được tạo lại mà không có chú thích, và sẽ hiển thị nếu trước đó bị ẩn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新创建后没有注释，如果原先是隐藏的，则会变为可见。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新建立後沒有註解，如果原先是隱藏的，則會變為可見。"
+          }
+        }
+      }
+    },
+    "Index %@ is created again without options such as IGNORE_DUP_KEY, a fill factor or compression." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’index %@ est recréé sans ses options, comme IGNORE_DUP_KEY, le facteur de remplissage ou la compression."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인덱스 %@이(가) IGNORE_DUP_KEY, 채우기 비율, 압축 같은 옵션 없이 다시 생성됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indeksi IGNORE_DUP_KEY, doluluk oranı veya sıkıştırma gibi seçenekler olmadan yeniden oluşturulur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ mục %@ được tạo lại mà không có các tùy chọn như IGNORE_DUP_KEY, fill factor hoặc nén."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新创建后没有 IGNORE_DUP_KEY、填充因子或压缩等选项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引 %@ 重新建立後沒有 IGNORE_DUP_KEY、填滿因數或壓縮等選項。"
+          }
+        }
+      }
+    },
     "Index %@ matches %@ on the target but the names differ." : {
       "localizations" : {
         "en" : {
@@ -242945,6 +243065,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "即使每個欄位都縮短為前綴，其欄位仍超過此引擎可索引的 3,072 位元組。"
+          }
+        }
+      }
+    },
+    "Its comment isn't kept either. If the index was the table's replica identity, the table has none afterwards, and UPDATE and DELETE fail on a published table until you set one again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son commentaire n’est pas conservé non plus. Si l’index était l’identité de réplica de la table, celle-ci n’en a plus ensuite, et UPDATE et DELETE échouent sur une table publiée jusqu’à ce que vous en définissiez une."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주석도 유지되지 않습니다. 인덱스가 테이블의 복제 식별자(replica identity)였다면 이후 테이블에 식별자가 없으며, 다시 설정할 때까지 게시된 테이블에서 UPDATE와 DELETE가 실패합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yorumu da korunmaz. İndeks tablonun replica identity’siyse tabloda artık bir kimlik kalmaz ve yeniden ayarlayana kadar yayımlanan bir tabloda UPDATE ve DELETE başarısız olur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chú thích của chỉ mục cũng không được giữ lại. Nếu chỉ mục là replica identity của bảng, bảng sẽ không còn replica identity, và UPDATE, DELETE sẽ lỗi trên bảng đã publish cho đến khi bạn đặt lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其注释也不会保留。如果该索引是表的副本标识 (replica identity)，之后表将没有副本标识，在您重新设置之前，已发布的表上的 UPDATE 和 DELETE 会失败。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其註解也不會保留。如果該索引是資料表的複本識別 (replica identity)，之後資料表將沒有複本識別，在您重新設定之前，已發布的資料表上的 UPDATE 和 DELETE 會失敗。"
           }
         }
       }

@@ -85,6 +85,32 @@ internal struct SyncSafetyClassifier {
         }
     }
 
+    // What a compare doesn't read of an index, so the one it writes in its place doesn't have it.
+    internal func replacedIndexHazards(
+        for change: SchemaChange,
+        addedIndexes: Set<String>,
+        typeFamily: SQLTypeFamily
+    ) -> [SyncHazard] {
+        let name: String
+        switch change {
+        case .modifyIndex(let old, _): name = old.name
+        case .deleteIndex(let index) where addedIndexes.contains(index.name): name = index.name
+        default: return []
+        }
+        let format: String
+        switch typeFamily {
+        case .mysql:
+            format = String(localized: "Index %@ is created again without its comment, and visible if it was hidden.")
+        case .mssql:
+            format = String(localized: "Index %@ is created again without options such as IGNORE_DUP_KEY, a fill factor or compression.")
+        case .postgres:
+            format = String(localized: "Index %@ is created again without a comment or tablespace it had. If it was the table's replica identity, the table has none afterwards.")
+        default:
+            return []
+        }
+        return [SyncHazard(kind: .tableRebuild, severity: .warning, explanation: String(format: format, name))]
+    }
+
     internal func hazards(forDropping tableName: String) -> [SyncHazard] {
         [SyncHazard(
             kind: .dataLoss,

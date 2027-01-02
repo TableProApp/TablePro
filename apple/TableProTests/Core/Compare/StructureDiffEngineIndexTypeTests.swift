@@ -112,6 +112,21 @@ struct StructureDiffEngineIndexTypeTests {
         let outcome = StructureDiffEngine().indexChanges(source: source, target: target)
         #expect(outcome.changes.isEmpty)
         #expect(outcome.notes.count == 2)
+        let renamed = StructureDiffEngine().indexChanges(source: [source[0]], target: [target[0]])
+        #expect(renamed.changes.count == 2)
+    }
+
+    @Test("An index pairs with the one of its name before another takes it")
+    func namesPairFirst() {
+        let source = [Self.index("BTREE", ["a"], name: "i1"), Self.index("BTREE", ["a"], name: "i2")]
+        let outcome = StructureDiffEngine().indexChanges(source: source, target: [Self.index("BTREE", ["a"], name: "i2")])
+        #expect(outcome.notes.isEmpty)
+        #expect(outcome.changes.count == 1)
+        guard case .addIndex(let added)? = outcome.changes.first else {
+            Issue.record("i1 isn't added")
+            return
+        }
+        #expect(added.name == "i1")
     }
 
     @Test("Where NULL goes is a difference too, read from PostgreSQL's own text whatever schema it names")

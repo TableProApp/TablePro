@@ -87,17 +87,21 @@ internal extension StructureDiffEngine {
         let targetIndexes = target.filter { !$0.isPrimary }
 
         var remaining = targetIndexes
+        var matches: [UUID: EditableIndexDefinition] = [:]
+        for byName in [true, false] {
+            for index in sourceIndexes where matches[index.id] == nil {
+                guard let position = remaining.firstIndex(where: { pairs(index, $0, byName: byName) }) else { continue }
+                matches[index.id] = remaining.remove(at: position)
+            }
+        }
         var changes: [SchemaChange] = []
         var notes: [String] = []
 
         for index in sourceIndexes {
-            let position = remaining.firstIndex { options.matchKey($0.name) == options.matchKey(index.name) && sameIndex(index, $0) }
-                ?? remaining.firstIndex { sameIndex(index, $0) }
-            guard let position else {
+            guard let matched = matches[index.id] else {
                 changes.append(.addIndex(index.besideItsTable()))
                 continue
             }
-            let matched = remaining.remove(at: position)
             if index.hasUnreadFilter || matched.hasUnreadFilter {
                 notes.append(String(
                     format: String(localized: "The filter of index %@ could not be read, so it was not compared."),
@@ -116,10 +120,13 @@ internal extension StructureDiffEngine {
         return MemberOutcome(changes: changes, notes: notes)
     }
 
-    private func sameIndex(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
+    // A filter one login can't read pairs only with the index of its name, where nothing else says they are the same.
+    private func pairs(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition, byName: Bool) -> Bool {
+        if byName, options.matchKey(source.name) != options.matchKey(target.name) { return false }
         let bothFiltered = source.whereClause?.isEmpty == false && target.whereClause?.isEmpty == false
-        let comparesFilter = !bothFiltered || !(source.hasUnreadFilter || target.hasUnreadFilter)
-        return indexSignature(source, comparesFilter: comparesFilter) == indexSignature(target, comparesFilter: comparesFilter)
+        let filterUnread = bothFiltered && (source.hasUnreadFilter || target.hasUnreadFilter)
+        guard byName || !filterUnread else { return false }
+        return indexSignature(source, comparesFilter: !filterUnread) == indexSignature(target, comparesFilter: !filterUnread)
             && Self.agree(source.keyNullsOrder, target.keyNullsOrder)
     }
 

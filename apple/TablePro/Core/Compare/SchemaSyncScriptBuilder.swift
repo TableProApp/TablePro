@@ -150,9 +150,12 @@ internal struct SchemaSyncScriptBuilder {
         additionalHazards: (SchemaChange) -> [SyncHazard] = { _ in [] }
     ) throws -> [SyncStatement] {
         let generator = SchemaStatementGenerator(tableName: relation, schema: targetSchema, pluginDriver: targetDriver)
+        let addedIndexes = Set(changes.compactMap { if case .addIndex(let index) = $0 { index.name } else { nil } })
         var statements: [SyncStatement] = []
         for change in SchemaChangeOrdering.sorted(generator.replacingIndexesInOneStatement(changes)) {
-            let hazards = classifier.hazards(for: change, typeFamily: targetTypeFamily) + additionalHazards(change)
+            let hazards = classifier.hazards(for: change, typeFamily: targetTypeFamily)
+                + classifier.replacedIndexHazards(for: change, addedIndexes: addedIndexes, typeFamily: targetTypeFamily)
+                + additionalHazards(change)
             let generated = try generator.generate(changes: [change])
             for statement in generated {
                 statements += scriptText.sendableStatements(statement.sql).map { sql in

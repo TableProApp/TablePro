@@ -28,11 +28,11 @@ extension EditableIndexDefinition {
             guard let clause = clause(besides: column, in: part) else { return nil }
             clauses.append(clause)
         }
-        clauses += Self.clauses(afterKeys: spelling.rest, lexicalFeatures: spellingFeatures)
-        // Another access method on PostgreSQL has other operator classes, options of its own and no order.
+        // Another access method on PostgreSQL has other operator classes and no order.
         if edited.type != type, namesMethodFirst {
-            clauses = clauses.filter { $0.hasPrefix("COLLATE ") || $0 == Self.nullsNotDistinct }
+            clauses = clauses.filter { $0.hasPrefix("COLLATE ") }
         }
+        clauses += Self.clauses(afterKeys: spelling.rest, lexicalFeatures: spellingFeatures)
         return clauses.filter { !$0.isEmpty && (edited.isUnique || $0 != Self.nullsNotDistinct) }
     }
 

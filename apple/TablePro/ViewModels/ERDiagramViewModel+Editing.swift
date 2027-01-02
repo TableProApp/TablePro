@@ -584,7 +584,7 @@ extension ERDiagramViewModel {
         guard let edits = editsIfCreated, edits.hasChanges else { return }
         let review = await edits.reviewStatements()
         guard coordinator.activeSheet == nil else { return }
-        coordinator.presentChangeReview(review.statements, failure: review.failure)
+        coordinator.presentChangeReview(review.statements, warning: review.warning, failure: review.failure)
     }
 
     func discardStagedEdits() {

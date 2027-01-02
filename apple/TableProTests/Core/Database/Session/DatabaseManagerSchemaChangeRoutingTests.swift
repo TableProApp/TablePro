@@ -41,6 +41,15 @@ private class SchemaRoutingBaseDriver {
     }
 }
 
+private actor NoteRecordingGate: ExecutionGate {
+    private(set) var notes: [String?] = []
+
+    func authorize(_ request: OperationRequest) async -> OperationDecision {
+        notes.append(request.note)
+        return .denied(reason: "Only asked.")
+    }
+}
+
 private final class SchemaRoutingDriver: SchemaRoutingBaseDriver, PluginDatabaseDriver, @unchecked Sendable {
     private(set) var executedQueries: [String] = []
     private(set) var switchedDatabases: [String] = []
@@ -125,6 +134,10 @@ private final class SchemaRoutingDriver: SchemaRoutingBaseDriver, PluginDatabase
 
     func generateAddColumnSQL(table: String, column: PluginColumnDefinition) -> String? {
         "ALTER TABLE \(qualified(table)) ADD COLUMN `\(column.name)` \(column.dataType)"
+    }
+
+    func generateModifyIndexSQL(table: String, oldIndexName: String, newIndex: PluginIndexDefinition) -> String? {
+        "ALTER TABLE \(qualified(table)) DROP INDEX \(oldIndexName), ADD INDEX \(newIndex.name)"
     }
 
     func generateCreateTableSQL(definition: PluginCreateTableDefinition) -> String? {
@@ -729,6 +742,28 @@ extension GlobalStateSuites {
                 .init(scope: scope, name: "people", kind: .rows, originTabId: nil)
             ])
             #expect(recorder.refreshRequests.isEmpty)
+        }
+
+        @Test("Saving a changed index asks with the line about what the new one loses")
+        func changedIndexSaveCarriesItsWarning() async throws {
+            let (connection, _) = Self.makeSession(savedDatabase: "orders")
+            defer { Self.tearDown(connection) }
+
+            let scope = try #require(Self.makeScope(connection, database: "orders"))
+            let pooled = try await Self.seedPooledDriver(connection, scope: scope)
+            let index = EditableIndexDefinition(
+                id: UUID(), name: "ix", columns: ["a"], type: .btree, isUnique: false, isPrimary: false, comment: nil
+            )
+            let script = try await DatabaseManager.shared.schemaChangeStatements(
+                tableName: "orders", objectKind: .table, changes: [.modifyIndex(old: index, new: index)], scope: scope
+            )
+            let gate = NoteRecordingGate()
+            await #expect(throws: ExecutionGateError.self) {
+                try await DatabaseManager.shared.executeSchemaChanges(script, databaseType: .mysql, scope: scope, gate: gate)
+            }
+            #expect(script.warning != nil)
+            #expect(await gate.notes == [script.warning])
+            #expect(pooled.executedQueries.isEmpty)
         }
 
         private static func invoicesDefinition() -> PluginCreateTableDefinition {
