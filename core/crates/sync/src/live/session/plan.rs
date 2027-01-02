@@ -15,6 +15,9 @@ const STORE: Millis = 500;
 pub(super) const SPREAD: Millis = 2_000;
 const MARK_BATCHES: u64 = 500;
 const MARK_BATCHES_AT_MOST: u64 = 2_000;
+// Large batches fill what a newcomer reads (`MOST_TO_READ`) long before there are 500. This leaves room for a mark that
+// has to wait.
+pub(super) const MARK_BYTES: usize = 16 << 20;
 pub(super) const MARKS_APART: Millis = 10_000;
 const SNAPSHOT_OF_OTHERS: Millis = 2_000;
 const SNAPSHOT_SPREAD: Millis = 3_000;
@@ -202,7 +205,7 @@ impl LiveSession {
         let heavy = || self.marks.bytes >= self.text.text().len();
         self.has_new_key()
             || batches >= MARK_BATCHES_AT_MOST
-            || (batches > 0 && self.marks.after_save)
+            || (batches > 0 && (self.marks.after_save || self.marks.bytes >= MARK_BYTES))
             || (batches >= MARK_BATCHES && heavy())
     }
 

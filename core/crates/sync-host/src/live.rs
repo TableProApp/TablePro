@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Weak};
 
+use async_trait::async_trait;
 use tablepro_keys::encoding::{Origin, TeamId};
 use tablepro_sync::SyncError;
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, SignOutOutcome};
@@ -13,7 +14,7 @@ use tablepro_sync::keys::KeyService;
 use tablepro_sync::live::{
     LiveDrafts, LiveEditing, LiveError, LiveFeed, LiveListener, LiveParts, LiveQuery, OpenTexts, QueryPlace,
 };
-use tablepro_sync::service::VaultEditing;
+use tablepro_sync::service::{SavedVaultQuery, VaultEditing};
 use tokio::sync::Mutex;
 
 use crate::engines::ServiceEngine;
@@ -55,10 +56,23 @@ impl LiveHost {
     }
 }
 
+// The vaults' queries as this device has them from the server.
+#[async_trait]
+trait SavedCopies: Send + Sync {
+    async fn saved_copy(&self, place: &QueryPlace) -> Result<Option<SavedVaultQuery>, SyncError>;
+}
+
+#[async_trait]
+impl SavedCopies for ServiceEngine {
+    async fn saved_copy(&self, place: &QueryPlace) -> Result<Option<SavedVaultQuery>, SyncError> {
+        self.sync.saved_vault_query(place.vault, &place.record_id).await
+    }
+}
+
 pub struct VaultLiveQuery {
     pub live: LiveQuery,
     // Not held: the app's query outlives a service it closed.
-    engine: Weak<ServiceEngine>,
+    copies: Weak<dyn SavedCopies>,
     place: QueryPlace,
     // The change tag of the saved copy the session had last.
     saved: Mutex<String>,
@@ -70,20 +84,31 @@ impl VaultLiveQuery {
     pub fn without_engine(live: LiveQuery, place: QueryPlace) -> Self {
         Self {
             live,
-            engine: Weak::new(),
+            copies: Weak::<ServiceEngine>::new(),
             place,
             saved: Mutex::default(),
         }
     }
 
+    // A save that came while it joined was heard by no one, since the app had no query yet to tell.
+    async fn following(live: LiveQuery, copies: Weak<dyn SavedCopies>, place: QueryPlace, change_tag: String) -> Self {
+        let query = Self {
+            live,
+            copies,
+            place,
+            saved: Mutex::new(change_tag),
+        };
+        if let Err(error) = query.saved_changed().await {
+            tracing::warn!(code = error.code(), "the saved copy was not read again");
+        }
+        query
+    }
+
     // After the vault's queries changed here. The session looks whether the log has this copy.
     pub async fn saved_changed(&self) -> Result<(), SyncError> {
-        let engine = self.engine.upgrade().ok_or(SyncError::Cancelled)?;
+        let copies = self.copies.upgrade().ok_or(SyncError::Cancelled)?;
         let mut known = self.saved.lock().await;
-        let copy = engine
-            .sync
-            .saved_vault_query(self.place.vault, &self.place.record_id)
-            .await?;
+        let copy = copies.saved_copy(&self.place).await?;
         if let Some(copy) = copy.filter(|copy| copy.change_tag != *known) {
             self.live.saved_copy(copy.change_tag.clone(), &copy.text);
             *known = copy.change_tag;
@@ -147,12 +172,8 @@ impl ServiceEngine {
             tab,
         };
         let live = self.live()?.hub.open(place.clone(), texts, listener).await?;
-        Ok(VaultLiveQuery {
-            live,
-            engine: Arc::downgrade(&self),
-            place,
-            saved: Mutex::new(copy.change_tag),
-        })
+        let copies = Arc::downgrade(&self) as Weak<dyn SavedCopies>;
+        Ok(VaultLiveQuery::following(live, copies, place, copy.change_tag).await)
     }
 
     // Drafts of a lost vault that hold nothing unsent go here, since nobody has to be asked.
@@ -230,9 +251,59 @@ fn blocks(editing: Option<VaultEditing>, has_query: bool) -> Option<LiveTextBloc
     }
 }
 
+// `AloneOnAQuery` has a key nobody verified, which no release profile builds.
 #[cfg(test)]
+#[cfg(debug_assertions)]
 mod tests {
+    use tablepro_sync_testing::live_alone::AloneOnAQuery;
+    use uuid::Uuid;
+
     use super::*;
+
+    struct SavedMeanwhile;
+
+    #[async_trait]
+    impl SavedCopies for SavedMeanwhile {
+        async fn saved_copy(&self, place: &QueryPlace) -> Result<Option<SavedVaultQuery>, SyncError> {
+            Ok(Some(SavedVaultQuery {
+                record_id: place.record_id.clone(),
+                change_tag: "second".to_owned(),
+                text: "select 2".to_owned(),
+            }))
+        }
+    }
+
+    struct Silent;
+
+    impl LiveListener for Silent {
+        fn changed(&self) {}
+    }
+
+    #[tokio::test]
+    async fn a_save_that_came_while_the_query_opened_reaches_its_session() {
+        let folder = tempfile::tempdir().unwrap();
+        let alone = AloneOnAQuery::at(folder.path());
+        let place = QueryPlace {
+            vault: TeamId(Uuid::from_u128(3)),
+            record_id: "a query".to_owned(),
+        };
+        let texts = OpenTexts {
+            saved: "select 1",
+            change_tag: "first",
+            waiting: None,
+            tab: "select 1",
+        };
+        let live = alone
+            .editing
+            .open(place.clone(), texts, Arc::new(Silent))
+            .await
+            .unwrap();
+        let copies: Arc<dyn SavedCopies> = Arc::new(SavedMeanwhile);
+
+        let query = VaultLiveQuery::following(live, Arc::downgrade(&copies), place, "first".to_owned()).await;
+
+        assert_eq!(*query.saved.lock().await, "second");
+    }
 
     #[test]
     fn a_text_that_can_t_go_out_says_why() {

@@ -36,7 +36,7 @@ The session has no clock and does no I/O. It says what is due and when to ask ag
 |---|---|
 | Typing | Every 500 ms, or every 2 s while nobody else has the query open. At once before a save, when someone opens the query, and when the person leaves |
 | A cursor message | 500 ms after the last at the earliest, once the text was quiet for 500 ms. Every 20 s when nothing moved, which is 180 an hour for a query that is only open |
-| A mark | After 500 batches that are together as long as the text, after 2,000 in any case, after a save, and never within 10 s of another. At once under a new key, and the server takes that one |
+| A mark | After 500 batches that are together as long as the text, after 2,000 or 16 MiB in any case, after a save, and never within 10 s of another. At once under a new key, and the server takes that one |
 | A batch the server can't take now | After the time it says, or else 1 s, then twice as long each time up to 60 s |
 | The draft | Before a batch goes out, before the first cursor message of a run, and 500 ms after the first change that isn't stored |
 
@@ -121,7 +121,7 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 
 **A wrong snapshot can go unseen.** If everyone with the right text has left, the next person gets the wrong one, and no hash is there to differ. The app tells a person who joins alone from a snapshot that nobody has confirmed this text.
 
-**A device that joins reads 64 MiB after the snapshot at most.** An honest log has a mark long before that, and only the server says where the log ends. Past it, joining fails as with a snapshot that doesn't open.
+**A device that joins reads 64 MiB after the snapshot at most.** An honest log has a mark after 16 MiB, or a few more where the mark has to wait, and only the server says where the log ends. Past it, joining fails as with a snapshot that doesn't open.
 
 **A snapshot that doesn't open or doesn't read keeps newcomers out.** It is the first one for its mark, so it stays. The people who are there go on and don't notice. A newcomer gets in when a good one follows at a later mark. If nobody is left who has the text, that never comes, and only the end of the log helps. A member who sends a mark and a bad snapshot every 10 seconds can keep newcomers out for as long as they go on, since they know first that their mark has its number. Saving still works. The app says that the query can't be joined, and offers an Owner or Admin of the vault to [start over](#when-a-log-ends).
 

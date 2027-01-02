@@ -650,6 +650,27 @@ fn a_mark_is_due_after_enough_of_the_log_and_never_right_after_another() {
 }
 
 #[test]
+fn a_few_large_batches_are_enough_for_a_mark() {
+    let mut server = Server::new();
+    let (mut ana, _) = server.two();
+    let text = "x".repeat(200_000);
+    while server.last_mark == 0 {
+        server.later(2_000);
+        types(&mut ana, server.now, 0, &text);
+        server.sends(&mut ana);
+        server.shows(&mut ana);
+        server.later(2_000);
+        let gone = Edit::new(0, 200_000, "");
+        ana.typed(server.now, &[gone], &[], UndoStep::New).unwrap();
+        server.sends(&mut ana);
+        server.shows(&mut ana);
+        let sent: usize = server.log.iter().map(|batch| batch.sealed.ct.len()).sum();
+        assert!(sent < super::plan::MARK_BYTES + (1 << 20), "{}", server.log.len());
+    }
+    assert!(server.last_mark < 500);
+}
+
+#[test]
 fn the_first_mark_under_a_new_key_does_not_wait_for_the_last_one() {
     let mut server = Server::new();
     let (mut ana, _) = server.two();
