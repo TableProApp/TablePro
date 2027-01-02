@@ -14278,6 +14278,14 @@ New fingerprint: {2}</value>
     <value>{0} loads as an ordinary table with all its rows: the file has no partitions.</value>
     <comment>{0} is the table.</comment>
   </data>
+  <data name="DumpSkipDefaultNotCarried" xml:space="preserve">
+    <value>The default of {0} was left out, because this login may not read it. The column and its values are in the file.</value>
+    <comment>{0} is the table and column, such as Invoice.Tax.</comment>
+  </data>
+  <data name="DumpSkipFormulaNotCarried" xml:space="preserve">
+    <value>The formula of {0} was left out, because this login may not read it. The column and its values are in the file.</value>
+    <comment>{0} is the table and column, such as Invoice.Total.</comment>
+  </data>
   <data name="DumpSkipSequencePosition" xml:space="preserve">
     <value>The position of sequence {0} couldn't be read, so it starts over when the file loads.</value>
     <comment>{0} is the sequence.</comment>

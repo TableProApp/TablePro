@@ -130,6 +130,8 @@ pub enum DumpSkipReasonTag {
     ExpressionNotCarried,
     VersioningNotCarried,
     PartitioningNotCarried,
+    DefaultNotCarried,
+    FormulaNotCarried,
 }
 
 impl From<DumpSkipReason> for DumpSkipReasonTag {
@@ -147,6 +149,8 @@ impl From<DumpSkipReason> for DumpSkipReasonTag {
             DumpSkipReason::ExpressionNotCarried => Self::ExpressionNotCarried,
             DumpSkipReason::VersioningNotCarried => Self::VersioningNotCarried,
             DumpSkipReason::PartitioningNotCarried => Self::PartitioningNotCarried,
+            DumpSkipReason::DefaultNotCarried => Self::DefaultNotCarried,
+            DumpSkipReason::FormulaNotCarried => Self::FormulaNotCarried,
             _ => Self::NotSupported,
         }
     }

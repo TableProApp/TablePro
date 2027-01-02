@@ -69601,7 +69601,9 @@ internal enum DumpSkipReasonTag: int {
     NotReadable,
     ExpressionNotCarried,
     VersioningNotCarried,
-    PartitioningNotCarried
+    PartitioningNotCarried,
+    DefaultNotCarried,
+    FormulaNotCarried
 }
 
 class FfiConverterTypeDumpSkipReasonTag: FfiConverterRustBuffer<DumpSkipReasonTag> {
@@ -69623,6 +69625,8 @@ class FfiConverterTypeDumpSkipReasonTag: FfiConverterRustBuffer<DumpSkipReasonTa
             case 11: return DumpSkipReasonTag.ExpressionNotCarried;
             case 12: return DumpSkipReasonTag.VersioningNotCarried;
             case 13: return DumpSkipReasonTag.PartitioningNotCarried;
+            case 14: return DumpSkipReasonTag.DefaultNotCarried;
+            case 15: return DumpSkipReasonTag.FormulaNotCarried;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpSkipReasonTag.Read()", value));
         }
     }
@@ -69646,6 +69650,8 @@ class FfiConverterTypeDumpSkipReasonTag: FfiConverterRustBuffer<DumpSkipReasonTa
             case DumpSkipReasonTag.ExpressionNotCarried: stream.WriteInt(11); break;
             case DumpSkipReasonTag.VersioningNotCarried: stream.WriteInt(12); break;
             case DumpSkipReasonTag.PartitioningNotCarried: stream.WriteInt(13); break;
+            case DumpSkipReasonTag.DefaultNotCarried: stream.WriteInt(14); break;
+            case DumpSkipReasonTag.FormulaNotCarried: stream.WriteInt(15); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpSkipReasonTag.Write()", value));
         }
     }

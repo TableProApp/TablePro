@@ -6192,6 +6192,24 @@ msgstr ""
 #: crates/app/src/ui/export/export_failure_text.rs
 #, rust-format
 msgid ""
+"The default of {name} was left out, because this login may not read it. The "
+"column and its values are in the file."
+msgstr ""
+"Giá trị mặc định của {name} bị bỏ qua vì tài khoản này không có quyền đọc. Cột và các "
+"giá trị của cột vẫn có trong tệp."
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
+msgid ""
+"The formula of {name} was left out, because this login may not read it. The "
+"column and its values are in the file."
+msgstr ""
+"Công thức của {name} bị bỏ qua vì tài khoản này không có quyền đọc. Cột và các "
+"giá trị của cột vẫn có trong tệp."
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
+msgid ""
 "The position of sequence {name} could not be read, so it starts over when "
 "the file loads."
 msgstr ""

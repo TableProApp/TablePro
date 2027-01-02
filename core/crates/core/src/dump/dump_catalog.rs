@@ -191,7 +191,7 @@ pub struct TableScript {
     pub foreign_keys: Vec<DumpStatement>,
 }
 
-/// An object the dump leaves out.
+/// An object the dump leaves out, or a part of one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DumpSkip {
     pub kind: DumpObjectKind,
@@ -240,6 +240,12 @@ pub enum DumpSkipReason {
     VersioningNotCarried,
     /// A partitioned table, written as an ordinary one with all its rows.
     PartitioningNotCarried,
+    /// A column, `table.column`, in the file without the default the login
+    /// may not read.
+    DefaultNotCarried,
+    /// A computed column, `table.column`, whose formula the login may not
+    /// read, written as an ordinary one with its values.
+    FormulaNotCarried,
 }
 
 /// What a dump of one scope writes, read from the catalog in one go.

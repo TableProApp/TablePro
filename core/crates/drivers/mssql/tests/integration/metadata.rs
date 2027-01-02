@@ -742,12 +742,13 @@ async fn dumped_by(partly: &dyn Connection) -> DumpCatalog {
         .expect("the dump's catalogue")
 }
 
-fn left_out(dumped: DumpCatalog) -> Vec<(DumpObjectKind, String)> {
+fn left_out(dumped: DumpCatalog) -> Vec<(DumpObjectKind, DumpSkipReason, String)> {
+    use DumpSkipReason::{DefaultNotCarried, FormulaNotCarried, NotReadable};
     let unread = dumped
         .skipped
         .into_iter()
-        .filter(|skip| skip.reason == DumpSkipReason::NotReadable);
-    unread.map(|skip| (skip.kind, skip.name)).collect()
+        .filter(|skip| matches!(skip.reason, NotReadable | DefaultNotCarried | FormulaNotCarried));
+    unread.map(|skip| (skip.kind, skip.reason, skip.name)).collect()
 }
 
 async fn dump_names_what_it_leaves_out(partly: &dyn Connection) {
@@ -766,14 +767,22 @@ async fn dump_names_what_it_leaves_out(partly: &dyn Connection) {
     );
     let (keys, rest): (Vec<_>, Vec<_>) = left_out(dumped)
         .into_iter()
-        .partition(|(kind, _)| *kind == DumpObjectKind::ForeignKey);
+        .partition(|(kind, ..)| *kind == DumpObjectKind::ForeignKey);
     assert_eq!(keys.len(), 1);
     assert_eq!(
         rest,
         [
-            (DumpObjectKind::Constraint, "computed.twice".to_owned()),
-            (DumpObjectKind::Index, "few".to_owned()),
-            (DumpObjectKind::Constraint, "stated.state".to_owned()),
+            (
+                DumpObjectKind::Table,
+                DumpSkipReason::FormulaNotCarried,
+                "computed.twice".to_owned()
+            ),
+            (DumpObjectKind::Index, DumpSkipReason::NotReadable, "few".to_owned()),
+            (
+                DumpObjectKind::Table,
+                DumpSkipReason::DefaultNotCarried,
+                "stated.state".to_owned()
+            ),
         ]
     );
 }
