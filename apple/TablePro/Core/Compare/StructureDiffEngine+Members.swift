@@ -130,7 +130,7 @@ internal extension StructureDiffEngine {
                     format: String(localized: "Index %1$@ on the target isn't dropped, because it may be the same as %2$@."),
                     index.name, twin.name
                 ))
-            } else if missing.contains(where: { $0.hasUnreadFilter && options.matchKey($0.name) == options.matchKey(index.name) }) {
+            } else if missing.contains(where: { $0.hasUnreadFilter && $0.name.lowercased() == index.name.lowercased() }) {
                 notes.append(String(
                     format: String(localized: "Index %@ on the target isn't dropped, because the one to replace it can't be created."),
                     index.name
@@ -141,12 +141,13 @@ internal extension StructureDiffEngine {
         }
 
         let droppedIDs = Set(dropped.map(\.id))
-        let takenNames = Set(target.filter { !droppedIDs.contains($0.id) }.map { options.matchKey($0.name) })
+        // Without case whatever the option says: MySQL and most SQL Server databases refuse `I2` beside `i2`.
+        let takenNames = Set(target.filter { !droppedIDs.contains($0.id) }.map { $0.name.lowercased() })
         var added: [EditableIndexDefinition] = []
         for index in missing {
             if let note = index.notCreatedNote {
                 notes.append(note)
-            } else if takenNames.contains(options.matchKey(index.name)) {
+            } else if takenNames.contains(index.name.lowercased()) {
                 notes.append(String(
                     format: String(localized: "Index %@ isn't created, because the target keeps another index of that name."),
                     index.name

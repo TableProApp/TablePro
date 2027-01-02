@@ -158,6 +158,27 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(paired.notes.count == 2)
     }
 
+    @Test("With identifier case compared, a name that differs only in case still counts as taken")
+    func takenNameIgnoresCase() {
+        var options = StructureCompareOptions.default
+        options.ignoreIdentifierCase = false
+        let unread = String(localized: "Can't be read with this login")
+        let hidden = Self.index("NONCLUSTERED", ["a"], filter: unread, name: "I1")
+
+        let taken = StructureDiffEngine(options: options).indexChanges(
+            source: [hidden, Self.index("NONCLUSTERED", ["b"], name: "I2")],
+            target: [Self.index("NONCLUSTERED", ["a"], filter: "([a]>(0))", name: "i2")]
+        )
+        #expect(taken.changes.isEmpty)
+        #expect(taken.notes.count == 3)
+
+        let replaced = StructureDiffEngine(options: options).indexChanges(
+            source: [hidden], target: [Self.index("NONCLUSTERED", ["b"], name: "i1")]
+        )
+        #expect(replaced.changes.isEmpty)
+        #expect(replaced.notes.count == 2)
+    }
+
     @Test("A table only the source has names the index it's created without")
     func newTableNamesTheIndexLeftOut() {
         let snapshot = TableStructureSnapshot.from(
