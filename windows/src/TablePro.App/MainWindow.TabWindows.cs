@@ -16,6 +16,27 @@ public sealed partial class MainWindow
 
     void IWorkspaceHost.WriteSessionNow() => _primary.WriteSessionBeforeSave();
 
+    bool IWorkspaceHost.ShowShared(QueryTabView query)
+    {
+        foreach (var window in _primary.AllWindows.Where(window => !window._isSpare && !window._closing).ToList())
+        {
+            foreach (var open in window._open)
+            {
+                if (open.View.SharedTab(query) is not { } tab)
+                {
+                    continue;
+                }
+
+                window.Select(open);
+                open.View.BringForward(tab);
+                window.Activate();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // The front connection alone would miss the primary strip while another rail item is in front.
     IEnumerable<WorkspaceView> IWorkspaceHost.WorkspacesOf(DatabaseSession session) =>
         _primary.AllWindows

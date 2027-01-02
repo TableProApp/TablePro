@@ -19,8 +19,8 @@ public interface ILiveQueryView
 
     void ShowLivePeople(IReadOnlyList<LivePerson> people);
 
-    // What the person had goes in a tab of its own, which doesn't come to the front.
-    void KeepInLooseTab(string text);
+    // What the person had goes in a tab of its own, which doesn't come to the front. False when no tab has it now.
+    bool KeepInLooseTab(string text);
 
     Task<bool> ConfirmLiveRunAsync(LiveRunWarning warning);
 }
@@ -64,6 +64,9 @@ public sealed class LiveQuerySession : ISharedHistory
 
     public LiveNotice? Notice => LiveNotice.Of(State, Reading);
 
+    // The person's own text got no tab, so the session is out of it and the core keeps the text for the next one.
+    internal bool WasNotKept { get; private set; }
+
     public string? ConflictingText => _closed ? null : _query.Conflict();
 
     // The editor takes the shared text and this history.
@@ -104,15 +107,22 @@ public sealed class LiveQuerySession : ISharedHistory
 
         _query.Selected(_view.LiveSelections);
         var taken = _query.Take();
-        Apply(taken.Steps);
         var reading = Reading;
         if (taken.Mine is { } mine)
         {
-            _view.KeepInLooseTab(mine);
+            if (!_view.KeepInLooseTab(mine))
+            {
+                WasNotKept = true;
+                Close();
+                Changed?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
             _query.Kept();
             reading = reading with { HasMovedText = true };
         }
 
+        Apply(taken.Steps);
         if (taken.ChangedWhileAway)
         {
             reading = reading with { HasChangedWhileAway = true };
@@ -161,17 +171,24 @@ public sealed class LiveQuerySession : ISharedHistory
         Sync();
     }
 
-    // The session can have ended while the person chose.
-    public void SettleConflict(bool takeSaved)
+    // False when the person saw another text than the one that is saved now. The session can have ended meanwhile.
+    public bool SettleConflict(string shown, bool takeSaved)
     {
+        ArgumentNullException.ThrowIfNull(shown);
+        Sync();
         if (_closed)
         {
-            return;
+            return true;
         }
 
+        if (_query.SettleConflict(shown, takeSaved) is not { } edits)
+        {
+            return false;
+        }
+
+        Apply([edits]);
         Sync();
-        Apply([_query.SettleConflict(takeSaved)]);
-        Sync();
+        return true;
     }
 
     public void Saves(string text) => _query.Saves(text);
@@ -188,10 +205,10 @@ public sealed class LiveQuerySession : ISharedHistory
         }
     }
 
-    // Why a run of this part of the text asks first, or null.
+    // Why a run of this part of the text asks first, or null. It takes no edits: what runs was read before, and has none
+    // of them.
     public LiveRunWarning? RunWarning(int start, int length)
     {
-        Sync();
         if (Reading.IsUnderOlderKey || State.Undecided)
         {
             return LiveRunWarning.OlderKey;

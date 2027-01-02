@@ -502,12 +502,32 @@ public sealed partial class WorkspaceView : UserControl
             index);
     }
 
-    // The tab in front stays there.
-    private void OpenLooseTab(string sql, string title)
+    // The tab in front stays there. False without a connection to open a tab on.
+    private bool OpenLooseTab(string sql, string title)
     {
+        if (_share is null)
+        {
+            return false;
+        }
+
         var front = _tabManager.SelectedItem;
         AddQuery(sql, title, null, _database.Default);
         _tabManager.SelectedItem = front;
+        // The core drops its copy of the text next.
+        Host?.WriteSessionNow();
+        return true;
+    }
+
+    private bool ShowShared(QueryTabView query) => Host?.ShowShared(query) == true;
+
+    // The tab here that edits that one's query together.
+    internal TabViewItem? SharedTab(QueryTabView query) => _tabManager.TabItems.FirstOrDefault(item =>
+        _tabManager.ContentOf(item) is QueryTabView view && view.Shares(query));
+
+    internal void BringForward(TabViewItem item)
+    {
+        UncoverTabs();
+        _tabManager.SelectedItem = item;
     }
 
     // The tab that edits the query already comes forward, with what the team changed meanwhile.
@@ -1233,6 +1253,7 @@ public sealed partial class WorkspaceView : UserControl
             query.CanSaveQuery = CanShowSavedQueries;
             query.KeepsQuery = SaveQueryAsync;
             query.OpensLooseTab = OpenLooseTab;
+            query.ShowsShared = ShowShared;
             query.FollowTeamQuery();
             query.SaveQueryRequested += OnSaveQueryRequested;
             query.OpenFilesRequested += OnOpenFilesRequested;
@@ -1309,6 +1330,7 @@ public sealed partial class WorkspaceView : UserControl
             query.TabCommandRequested -= OnTabCommandRequested;
             query.KeepsQuery = null;
             query.OpensLooseTab = null;
+            query.ShowsShared = null;
             DetachAssistant(query);
         }
         else if (view is DefinitionTabView definition)

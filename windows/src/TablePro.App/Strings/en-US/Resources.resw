@@ -15606,6 +15606,9 @@ New fingerprint: {2}</value>
   <data name="LiveWhy_OldKey" xml:space="preserve">
     <value>The vault's key changed while you were typing.</value>
   </data>
+  <data name="LiveWhy_OpenHere" xml:space="preserve">
+    <value>The query is being edited together in another tab.</value>
+  </data>
   <data name="LiveWhy_Starting" xml:space="preserve">
     <value>Somebody else is starting it. Try again in a moment.</value>
   </data>

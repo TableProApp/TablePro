@@ -144,7 +144,8 @@ public interface ILiveQuery : IDisposable
     // The saved text that changed the same lines as this one.
     string? Conflict();
 
-    IReadOnlyList<LiveEdit> SettleConflict(bool takeSaved);
+    // Shown is what Conflict said when the person looked. Null when another text was saved since, and nothing is settled.
+    IReadOnlyList<LiveEdit>? SettleConflict(string shown, bool takeSaved);
 
     void JoinAgain();
 
@@ -233,7 +234,8 @@ internal sealed class LiveQuery(Native.VaultLiveQuery query) : ILiveQuery
 
     public string? Conflict() => query.Conflict();
 
-    public IReadOnlyList<LiveEdit> SettleConflict(bool takeSaved) => Mapping.Edits(query.SettleConflict(takeSaved));
+    public IReadOnlyList<LiveEdit>? SettleConflict(string shown, bool takeSaved) =>
+        query.SettleConflict(shown, takeSaved) is { } edits ? Mapping.Edits(edits) : null;
 
     public void JoinAgain() => query.JoinAgain();
 

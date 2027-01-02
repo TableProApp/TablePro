@@ -17,12 +17,19 @@ public sealed partial class QueryTabView
     private LiveNotice? _shownLiveNotice;
     private LivePeopleAnnouncer? _livePeople;
 
-    // Set by the workspace: opens a text in a tab that doesn't come to the front.
-    internal Action<string, string>? OpensLooseTab { get; set; }
+    // Set by the workspace: opens a text in a tab that doesn't come to the front, and says whether it could.
+    internal Func<string, string, bool>? OpensLooseTab { get; set; }
+
+    // Set by the workspace: brings the tab that edits this query together already to the front, in any window.
+    internal Func<QueryTabView, bool>? ShowsShared { get; set; }
 
     internal bool CanEditTogether => _model.CanEditTogether || IsEditingTogether;
 
     internal bool IsEditingTogether => _model.Live is { Session: not null } or { IsJoining: true };
+
+    internal bool Shares(QueryTabView other) =>
+        !ReferenceEquals(this, other) && IsEditingTogether && _model.TeamQuery is { } mine && other._model.TeamQuery is { } theirs
+        && mine.TeamId == theirs.TeamId && mine.Id == theirs.Id;
 
     private LiveQuerySession? Live => _model.Live?.Session;
 
@@ -32,7 +39,7 @@ public sealed partial class QueryTabView
         {
             _model.Live!.Leave();
         }
-        else
+        else if (ShowsShared?.Invoke(this) != true)
         {
             await _model.EditTogetherAsync().ConfigureAwait(true);
         }
@@ -69,7 +76,7 @@ public sealed partial class QueryTabView
             .ToDictionary(person => person.Account, person => LiveName(person.Account)));
     }
 
-    void ILiveQueryView.KeepInLooseTab(string text) => OpensLooseTab?.Invoke(text, LiveText.LooseTab(_model.Title));
+    bool ILiveQueryView.KeepInLooseTab(string text) => OpensLooseTab?.Invoke(text, LiveText.LooseTab(_model.Title)) ?? false;
 
     Task<bool> ILiveQueryView.ConfirmLiveRunAsync(LiveRunWarning warning) => KeyDialogs.ConfirmAsync(
         Owner,
@@ -253,13 +260,22 @@ public sealed partial class QueryTabView
         }
     }
 
+    // Again when somebody saved another text while the person read this one.
     private async void SettleLiveConflict()
     {
-        if (Live is not { ConflictingText: { } saved } session)
+        while (Live is { ConflictingText: { } saved } session)
         {
-            return;
+            var choice = await AskAboutSavedAsync(saved).ConfigureAwait(true);
+            if (choice == ContentDialogResult.None
+                || session.SettleConflict(saved, takeSaved: choice == ContentDialogResult.Secondary))
+            {
+                return;
+            }
         }
+    }
 
+    private async Task<ContentDialogResult> AskAboutSavedAsync(string saved)
+    {
         var dialog = KeyDialogs.Dialog(Owner, "LiveConflictDialog");
         dialog.Title = Strings.Format("LiveConflictChoice", _model.Title);
         var body = new StackPanel { Spacing = 12 };
@@ -282,14 +298,6 @@ public sealed partial class QueryTabView
         dialog.CloseButtonText = Strings.Get("TeamDecideLater");
         // Each of the other two drops a text, so neither takes Return.
         dialog.DefaultButton = ContentDialogButton.Close;
-        switch (await WindowDialogs.ShowAsync(dialog, Owner).ConfigureAwait(true))
-        {
-            case ContentDialogResult.Primary:
-                session.SettleConflict(takeSaved: false);
-                break;
-            case ContentDialogResult.Secondary:
-                session.SettleConflict(takeSaved: true);
-                break;
-        }
+        return await WindowDialogs.ShowAsync(dialog, Owner).ConfigureAwait(true);
     }
 }

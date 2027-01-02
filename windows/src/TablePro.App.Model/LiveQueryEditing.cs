@@ -22,6 +22,8 @@ public sealed record LiveOrigin(string Vault, string QueryId, string Saved);
 // Editing one tab's query together: nothing runs before the person joins, and nothing goes on after they leave.
 public sealed class LiveQueryEditing
 {
+    private const string NotKept = "sync.live.not_kept";
+
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly ILiveQueryView _view;
     private readonly Action<Action> _post;
@@ -154,7 +156,13 @@ public sealed class LiveQueryEditing
         else if (typed != shared && !TeamQueryOrigin.SameText(typed, origin.Saved))
         {
             // The others have another text. This person's own isn't poured into it.
-            _view.KeepInLooseTab(typed);
+            if (!_view.KeepInLooseTab(typed))
+            {
+                Ended = new LiveNotice.Ended(NotKept, HadJoined: false);
+                _ = session.LeaveAsync();
+                return;
+            }
+
             session.MovedText();
         }
 
@@ -175,9 +183,12 @@ public sealed class LiveQueryEditing
 
     private void EndIfStopped(LiveQuerySession session)
     {
-        if (session == Session && session.State.Phase is LivePhase.Stopped { CanJoinAgain: false } stopped)
+        var code = session.WasNotKept ? NotKept
+            : session.State.Phase is LivePhase.Stopped { CanJoinAgain: false } stopped ? stopped.Code
+            : null;
+        if (session == Session && code is not null)
         {
-            Ended = new LiveNotice.Ended(stopped.Code, HadJoined: true);
+            Ended = new LiveNotice.Ended(code, HadJoined: true);
             End();
         }
     }

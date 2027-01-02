@@ -76,10 +76,16 @@ internal sealed class FakeLiveQuery(string text) : ILiveQuery
 
     public string? Conflict() => Saved;
 
-    public IReadOnlyList<LiveEdit> SettleConflict(bool takeSaved)
+    public IReadOnlyList<LiveEdit>? SettleConflict(string shown, bool takeSaved)
     {
         Calls.Add($"settle {takeSaved}");
+        if (shown != Saved)
+        {
+            return null;
+        }
+
         IReadOnlyList<LiveEdit> edits = takeSaved ? [new LiveEdit(0, Text.Length, Saved!)] : [];
+        Saved = null;
         Change(edits);
         return edits;
     }
@@ -107,6 +113,9 @@ internal sealed class FakeLiveView(FakeQueryView view) : ILiveQueryView
 {
     public List<string> LooseTabs { get; } = [];
 
+    // False once the connection is gone.
+    public bool MakesTabs { get; set; } = true;
+
     public ISharedHistory? History { get; private set; }
 
     public IReadOnlyList<LivePerson> People { get; private set; } = [];
@@ -131,7 +140,15 @@ internal sealed class FakeLiveView(FakeQueryView view) : ILiveQueryView
 
     public void ShowLivePeople(IReadOnlyList<LivePerson> people) => People = people;
 
-    public void KeepInLooseTab(string text) => LooseTabs.Add(text);
+    public bool KeepInLooseTab(string text)
+    {
+        if (MakesTabs)
+        {
+            LooseTabs.Add(text);
+        }
+
+        return MakesTabs;
+    }
 
     public Task<bool> ConfirmLiveRunAsync(LiveRunWarning warning)
     {

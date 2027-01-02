@@ -95,6 +95,7 @@ internal static class LiveText
             "sync.live.format" => Strings.Get("LiveWhy_Format"),
             "sync.live.needs_key" => Strings.Get("LiveWhy_NeedsKey"),
             "sync.live.old_key" => Strings.Get("LiveWhy_OldKey"),
+            "sync.live.open_here" => Strings.Get("LiveWhy_OpenHere"),
             "sync.live.starting" => Strings.Get("LiveWhy_Starting"),
             "sync.live.gone" or "sync.not_found" => Strings.Get("LiveWhy_Gone"),
             "sync.live.refused" or "sync.vault_role_required" or "sync.not_allowed" => Strings.Get("LiveWhy_ReadOnly"),

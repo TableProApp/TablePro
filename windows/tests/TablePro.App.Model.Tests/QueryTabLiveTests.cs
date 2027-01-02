@@ -180,6 +180,64 @@ public sealed class QueryTabLiveTests
     }
 
     [Fact]
+    public async Task ATextThatGetsNoTabStaysInTheCoreAndInTheEditor()
+    {
+        var tab = await JoinedAsync();
+        _live.MakesTabs = false;
+        Core.Mine = "SELECT 3";
+
+        Others(new LiveEdit(0, 8, "SELECT theirs"));
+
+        Assert.DoesNotContain("kept", Core.Calls);
+        Assert.Equal("SELECT 3", _view.WholeText);
+        Assert.Null(tab.Live!.Session);
+        Assert.Null(_live.History);
+        Assert.Equal(new LiveNotice.Ended("sync.live.not_kept", HadJoined: true), tab.Live.Notice);
+        Assert.Equal(["leave", "dispose"], Core.Calls[^2..]);
+    }
+
+    [Fact]
+    public async Task AJoinThatCantKeepThePersonsTextLeavesItAlone()
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab(text: "SELECT mine");
+        _live.MakesTabs = false;
+        _teams.Calls.Opens = _ => new FakeLiveQuery("SELECT theirs");
+
+        await tab.EditTogetherAsync();
+
+        Assert.Equal("SELECT mine", _view.WholeText);
+        Assert.Null(tab.Live!.Session);
+        Assert.Equal(new LiveNotice.Ended("sync.live.not_kept", HadJoined: false), tab.Live.Notice);
+        Assert.Contains("leave", Core.Calls);
+    }
+
+    [Fact]
+    public async Task ARunWarningTakesNoEditTheStatementDoesntHave()
+    {
+        var tab = await JoinedAsync();
+        Core.Others(new LiveEdit(7, 1, "4"));
+
+        Assert.Null(tab.Live!.Session!.RunWarning(0, 8));
+        Assert.Equal("SELECT 3", _view.WholeText);
+
+        tab.Live.Session.Sync();
+        Assert.Equal(LiveRunWarning.JustChanged, tab.Live.Session.RunWarning(0, 8));
+    }
+
+    [Fact]
+    public async Task AnAnswerAboutOneSavedTextSettlesNoOther()
+    {
+        var tab = await JoinedAsync();
+        Core.Saved = "SELECT newer";
+
+        Assert.False(tab.Live!.Session!.SettleConflict("SELECT saved", takeSaved: true));
+
+        Assert.Equal("SELECT 3", _view.WholeText);
+        Assert.Equal("SELECT newer", tab.Live.Session.ConflictingText);
+    }
+
+    [Fact]
     public async Task ARunAsksWhenSomebodyJustChangedTheStatement()
     {
         var session = new FakeSession();
@@ -258,7 +316,7 @@ public sealed class QueryTabLiveTests
         Becomes(new LiveState(new LivePhase.Together()) { Conflict = true });
         Assert.Equal(new LiveNotice.Conflict(), tab.Live!.Notice);
 
-        tab.Live.Session!.SettleConflict(takeSaved: true);
+        Assert.True(tab.Live.Session!.SettleConflict("SELECT saved", takeSaved: true));
 
         Assert.Equal("SELECT saved", _view.WholeText);
         Assert.Equal("SELECT saved", Core.Text);

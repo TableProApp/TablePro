@@ -12,13 +12,14 @@ The core merges the text of a vault's query that several people edit at once, an
 - **Only after a click.** A tab joins when the person chooses Edit together, in the bar under the editor or in the Query menu. Before that the app opens nothing. Leave, or closing the tab, ends it. A restored tab doesn't join by itself.
 - **The bar shows only where it works**: for a tab on a team's query whose vault the core says can be edited together.
 - **One session per tab.** `LiveQuerySession` is the only way a change passes between the editor and the core. What the person types is told at once, through the editor's undo history. What others typed is taken on the UI thread, between two key presses.
+- **One session per query.** The same query can have a tab in two connections' workspaces. Edit together in the second one brings the first to the front, in whichever window it is.
 - **The core keeps the undo history** of a text that is edited together. Undo takes back only the person's own typing. The editor's own history starts empty again when the tab leaves.
 - **A word still open in an input method isn't in the document**, so nothing of it is shared before it's done and the core is never told of one.
 - **The others' carets** have a color and a name. The names stand after the end of the line and never over SQL. In a contrast theme the carets differ by their line.
 - **One message at a time** above the text. `LiveNotice.Of` has the order: what keeps the person from going on comes first.
 - **Run asks** when somebody changed the statement in the last three seconds, or when part of the text came under an older key. It then runs the text as it was at the click.
-- **The library doesn't replace the text** of a tab that is edited together. The core compares each saved version with the shared text, and asks where both changed the same lines.
-- **A text that differs is never mixed in.** Where the others have another text than an unsaved tab, the person's own goes in a tab of its own.
+- **The library doesn't replace the text** of a tab that is edited together. The core compares each saved version with the shared text, and asks where both changed the same lines. An answer counts only for the saved text the dialog showed. If another was saved meanwhile, it asks again.
+- **A text that differs is never mixed in.** Where the others have another text than an unsaved tab, the person's own goes in a tab of its own. The core hears that it is kept once that tab is there and the session file has it. Without a connection there is no tab, so the session ends, and the editor and the core keep the text.
 - **Text that can't go out any more is offered** on the teams page, with the reason: the vault is lost, the role only reads, the vault takes no changes or the query was deleted. Sign out says that text which never reached the others goes.
 
 ## Consequences
