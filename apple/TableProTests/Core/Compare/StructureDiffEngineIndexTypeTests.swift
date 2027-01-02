@@ -116,6 +116,22 @@ struct StructureDiffEngineIndexTypeTests {
         #expect(renamed.changes.count == 2)
     }
 
+    @Test("An index whose filter the source can't read is never written, and nothing that may be it is dropped")
+    func unreadSourceFilterIsNotWritten() {
+        let unread = String(localized: "Can't be read with this login")
+        let source = Self.index("NONCLUSTERED", ["a"], filter: unread, name: "i1")
+        for target in [
+            Self.index("NONCLUSTERED", ["a"], filter: "([a]>(0))", name: "i2"),
+            Self.index("NONCLUSTERED", ["b"], filter: "([a]>(0))", name: "i1")
+        ] {
+            let outcome = StructureDiffEngine().indexChanges(source: [source], target: [target])
+            #expect(outcome.changes.isEmpty)
+            #expect(outcome.notes.count == 1)
+        }
+        let other = Self.index("NONCLUSTERED", ["b"], name: "i3")
+        #expect(StructureDiffEngine().indexChanges(source: [source], target: [other]).changes.count == 1)
+    }
+
     @Test("An index pairs with the one of its name before another takes it")
     func namesPairFirst() {
         let source = [Self.index("BTREE", ["a"], name: "i1"), Self.index("BTREE", ["a"], name: "i2")]

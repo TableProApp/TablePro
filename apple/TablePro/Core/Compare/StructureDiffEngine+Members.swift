@@ -98,15 +98,21 @@ internal extension StructureDiffEngine {
         var notes: [String] = []
 
         for index in sourceIndexes {
-            guard let matched = matches[index.id] else {
-                changes.append(.addIndex(index.besideItsTable()))
-                continue
-            }
-            if index.hasUnreadFilter || matched.hasUnreadFilter {
+            let matched = matches[index.id]
+            if index.hasUnreadFilter || matched?.hasUnreadFilter == true {
                 notes.append(String(
                     format: String(localized: "The filter of index %@ could not be read, so it was not compared."),
                     index.name
                 ))
+            }
+            guard let matched else {
+                // Without its filter it can't be written, so what may be the same index on the target stays.
+                if index.hasUnreadFilter {
+                    remaining.removeAll { mayBe(index, $0) }
+                } else {
+                    changes.append(.addIndex(index.besideItsTable()))
+                }
+                continue
             }
             guard options.matchKey(matched.name) != options.matchKey(index.name) else { continue }
             notes.append(String(
@@ -118,6 +124,11 @@ internal extension StructureDiffEngine {
             changes.append(.deleteIndex(index))
         }
         return MemberOutcome(changes: changes, notes: notes)
+    }
+
+    private func mayBe(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
+        options.matchKey(source.name) == options.matchKey(target.name)
+            || indexSignature(source, comparesFilter: false) == indexSignature(target, comparesFilter: false)
     }
 
     // A filter one login can't read pairs only with the index of its name, where nothing else says they are the same.
