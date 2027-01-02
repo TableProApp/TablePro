@@ -2811,6 +2811,30 @@ New fingerprint: {2}</value>
   <data name="ValueViewerTimestampUnit_Nanoseconds" xml:space="preserve">
     <value>Nanoseconds (UTC)</value>
   </data>
+  <data name="ValueViewerUuidForm_Hyphenated" xml:space="preserve">
+    <value>Hyphenated</value>
+  </data>
+  <data name="ValueViewerUuidForm_Uppercase" xml:space="preserve">
+    <value>Uppercase</value>
+  </data>
+  <data name="ValueViewerUuidForm_Compact" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="ValueViewerUuidForm_CompactUpper" xml:space="preserve">
+    <value>Compact uppercase</value>
+  </data>
+  <data name="ValueViewerUuidForm_Braced" xml:space="preserve">
+    <value>Braced</value>
+  </data>
+  <data name="ValueViewerUuidForm_Urn" xml:space="preserve">
+    <value>URN</value>
+  </data>
+  <data name="ValueViewerUuidForm_SwappedTimeHex" xml:space="preserve">
+    <value>Swapped-time hex</value>
+  </data>
+  <data name="ValueViewerUuidForm_Base64" xml:space="preserve">
+    <value>Base64</value>
+  </data>
   <data name="ValueViewerCopy" xml:space="preserve">
     <value>Copy</value>
   </data>

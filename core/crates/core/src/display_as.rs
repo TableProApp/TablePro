@@ -9,6 +9,9 @@ use crate::hex;
 /// Maximum input bytes inspected when searching for JSON embedded in text.
 pub const MAX_EMBEDDED_JSON_BYTES: usize = 1_000_000;
 
+/// Maximum candidate `{` / `[` offsets parsed while scanning prose for embedded JSON.
+const MAX_CANDIDATE_ATTEMPTS: usize = 64;
+
 /// Maximum nesting depth allowed when checking embedded JSON candidates.
 const MAX_JSON_DEPTH: usize = 64;
 
@@ -101,9 +104,9 @@ pub fn format_uuid(bytes: &[u8], form: UuidForm) -> Option<String> {
 
 /// Returns all UUID representations for a 16-byte UUID.
 pub fn all_uuid_forms(bytes: &[u8]) -> Vec<DisplayAsEntry> {
-    let Some(_) = format_uuid(bytes, UuidForm::HyphenatedLower) else {
+    if bytes.len() != 16 {
         return Vec::new();
-    };
+    }
     let specs = [
         ("Hyphenated", UuidForm::HyphenatedLower),
         ("Uppercase", UuidForm::HyphenatedUpper),
@@ -182,14 +185,10 @@ pub fn extract_embedded_json(text: &str, max_bytes: usize) -> Option<String> {
     }
 
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
-        match serde_json::from_str::<Value>(trimmed) {
-            Ok(value) if matches!(value, Value::Object(_) | Value::Array(_)) => {
-                return within_depth(&value, MAX_JSON_DEPTH)
-                    .then(|| serde_json::to_string_pretty(&value).ok())
-                    .flatten();
-            }
-            Err(err) if err.to_string().contains("recursion") => return None,
-            _ => {}
+        match parse_compound_candidate(trimmed) {
+            CompoundCandidate::Valid(pretty) => return Some(pretty),
+            CompoundCandidate::TooDeep => return None,
+            CompoundCandidate::NotCompound => {}
         }
     }
 
@@ -197,43 +196,66 @@ pub fn extract_embedded_json(text: &str, max_bytes: usize) -> Option<String> {
     if trimmed.starts_with('"')
         && trimmed.ends_with('"')
         && let Ok(Value::String(inner)) = serde_json::from_str::<Value>(trimmed)
-        && let Some(pretty) = pretty_if_compound_json(inner.trim())
     {
-        return Some(pretty);
+        match parse_compound_candidate(inner.trim()) {
+            CompoundCandidate::Valid(pretty) => return Some(pretty),
+            CompoundCandidate::TooDeep => return None,
+            CompoundCandidate::NotCompound => {}
+        }
     }
 
     // Scan for the first valid compound JSON slice embedded in surrounding prose.
+    let mut attempts = 0usize;
     for (idx, ch) in text.char_indices() {
         if ch != '{' && ch != '[' {
             continue;
         }
+        attempts += 1;
+        if attempts > MAX_CANDIDATE_ATTEMPTS {
+            return None;
+        }
         let slice = &text[idx..];
         let mut stream = serde_json::Deserializer::from_str(slice).into_iter::<Value>();
-        if let Some(Ok(value)) = stream.next()
-            && matches!(value, Value::Object(_) | Value::Array(_))
-            && within_depth(&value, MAX_JSON_DEPTH)
-        {
-            return serde_json::to_string_pretty(&value).ok();
+        match stream.next() {
+            Some(Ok(value)) if matches!(value, Value::Object(_) | Value::Array(_)) => {
+                return within_depth(&value, MAX_JSON_DEPTH)
+                    .then(|| serde_json::to_string_pretty(&value).ok())
+                    .flatten();
+            }
+            Some(Err(err)) if err.to_string().contains("recursion") => return None,
+            _ => {}
         }
     }
     None
 }
 
-fn pretty_if_compound_json(text: &str) -> Option<String> {
+enum CompoundCandidate {
+    Valid(String),
+    TooDeep,
+    NotCompound,
+}
+
+fn parse_compound_candidate(text: &str) -> CompoundCandidate {
     if !text.starts_with('{') && !text.starts_with('[') {
-        return None;
+        return CompoundCandidate::NotCompound;
     }
-    let value: Value = serde_json::from_str(text).ok()?;
-    if !matches!(value, Value::Object(_) | Value::Array(_)) || !within_depth(&value, MAX_JSON_DEPTH) {
-        return None;
+    match serde_json::from_str::<Value>(text) {
+        Ok(value) if matches!(value, Value::Object(_) | Value::Array(_)) => {
+            if !within_depth(&value, MAX_JSON_DEPTH) {
+                return CompoundCandidate::TooDeep;
+            }
+            serde_json::to_string_pretty(&value)
+                .map_or(CompoundCandidate::NotCompound, CompoundCandidate::Valid)
+        }
+        Err(err) if err.to_string().contains("recursion") => CompoundCandidate::TooDeep,
+        _ => CompoundCandidate::NotCompound,
     }
-    serde_json::to_string_pretty(&value).ok()
 }
 
 fn within_depth(root: &Value, max_depth: usize) -> bool {
     let mut stack = vec![(root, 0usize)];
     while let Some((value, depth)) = stack.pop() {
-        if depth > max_depth {
+        if depth >= max_depth {
             return false;
         }
         match value {
@@ -421,5 +443,22 @@ mod tests {
 
         let deep = format!("{}{}", "[".repeat(MAX_JSON_DEPTH + 5), "]".repeat(MAX_JSON_DEPTH + 5));
         assert_eq!(extract_embedded_json(&deep, MAX_EMBEDDED_JSON_BYTES), None);
+        assert_eq!(
+            extract_embedded_json(&format!("[WARN] {deep}"), MAX_EMBEDDED_JSON_BYTES),
+            None
+        );
+        assert_eq!(
+            extract_embedded_json(&format!("\"{deep}\""), MAX_EMBEDDED_JSON_BYTES),
+            None
+        );
+        assert_eq!(
+            extract_embedded_json(&format!("{deep} tail"), MAX_EMBEDDED_JSON_BYTES),
+            None
+        );
+        let very_deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        assert_eq!(
+            extract_embedded_json(&format!("[WARN] {very_deep}"), MAX_EMBEDDED_JSON_BYTES),
+            None
+        );
     }
 }

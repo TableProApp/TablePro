@@ -292,6 +292,9 @@ internal static class CellValueViewer
                     modes.Add(Mode.EmbeddedJson);
                 }
 
+                // Keep Text/Hex ahead of heuristic UUID/Timestamp modes so 16-byte hashes or 10-digit IDs open normally.
+                modes.Add(current.Bytes is null ? Mode.Text : Mode.Hex);
+
                 if (uuidForms.Count > 0)
                 {
                     modes.Add(Mode.Uuid);
@@ -301,8 +304,6 @@ internal static class CellValueViewer
                 {
                     modes.Add(Mode.Timestamp);
                 }
-
-                modes.Add(current.Bytes is null ? Mode.Text : Mode.Hex);
                 bar.Items.Clear();
                 foreach (var mode in modes)
                 {
@@ -396,7 +397,15 @@ internal static class CellValueViewer
                 embeddedJson = null;
                 detectedTimestamp = null;
                 uuidForms = bytes.Length == 16 ? DisplayAs.UuidFromBytes(bytes.Span) : [];
-                swappedTimeBox.IsChecked = false;
+                updatingBar = true;
+                try
+                {
+                    swappedTimeBox.IsChecked = false;
+                }
+                finally
+                {
+                    updatingBar = false;
+                }
                 text.PlaceholderText = string.Empty;
                 image.Source = picture?.Source;
                 image.MaxWidth = picture?.Width ?? 0;
@@ -421,14 +430,14 @@ internal static class CellValueViewer
             };
             swappedTimeBox.Checked += (_, _) =>
             {
-                if (bar.SelectedItem?.Tag is Mode.Uuid)
+                if (!updatingBar && bar.SelectedItem?.Tag is Mode.Uuid)
                 {
                     Show(Mode.Uuid);
                 }
             };
             swappedTimeBox.Unchecked += (_, _) =>
             {
-                if (bar.SelectedItem?.Tag is Mode.Uuid)
+                if (!updatingBar && bar.SelectedItem?.Tag is Mode.Uuid)
                 {
                     Show(Mode.Uuid);
                 }
@@ -483,10 +492,27 @@ internal static class CellValueViewer
         IReadOnlyList<DisplayAsEntry> fallback,
         bool swappedTime)
     {
-        var entries = current.IsWholeBinary && current.Bytes is { Length: 16 } bytes
-            ? DisplayAs.UuidFromBytes(bytes.Span, swappedTime)
+        var entries = swappedTime && current.IsWholeBinary && current.Bytes is { Length: 16 } bytes
+            ? DisplayAs.UuidFromBytes(bytes.Span, swappedTime: true)
             : fallback;
-        return string.Join('\n', entries.Select(entry => $"{entry.Label}: {entry.Value}"));
+        return string.Join('\n', entries.Select(entry => $"{UuidLabel(entry.Label)}: {entry.Value}"));
+    }
+
+    private static string UuidLabel(string label)
+    {
+        var key = label switch
+        {
+            "Hyphenated" => "ValueViewerUuidForm_Hyphenated",
+            "Uppercase" => "ValueViewerUuidForm_Uppercase",
+            "Compact" => "ValueViewerUuidForm_Compact",
+            "Compact uppercase" => "ValueViewerUuidForm_CompactUpper",
+            "Braced" => "ValueViewerUuidForm_Braced",
+            "URN" => "ValueViewerUuidForm_Urn",
+            "Swapped-time hex" => "ValueViewerUuidForm_SwappedTimeHex",
+            "Base64" => "ValueViewerUuidForm_Base64",
+            _ => null,
+        };
+        return key is null ? label : Strings.Get(key);
     }
 
     private static string FormatTimestampEntries(string text, TimestampUnit? detected)

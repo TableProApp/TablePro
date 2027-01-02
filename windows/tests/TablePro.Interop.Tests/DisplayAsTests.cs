@@ -26,6 +26,9 @@ public sealed class DisplayAsTests
         Assert.Equal(fromText, fromSwapped);
         Assert.Equal("550e8400-e29b-41d4-a716-446655440000", fromText[0].Value);
         Assert.Equal("VQ6EAOKbQdSnFkRmVUQAAA==", fromText[^1].Value);
+        Assert.Equal(fromText, DisplayAs.UuidFromText("550E8400E29B41D4A716446655440000"));
+        Assert.Equal(fromText, DisplayAs.UuidFromText("{550e8400-e29b-41d4-a716-446655440000}"));
+        Assert.Equal(fromText, DisplayAs.UuidFromText("urn:uuid:550e8400-e29b-41d4-a716-446655440000"));
         Assert.Empty(DisplayAs.UuidFromText("not-a-uuid"));
         Assert.Empty(DisplayAs.UuidFromBytes([1, 2, 3]));
     }
@@ -41,19 +44,24 @@ public sealed class DisplayAsTests
 
         Assert.Equal("2023-11-14T22:13:20Z", DisplayAs.FormatUnixTimestamp("1700000000", TimestampUnit.Seconds));
         Assert.Equal("2023-11-14T22:13:20.123Z", DisplayAs.FormatUnixTimestamp("1700000000123", TimestampUnit.Milliseconds));
+        Assert.Equal("2023-11-14T22:13:20.123456Z", DisplayAs.FormatUnixTimestamp("1700000000123456", TimestampUnit.Microseconds));
+        Assert.Equal("2023-11-14T22:13:20.123456789Z", DisplayAs.FormatUnixTimestamp("1700000000123456789", TimestampUnit.Nanoseconds));
         Assert.Equal("1969-12-31T23:59:59.999Z", DisplayAs.FormatUnixTimestamp("-1", TimestampUnit.Milliseconds));
         Assert.Null(DisplayAs.FormatUnixTimestamp("9223372036854775807", TimestampUnit.Seconds));
+        Assert.Null(DisplayAs.FormatUnixTimestamp("-9223372036854775808", TimestampUnit.Seconds));
     }
 
     [Fact]
     public void EmbeddedJsonExtractsFromLogsAndEscapedStrings()
     {
         Assert.Equal(
-            "{\n  \"id\": 7,\n  \"user\": \"ada\"\n}".ReplaceLineEndings("\n"),
+            "{\n  \"id\": 7,\n  \"user\": \"ada\"\n}",
             DisplayAs.ExtractEmbeddedJson("""2026-01-02 ERROR payload={"user":"ada","id":7} done"""));
         Assert.Equal(
-            "{\n  \"ok\": true\n}".ReplaceLineEndings("\n"),
+            "{\n  \"ok\": true\n}",
             DisplayAs.ExtractEmbeddedJson("\"{\\\"ok\\\":true}\""));
+        Assert.Equal("[\n  1,\n  2\n]", DisplayAs.ExtractEmbeddedJson("items=[1,2] ok"));
+        Assert.Null(DisplayAs.ExtractEmbeddedJson("[WARN] " + new string('[', 70) + new string(']', 70)));
         Assert.Null(DisplayAs.ExtractEmbeddedJson("plain text"));
     }
 }
