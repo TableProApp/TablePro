@@ -351,6 +351,25 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new TableKeys(keys);
     }
 
+    // Looks up candidate parent rows for a single-column foreign key cell editor.
+    public async Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
+        TableKeys keys,
+        string column,
+        string searchTerm,
+        IReadOnlyList<string>? labelColumns = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(searchTerm);
+        string[]? labels = labelColumns is null ? null : [.. labelColumns];
+        var result = await CoreCall.RunAsync(
+                token => _session.ForeignKeyLookup(keys.Handle, column, searchTerm, labels, token),
+                cancellationToken)
+            .ConfigureAwait(false);
+        return Mapping.Lookup(result);
+    }
+
     // An editor tab's own connection, which keeps its transaction from one run to the next.
     public Task<QueryEditor> OpenEditorAsync(CancellationToken cancellationToken = default) =>
         OpenEditorAsync(null, cancellationToken);

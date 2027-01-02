@@ -7,6 +7,8 @@ public sealed class TableKeys : IDisposable
 {
     private readonly Native.TableKeys _keys;
 
+    internal Native.TableKeys Handle => _keys;
+
     internal TableKeys(Native.TableKeys keys)
     {
         _keys = keys;
@@ -37,6 +39,13 @@ public sealed class TableKeys : IDisposable
     // The other tables whose foreign keys point at this one, each once.
     public IReadOnlyList<TableName> ReferencingTables =>
         [.. _keys.ReferencingTables().Select(table => new TableName(table.Schema, table.Name))];
+
+    // Returns the outbound single-column foreign key on column, or null when absent or composite.
+    public ForeignKeyTarget? SingleColumnTarget(string column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return CoreCall.Run(() => _keys.SingleColumnTarget(column)) is { } target ? Mapping.Target(target) : null;
+    }
 
     public void Dispose() => _keys.Dispose();
 }

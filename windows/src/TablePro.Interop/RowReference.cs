@@ -39,3 +39,28 @@ public abstract record FollowedReference
 
     public sealed record Refused(ReferenceRefusal Refusal, string Subject) : FollowedReference;
 }
+
+public sealed record ForeignKeyTarget(string KeyName, TableName RefTable, string Column, string RefColumn);
+
+public sealed record ForeignKeyLookupColumn(string Name, string TypeName, bool Searchable);
+
+public sealed record ForeignKeyLookupRow(string Key, IReadOnlyList<string?> Labels);
+
+public abstract record ForeignKeyLookupResult
+{
+    private ForeignKeyLookupResult()
+    {
+    }
+
+    public sealed record Rows(
+        IReadOnlyList<ForeignKeyLookupRow> Items,
+        IReadOnlyList<ForeignKeyLookupColumn> Columns,
+        IReadOnlyList<string> SelectedLabels,
+        bool AcceptsTypedKey,
+        bool Limited) : ForeignKeyLookupResult;
+
+    public sealed record TermNotSearchable(
+        IReadOnlyList<ForeignKeyLookupColumn> Columns,
+        IReadOnlyList<string> SelectedLabels,
+        bool AcceptsTypedKey) : ForeignKeyLookupResult;
+}

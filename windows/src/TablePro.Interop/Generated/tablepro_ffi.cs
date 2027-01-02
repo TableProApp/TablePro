@@ -3007,6 +3007,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -7673,6 +7677,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_tablekeys_single_column_target(ulong @ptr,RustBuffer @column,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_gridfind(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9093,6 +9108,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_server_processes(ulong @ptr,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_foreign_key_lookup(ulong @ptr,ulong @keys,RustBuffer @column,RustBuffer @searchTerm,RustBuffer @labelColumns,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -18761,6 +18787,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_tablekeys_single_column_target(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_gridfind_count(
     );
 
@@ -19961,6 +19998,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_server_processes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup(
     );
 
     #if NET8_0_OR_GREATER
@@ -25991,6 +26039,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tablekeys_single_column_target();
+            if (checksum != 43710) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tablekeys_single_column_target` checksum `43710`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_count();
             if (checksum != 41105) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_count` checksum `41105`, library returned `{checksum}`");
@@ -26648,6 +26702,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_server_processes();
             if (checksum != 9493) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_server_processes` checksum `9493`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup();
+            if (checksum != 17287) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup` checksum `17287`, library returned `{checksum}`");
             }
         }
         {
@@ -32957,6 +33017,8 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<ServerProcessList> ServerProcesses(CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
+    Task<ForeignKeyLookupResult> ForeignKeyLookup(TableKeys @keys, string @column, string @searchTerm, string[]? @labelColumns, CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
     Task<TableKeys> TableKeys(TableName @table, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<SchemaComparisonResult> CompareSchemas(DatabaseSession @target, string? @sourceSchema, string? @targetSchema, SchemaDiffOptionsArg @options, CancelToken? @cancel);
@@ -33466,6 +33528,28 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterTypeServerProcessList.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<ForeignKeyLookupResult> ForeignKeyLookup(TableKeys @keys, string @column, string @searchTerm, string[]? @labelColumns, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_foreign_key_lookup(thisPtr, FfiConverterTypeTableKeys.INSTANCE.Lower(@keys), FfiConverterString.INSTANCE.Lower(@column), FfiConverterString.INSTANCE.Lower(@searchTerm), FfiConverterOptionalSequenceString.INSTANCE.Lower(@labelColumns), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeForeignKeyLookupResult.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -46844,6 +46928,7 @@ internal interface ITableKeys {
     TableName[] ReferencingTables();
     /// <exception cref="CoreException"></exception>
     RowReferences RowReferences(ResultSet @rows, ulong @row, string? @column);
+    ForeignKeyTarget? SingleColumnTarget(string @column);
 }
 internal class TableKeys : ITableKeys, IDisposable {
     protected ulong pointer;
@@ -46956,6 +47041,14 @@ internal class TableKeys : ITableKeys, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeRowReferences.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_tablekeys_row_references(thisPtr, FfiConverterTypeResultSet.INSTANCE.Lower(@rows), FfiConverterUInt64.INSTANCE.Lower(@row), FfiConverterOptionalString.INSTANCE.Lower(@column), ref _status)
+)));
+    }
+    
+    
+    public ForeignKeyTarget? SingleColumnTarget(string @column) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeForeignKeyTarget.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_tablekeys_single_column_target(thisPtr, FfiConverterString.INSTANCE.Lower(@column), ref _status)
 )));
     }
     
@@ -54483,6 +54576,108 @@ class FfiConverterTypeForeignKeyInput: FfiConverterRustBuffer<ForeignKeyInput> {
             FfiConverterSequenceString.INSTANCE.Write(value.RefColumns, stream);
             FfiConverterOptionalTypeReferentialActionTag.INSTANCE.Write(value.OnDelete, stream);
             FfiConverterOptionalTypeReferentialActionTag.INSTANCE.Write(value.OnUpdate, stream);
+    }
+}
+
+
+
+internal record ForeignKeyLookupColumnInfo (
+    string Name, 
+    string TypeName, 
+    bool Searchable
+) {
+}
+
+class FfiConverterTypeForeignKeyLookupColumnInfo: FfiConverterRustBuffer<ForeignKeyLookupColumnInfo> {
+    public static FfiConverterTypeForeignKeyLookupColumnInfo INSTANCE = new FfiConverterTypeForeignKeyLookupColumnInfo();
+
+    public override ForeignKeyLookupColumnInfo Read(BigEndianStream stream) {
+        return new ForeignKeyLookupColumnInfo(
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            TypeName: FfiConverterString.INSTANCE.Read(stream),
+            Searchable: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyLookupColumnInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterString.INSTANCE.AllocationSize(value.TypeName)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Searchable);
+    }
+
+    public override void Write(ForeignKeyLookupColumnInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.TypeName, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Searchable, stream);
+    }
+}
+
+
+
+internal record ForeignKeyLookupRow (
+    string Key, 
+    string?[] Labels
+) {
+}
+
+class FfiConverterTypeForeignKeyLookupRow: FfiConverterRustBuffer<ForeignKeyLookupRow> {
+    public static FfiConverterTypeForeignKeyLookupRow INSTANCE = new FfiConverterTypeForeignKeyLookupRow();
+
+    public override ForeignKeyLookupRow Read(BigEndianStream stream) {
+        return new ForeignKeyLookupRow(
+            Key: FfiConverterString.INSTANCE.Read(stream),
+            Labels: FfiConverterSequenceOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyLookupRow value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Key)
+            + FfiConverterSequenceOptionalString.INSTANCE.AllocationSize(value.Labels);
+    }
+
+    public override void Write(ForeignKeyLookupRow value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Key, stream);
+            FfiConverterSequenceOptionalString.INSTANCE.Write(value.Labels, stream);
+    }
+}
+
+
+
+internal record ForeignKeyTarget (
+    string KeyName, 
+    TableName RefTable, 
+    string Column, 
+    string RefColumn
+) {
+}
+
+class FfiConverterTypeForeignKeyTarget: FfiConverterRustBuffer<ForeignKeyTarget> {
+    public static FfiConverterTypeForeignKeyTarget INSTANCE = new FfiConverterTypeForeignKeyTarget();
+
+    public override ForeignKeyTarget Read(BigEndianStream stream) {
+        return new ForeignKeyTarget(
+            KeyName: FfiConverterString.INSTANCE.Read(stream),
+            RefTable: FfiConverterTypeTableName.INSTANCE.Read(stream),
+            Column: FfiConverterString.INSTANCE.Read(stream),
+            RefColumn: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyTarget value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.KeyName)
+            + FfiConverterTypeTableName.INSTANCE.AllocationSize(value.RefTable)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Column)
+            + FfiConverterString.INSTANCE.AllocationSize(value.RefColumn);
+    }
+
+    public override void Write(ForeignKeyTarget value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.KeyName, stream);
+            FfiConverterTypeTableName.INSTANCE.Write(value.RefTable, stream);
+            FfiConverterString.INSTANCE.Write(value.Column, stream);
+            FfiConverterString.INSTANCE.Write(value.RefColumn, stream);
     }
 }
 
@@ -74306,6 +74501,98 @@ class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
 
 
 
+internal record ForeignKeyLookupResult {
+    
+    public record Rows (
+        ForeignKeyLookupRow[] RowsValue,
+        ForeignKeyLookupColumnInfo[] Columns,
+        string[] SelectedLabels,
+        bool AcceptsTypedKey,
+        bool Limited
+    ) : ForeignKeyLookupResult {}
+    
+    public record TermNotSearchable (
+        ForeignKeyLookupColumnInfo[] Columns,
+        string[] SelectedLabels,
+        bool AcceptsTypedKey
+    ) : ForeignKeyLookupResult {}
+    
+
+    
+}
+
+class FfiConverterTypeForeignKeyLookupResult : FfiConverterRustBuffer<ForeignKeyLookupResult>{
+    public static FfiConverterRustBuffer<ForeignKeyLookupResult> INSTANCE = new FfiConverterTypeForeignKeyLookupResult();
+
+    public override ForeignKeyLookupResult Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new ForeignKeyLookupResult.Rows(
+                    FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Read(stream),
+                    FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Read(stream),
+                    FfiConverterSequenceString.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new ForeignKeyLookupResult.TermNotSearchable(
+                    FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Read(stream),
+                    FfiConverterSequenceString.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignKeyLookupResult.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ForeignKeyLookupResult value) {
+        switch (value) {
+            case ForeignKeyLookupResult.Rows variant_value:
+                return 4
+                    + FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.AllocationSize(variant_value.RowsValue)
+                    + FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize(variant_value.Columns)
+                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.SelectedLabels)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.AcceptsTypedKey)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Limited);
+            case ForeignKeyLookupResult.TermNotSearchable variant_value:
+                return 4
+                    + FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize(variant_value.Columns)
+                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.SelectedLabels)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.AcceptsTypedKey);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignKeyLookupResult.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(ForeignKeyLookupResult value, BigEndianStream stream) {
+        switch (value) {
+            case ForeignKeyLookupResult.Rows variant_value:
+                stream.WriteInt(1);
+                FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Write(variant_value.RowsValue, stream);
+                FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Write(variant_value.Columns, stream);
+                FfiConverterSequenceString.INSTANCE.Write(variant_value.SelectedLabels, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.AcceptsTypedKey, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.Limited, stream);
+                break;
+            case ForeignKeyLookupResult.TermNotSearchable variant_value:
+                stream.WriteInt(2);
+                FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Write(variant_value.Columns, stream);
+                FfiConverterSequenceString.INSTANCE.Write(variant_value.SelectedLabels, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.AcceptsTypedKey, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignKeyLookupResult.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal enum ForeignSslModeTag: int {
     Disabled,
     Preferred,
@@ -93375,6 +93662,37 @@ class FfiConverterOptionalTypeExistingConnectionInfo: FfiConverterRustBuffer<Exi
 
 
 
+class FfiConverterOptionalTypeForeignKeyTarget: FfiConverterRustBuffer<ForeignKeyTarget?> {
+    public static FfiConverterOptionalTypeForeignKeyTarget INSTANCE = new FfiConverterOptionalTypeForeignKeyTarget();
+
+    public override ForeignKeyTarget? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeForeignKeyTarget.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(ForeignKeyTarget? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeForeignKeyTarget.INSTANCE.AllocationSize((ForeignKeyTarget)value);
+        }
+    }
+
+    public override void Write(ForeignKeyTarget? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeForeignKeyTarget.INSTANCE.Write((ForeignKeyTarget)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeFoundCell: FfiConverterRustBuffer<FoundCell?> {
     public static FfiConverterOptionalTypeFoundCell INSTANCE = new FfiConverterOptionalTypeFoundCell();
 
@@ -101321,6 +101639,98 @@ class FfiConverterSequenceTypeForeignKeyInput: FfiConverterRustBuffer<ForeignKey
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeForeignKeyInput.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeForeignKeyLookupColumnInfo: FfiConverterRustBuffer<ForeignKeyLookupColumnInfo[]> {
+    public static FfiConverterSequenceTypeForeignKeyLookupColumnInfo INSTANCE = new FfiConverterSequenceTypeForeignKeyLookupColumnInfo();
+
+    public override ForeignKeyLookupColumnInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ForeignKeyLookupColumnInfo[length];
+        var readFn = FfiConverterTypeForeignKeyLookupColumnInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ForeignKeyLookupColumnInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ForeignKeyLookupColumnInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeForeignKeyLookupColumnInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeForeignKeyLookupRow: FfiConverterRustBuffer<ForeignKeyLookupRow[]> {
+    public static FfiConverterSequenceTypeForeignKeyLookupRow INSTANCE = new FfiConverterSequenceTypeForeignKeyLookupRow();
+
+    public override ForeignKeyLookupRow[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ForeignKeyLookupRow[length];
+        var readFn = FfiConverterTypeForeignKeyLookupRow.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ForeignKeyLookupRow[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeForeignKeyLookupRow.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ForeignKeyLookupRow[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeForeignKeyLookupRow.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

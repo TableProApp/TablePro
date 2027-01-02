@@ -112,6 +112,40 @@ public sealed class RowReferenceTests
         Assert.Equal("ffi.out_of_range", Assert.Throws<TableProException>(() => files.GetCellBytes(5, 1, 100)).Code);
     }
 
+    [Fact]
+    public async Task SingleColumnForeignKeyLookupListsSearchesAndExcludesNullKeys()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("""
+            CREATE TABLE departments (id INTEGER UNIQUE, name TEXT);
+            CREATE TABLE employees (id INTEGER PRIMARY KEY, dept_id INTEGER REFERENCES departments(id));
+            INSERT INTO departments VALUES (NULL, 'No Key'), (1, 'Engineering'), (2, 'Design');
+            """);
+        using var keys = await database.Session.ReadTableKeysAsync(new TableName(null, "employees"), cancel);
+
+        var target = keys.SingleColumnTarget("dept_id");
+        Assert.NotNull(target);
+        Assert.Equal("departments", target.RefTable.Name);
+        Assert.Equal("id", target.RefColumn);
+        Assert.Null(keys.SingleColumnTarget("id"));
+
+        var all = Assert.IsType<ForeignKeyLookupResult.Rows>(
+            await database.Session.LookupForeignKeyAsync(keys, "dept_id", string.Empty, null, cancel));
+        Assert.Equal(["1", "2"], all.Items.Select(item => item.Key));
+        Assert.Equal(["name"], all.SelectedLabels);
+        Assert.Equal(["Engineering", "Design"], all.Items.Select(item => Assert.Single(item.Labels)));
+
+        var searched = Assert.IsType<ForeignKeyLookupResult.Rows>(
+            await database.Session.LookupForeignKeyAsync(keys, "dept_id", "Des", null, cancel));
+        Assert.Equal(["2"], searched.Items.Select(item => item.Key));
+        Assert.False(searched.AcceptsTypedKey);
+
+        var unsearchable = Assert.IsType<ForeignKeyLookupResult.TermNotSearchable>(
+            await database.Session.LookupForeignKeyAsync(keys, "dept_id", "Des", [], cancel));
+        Assert.False(unsearchable.AcceptsTypedKey);
+    }
+
     private static async Task<ResultSet> ReadAsync(
         DatabaseSession session, TableName table, TableFilter? filter, CancellationToken cancel)
     {

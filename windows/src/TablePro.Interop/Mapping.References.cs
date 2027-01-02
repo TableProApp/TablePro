@@ -40,4 +40,25 @@ internal static partial class Mapping
         Native.FilterValueArg.List list => new FilterValue.List(list.Values),
         _ => null,
     };
+
+    public static ForeignKeyTarget Target(Native.ForeignKeyTarget target) => new(
+        target.KeyName,
+        new TableName(target.RefTable.Schema, target.RefTable.Name),
+        target.Column,
+        target.RefColumn);
+
+    public static ForeignKeyLookupResult Lookup(Native.ForeignKeyLookupResult result) => result switch
+    {
+        Native.ForeignKeyLookupResult.Rows rows => new ForeignKeyLookupResult.Rows(
+            [.. rows.RowsValue.Select(row => new ForeignKeyLookupRow(row.Key, [.. row.Labels]))],
+            [.. rows.Columns.Select(col => new ForeignKeyLookupColumn(col.Name, col.TypeName, col.Searchable))],
+            [.. rows.SelectedLabels],
+            rows.AcceptsTypedKey,
+            rows.Limited),
+        Native.ForeignKeyLookupResult.TermNotSearchable unsearchable => new ForeignKeyLookupResult.TermNotSearchable(
+            [.. unsearchable.Columns.Select(col => new ForeignKeyLookupColumn(col.Name, col.TypeName, col.Searchable))],
+            [.. unsearchable.SelectedLabels],
+            unsearchable.AcceptsTypedKey),
+        _ => throw new InvalidOperationException("The core sent a foreign key lookup result this build does not know."),
+    };
 }
