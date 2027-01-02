@@ -699,12 +699,26 @@ async fn starrocks_maps_each_type_to_its_filter_operators() {
         operators_for(&column.column_type.kind)
     };
 
+    // What the server reports for each column, so a misread type shows its DATA_TYPE/COLUMN_TYPE.
+    let reported = rows(
+        connection.as_ref(),
+        &format!(
+            "SELECT column_name, data_type, column_type FROM information_schema.columns \
+             WHERE table_schema = '{TDB}' AND table_name = 't' ORDER BY ordinal_position"
+        ),
+    )
+    .await
+    .iter()
+    .map(|row| format!("{}={}/{}", text(&row[0]), text(&row[1]), text(&row[2])))
+    .collect::<Vec<_>>()
+    .join(", ");
+
     for name in ["s", "c", "v", "j"] {
-        assert!(ops(name).contains(&FilterOp::Contains), "{name} matches as text: {:?}", ops(name));
+        assert!(ops(name).contains(&FilterOp::Contains), "{name} matches as text: {:?} [{reported}]", ops(name));
     }
     for name in ["big", "amt", "d", "ts"] {
-        assert!(ops(name).contains(&FilterOp::Between), "{name} compares: {:?}", ops(name));
-        assert!(!ops(name).contains(&FilterOp::Contains), "{name} is not text: {:?}", ops(name));
+        assert!(ops(name).contains(&FilterOp::Between), "{name} compares: {:?} [{reported}]", ops(name));
+        assert!(!ops(name).contains(&FilterOp::Contains), "{name} is not text: {:?} [{reported}]", ops(name));
     }
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {TDB}")).await;
