@@ -39,8 +39,6 @@ final class AIEditorContextMenu: NSMenu, NSMenuDelegate {
         let items = groups.enumerated().flatMap { index, group in
             index == 0 ? group : [NSMenuItem.separator()] + group
         }
-        // Replacing `menu.items` wholesale inside `menuNeedsUpdate` leaves a phantom trailing separator in AppKit's
-        // rendered popup when context menu plug-ins (such as AutoFill) are enabled on macOS 27.3.1.
         menu.removeAllItems()
         items.forEach(menu.addItem)
     }
