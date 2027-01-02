@@ -38,6 +38,7 @@ internal actor MCPRemoteServerTransport {
     /// initialize response. Sent on every request from then on.
     private var protocolVersion: MCPProtocolVersion = .latest
     private var isClosed = false
+    private var calls: [UUID: Task<(HTTPURLResponse, Data?), any Error>] = [:]
 
     internal init(
         endpoint: URL,
@@ -96,17 +97,47 @@ internal actor MCPRemoteServerTransport {
     internal func close() async {
         guard !isClosed else { return }
         isClosed = true
-        defer { urlSession.invalidateAndCancel() }
+        // A session invalidated while `bytes(for:)` makes its request leaves that call waiting forever, or crashes it.
+        for call in calls.values { call.cancel() }
+        for call in calls.values { _ = await call.result }
+        await endSession()
+        urlSession.invalidateAndCancel()
+    }
+
+    private func endSession() async {
         guard negotiatedSessionId != nil else { return }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "DELETE"
         applyCommonHeaders(to: &request)
-        _ = try? await urlSession.data(for: request, delegate: SameOriginRedirects.shared)
+        let ending = Task { [urlSession, request] in
+            _ = try? await urlSession.data(for: request, delegate: SameOriginRedirects.shared)
+        }
+        // The request's own timeout starts again with every byte the server sends.
+        let limit = Task { [timeout] in
+            try await Task.sleep(for: timeout)
+            ending.cancel()
+        }
+        await ending.value
+        limit.cancel()
     }
 
     // MARK: - HTTP
 
     private func perform(body: Data, expectsResponse: Bool) async throws -> (HTTPURLResponse, Data?) {
+        let id = UUID()
+        let call = Task { try await exchange(body: body, expectsResponse: expectsResponse) }
+        calls[id] = call
+        defer { calls[id] = nil }
+        return try await withTaskCancellationHandler {
+            try await call.value
+        } onCancel: {
+            call.cancel()
+        }
+    }
+
+    private func exchange(body: Data, expectsResponse: Bool) async throws -> (HTTPURLResponse, Data?) {
+        // `close()` or a cancel can come between `perform` and this.
+        guard !isClosed, !Task.isCancelled else { throw MCPClientError.transport(Self.closedMessage) }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.httpBody = body

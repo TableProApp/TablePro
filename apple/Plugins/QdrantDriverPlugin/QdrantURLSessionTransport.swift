@@ -114,7 +114,7 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
             if let limit {
                 let reply: LimitedJSONReply
                 (reply, response) = try await session.limitedJSONReply(
-                    for: urlRequest, delegate: delegate, startGate: delegate.startGate, limit: limit
+                    for: urlRequest, delegate: delegate, limit: limit
                 )
                 body = reply.body
                 limited = QdrantLimitedRead(isCut: reply.isCut, rows: reply.rows, bytes: reply.bytes)

@@ -88,7 +88,7 @@ public final class URLSessionGoogleRESTTransport: GoogleRESTTransport, @unchecke
             if let limit {
                 let reply: LimitedJSONReply
                 (reply, response) = try await session.limitedJSONReply(
-                    for: urlRequest, delegate: tracker, startGate: tracker.startGate, limit: limit
+                    for: urlRequest, delegate: tracker, limit: limit
                 )
                 body = reply.body
                 isCut = reply.isCut
