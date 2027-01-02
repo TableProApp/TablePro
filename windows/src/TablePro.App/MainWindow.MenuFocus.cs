@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
@@ -21,8 +22,9 @@ public sealed partial class MainWindow
         var from = args.OldFocusedElement switch
         {
             MenuBarItem => MenuFocusFrom.MenuBar,
-            // Nothing has the focus when the chosen item left its menu, as an entry of Open Recent does.
-            null or MenuFlyoutItemBase or MenuFlyoutPresenter => MenuFocusFrom.OpenMenu,
+            // A closing menu hands the focus to its popup first. Nothing has it when the chosen item left the menu, as
+            // an entry of Open Recent does.
+            null or Popup or MenuFlyoutItemBase or MenuFlyoutPresenter => MenuFocusFrom.OpenMenu,
             _ => MenuFocusFrom.Window,
         };
         // Left and Right close one menu and open the next.
