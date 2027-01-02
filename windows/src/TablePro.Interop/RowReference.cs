@@ -46,21 +46,13 @@ public sealed record ForeignKeyLookupColumn(string Name, string TypeName, bool S
 
 public sealed record ForeignKeyLookupRow(string Key, IReadOnlyList<string?> Labels);
 
-public abstract record ForeignKeyLookupResult
-{
-    private ForeignKeyLookupResult()
-    {
-    }
-
-    public sealed record Rows(
-        IReadOnlyList<ForeignKeyLookupRow> Items,
-        IReadOnlyList<ForeignKeyLookupColumn> Columns,
-        IReadOnlyList<string> SelectedLabels,
-        bool AcceptsTypedKey,
-        bool Limited) : ForeignKeyLookupResult;
-
-    public sealed record TermNotSearchable(
-        IReadOnlyList<ForeignKeyLookupColumn> Columns,
-        IReadOnlyList<string> SelectedLabels,
-        bool AcceptsTypedKey) : ForeignKeyLookupResult;
-}
+// ShownLabels: the columns read beside each key. TermSearched is false when none of them can match the term. LeftOut
+// counts the rows not listed because no text names their key exactly.
+public sealed record ForeignKeyLookupResult(
+    IReadOnlyList<ForeignKeyLookupRow> Rows,
+    IReadOnlyList<ForeignKeyLookupColumn> Columns,
+    IReadOnlyList<string> ShownLabels,
+    bool AcceptsTypedKey,
+    bool TermSearched,
+    bool HasMore,
+    int LeftOut);

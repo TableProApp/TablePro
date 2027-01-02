@@ -130,19 +130,25 @@ public sealed class RowReferenceTests
         Assert.Equal("id", target.RefColumn);
         Assert.Null(keys.SingleColumnTarget("id"));
 
-        var all = Assert.IsType<ForeignKeyLookupResult.Rows>(
-            await database.Session.LookupForeignKeyAsync(keys, "dept_id", string.Empty, null, cancel));
-        Assert.Equal(["1", "2"], all.Items.Select(item => item.Key));
-        Assert.Equal(["name"], all.SelectedLabels);
-        Assert.Equal(["Engineering", "Design"], all.Items.Select(item => Assert.Single(item.Labels)));
+        var all = await database.Session.LookupForeignKeyAsync(keys, "dept_id", string.Empty, null, cancel);
+        Assert.Equal(["1", "2"], all.Rows.Select(row => row.Key));
+        Assert.Equal(["name"], all.ShownLabels);
+        Assert.Equal(["name"], all.Columns.Select(column => column.Name));
+        Assert.Equal(["Engineering", "Design"], all.Rows.Select(row => Assert.Single(row.Labels)));
+        Assert.False(all.HasMore);
 
-        var searched = Assert.IsType<ForeignKeyLookupResult.Rows>(
-            await database.Session.LookupForeignKeyAsync(keys, "dept_id", "Des", null, cancel));
-        Assert.Equal(["2"], searched.Items.Select(item => item.Key));
+        var searched = await database.Session.LookupForeignKeyAsync(keys, "dept_id", "dES", null, cancel);
+        Assert.Equal(["2"], searched.Rows.Select(row => row.Key));
+        Assert.True(searched.TermSearched);
         Assert.False(searched.AcceptsTypedKey);
 
-        var unsearchable = Assert.IsType<ForeignKeyLookupResult.TermNotSearchable>(
-            await database.Session.LookupForeignKeyAsync(keys, "dept_id", "Des", [], cancel));
+        var typed = await database.Session.LookupForeignKeyAsync(keys, "dept_id", "7", [], cancel);
+        Assert.Empty(typed.Rows);
+        Assert.True(typed.AcceptsTypedKey);
+
+        var unsearchable = await database.Session.LookupForeignKeyAsync(keys, "dept_id", "Des", [], cancel);
+        Assert.Empty(unsearchable.Rows);
+        Assert.False(unsearchable.TermSearched);
         Assert.False(unsearchable.AcceptsTypedKey);
     }
 

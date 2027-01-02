@@ -607,7 +607,8 @@ public sealed partial class WorkspaceView : UserControl
             _workbench, _share, TabContext, schema, name, kind, restore, TableFilters,
             _workbench.ColumnLayouts.For(() => FilterConnection, _session?.Database),
             _workbench.HighlightRules.For(() => FilterConnection, _session?.Database),
-            _workbench.FilterPresets.For(() => FilterConnection, _session?.Database));
+            _workbench.FilterPresets.For(() => FilterConnection, _session?.Database),
+            _workbench.ReferenceLabels.For(() => FilterConnection, _session?.Database));
         AddTab(table, ObjectNode.IconOf(kind), index);
         return table;
     }

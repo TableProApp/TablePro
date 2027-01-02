@@ -47,18 +47,12 @@ internal static partial class Mapping
         target.Column,
         target.RefColumn);
 
-    public static ForeignKeyLookupResult Lookup(Native.ForeignKeyLookupResult result) => result switch
-    {
-        Native.ForeignKeyLookupResult.Rows rows => new ForeignKeyLookupResult.Rows(
-            [.. rows.RowsValue.Select(row => new ForeignKeyLookupRow(row.Key, [.. row.Labels]))],
-            [.. rows.Columns.Select(col => new ForeignKeyLookupColumn(col.Name, col.TypeName, col.Searchable))],
-            [.. rows.SelectedLabels],
-            rows.AcceptsTypedKey,
-            rows.Limited),
-        Native.ForeignKeyLookupResult.TermNotSearchable unsearchable => new ForeignKeyLookupResult.TermNotSearchable(
-            [.. unsearchable.Columns.Select(col => new ForeignKeyLookupColumn(col.Name, col.TypeName, col.Searchable))],
-            [.. unsearchable.SelectedLabels],
-            unsearchable.AcceptsTypedKey),
-        _ => throw new InvalidOperationException("The core sent a foreign key lookup result this build does not know."),
-    };
+    public static ForeignKeyLookupResult Lookup(Native.ForeignKeyLookupResult found) => new(
+        [.. found.Rows.Select(row => new ForeignKeyLookupRow(row.Key, row.Labels))],
+        [.. found.Columns.Select(column => new ForeignKeyLookupColumn(column.Name, column.TypeName, column.Searchable))],
+        found.SelectedLabels,
+        found.AcceptsTypedKey,
+        found.TermSearched,
+        found.HasMore,
+        checked((int)found.LeftOut));
 }

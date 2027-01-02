@@ -351,7 +351,7 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new TableKeys(keys);
     }
 
-    // Looks up candidate parent rows for a single-column foreign key cell editor.
+    // The rows the key on column can point at, for its picker. Null labels let the core choose a likely name.
     public async Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
         TableKeys keys,
         string column,

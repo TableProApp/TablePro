@@ -43,6 +43,11 @@ internal sealed class FakeSession : ITabSession
 
     public List<TableFilter?> CountFilters { get; } = [];
 
+    // The single-column key the table has, if any, and what its pickers looked up.
+    public ForeignKeyTarget? KeyTarget { get; set; }
+
+    public List<(string Column, string Term, IReadOnlyList<string>? Labels)> Lookups { get; } = [];
+
     // The run each page read started.
     public List<FakeRun> Pages { get; } = [];
 
@@ -464,8 +469,11 @@ internal sealed class FakeSession : ITabSession
         string column,
         string searchTerm,
         IReadOnlyList<string>? labelColumns,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<ForeignKeyLookupResult>(new ForeignKeyLookupResult.Rows([], [], [], true, false));
+        CancellationToken cancellationToken)
+    {
+        Lookups.Add((column, searchTerm, labelColumns));
+        return Task.FromResult(new ForeignKeyLookupResult([], [], [], true, true, false, 0));
+    }
 
     public ValueTask ReleaseAsync()
     {
@@ -506,7 +514,8 @@ internal sealed class FakeKeys(FakeSession session) : ITableKeys
         return session.Followed;
     }
 
-    public ForeignKeyTarget? SingleColumnTarget(string column) => null;
+    public ForeignKeyTarget? SingleColumnTarget(string column) =>
+        session.KeyTarget is { } target && target.Column == column ? target : null;
 
     public void Dispose() => IsDisposed = true;
 }

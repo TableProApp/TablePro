@@ -40,7 +40,7 @@ public sealed class TableKeys : IDisposable
     public IReadOnlyList<TableName> ReferencingTables =>
         [.. _keys.ReferencingTables().Select(table => new TableName(table.Schema, table.Name))];
 
-    // Returns the outbound single-column foreign key on column, or null when absent or composite.
+    // The key that fills column by itself; null without one, or when a key over several columns holds it too.
     public ForeignKeyTarget? SingleColumnTarget(string column)
     {
         ArgumentNullException.ThrowIfNull(column);
