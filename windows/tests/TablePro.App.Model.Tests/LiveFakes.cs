@@ -24,6 +24,8 @@ internal sealed class FakeLiveQuery(string text) : ILiveQuery
 
     public IReadOnlyList<LiveEdit>? NextUndo { get; set; }
 
+    public string? UndoBecomes { get; set; }
+
     public LiveState State => Next;
 
     public string Attach() => Text;
@@ -32,6 +34,13 @@ internal sealed class FakeLiveQuery(string text) : ILiveQuery
     {
         Change(edits);
         _steps.Add(edits);
+    }
+
+    // A step that isn't what the text went through.
+    public void Gives(LiveEdit edit, string text)
+    {
+        _steps.Add([edit]);
+        Text = text;
     }
 
     public void Edited(IReadOnlyList<LiveEdit> edits, LiveUndoStep kind)
@@ -46,7 +55,15 @@ internal sealed class FakeLiveQuery(string text) : ILiveQuery
 
     public IReadOnlyList<LiveEdit>? Undo()
     {
-        Change(NextUndo ?? []);
+        if (UndoBecomes is { } text)
+        {
+            Text = text;
+        }
+        else
+        {
+            Change(NextUndo ?? []);
+        }
+
         return NextUndo;
     }
 
@@ -116,6 +133,9 @@ internal sealed class FakeLiveView(FakeQueryView view) : ILiveQueryView
     // False once the connection is gone.
     public bool MakesTabs { get; set; } = true;
 
+    // False while the session file can't be written.
+    public bool WritesSession { get; set; } = true;
+
     public ISharedHistory? History { get; private set; }
 
     public IReadOnlyList<LivePerson> People { get; private set; } = [];
@@ -140,15 +160,20 @@ internal sealed class FakeLiveView(FakeQueryView view) : ILiveQueryView
 
     public void ShowLivePeople(IReadOnlyList<LivePerson> people) => People = people;
 
-    public bool KeepInLooseTab(string text)
+    public object? OpenLooseTab(string text)
     {
-        if (MakesTabs)
+        if (!MakesTabs)
         {
-            LooseTabs.Add(text);
+            return null;
         }
 
-        return MakesTabs;
+        LooseTabs.Add(text);
+        return text;
     }
+
+    public bool WriteSession() => WritesSession;
+
+    public void CloseLooseTab(object tab) => LooseTabs.Remove((string)tab);
 
     public Task<bool> ConfirmLiveRunAsync(LiveRunWarning warning)
     {

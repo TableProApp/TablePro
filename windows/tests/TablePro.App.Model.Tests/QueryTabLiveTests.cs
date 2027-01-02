@@ -197,6 +197,65 @@ public sealed class QueryTabLiveTests
     }
 
     [Fact]
+    public async Task ATextWhoseTabIsntInTheSessionFileStaysInTheCore()
+    {
+        var tab = await JoinedAsync();
+        _live.WritesSession = false;
+        Core.Mine = "SELECT 3";
+
+        Others(new LiveEdit(0, 8, "SELECT theirs"));
+
+        Assert.DoesNotContain("kept", Core.Calls);
+        Assert.Empty(_live.LooseTabs);
+        Assert.Equal("SELECT 3", _view.WholeText);
+        Assert.Equal(new LiveNotice.Ended("sync.live.not_kept", HadJoined: true), tab.Live!.Notice);
+    }
+
+    [Theory]
+    [InlineData(40, 1)]
+    [InlineData(4, 9)]
+    [InlineData(-1, 1)]
+    public async Task AChangeThatDoesntFitTheEditorIsLeftOutAndTheSharedTextGoesOn(int at, int delete)
+    {
+        await JoinedAsync();
+        Core.Gives(new LiveEdit(at, delete, "x"), "SELECT 3, 4");
+
+        _teams.Calls.LiveChanged!();
+        Settle();
+
+        Assert.Equal("SELECT 3, 4", _view.WholeText);
+    }
+
+    [Fact]
+    public async Task AnUndoThatDoesntFitTheEditorTakesTheSharedText()
+    {
+        await JoinedAsync();
+        Core.UndoBecomes = "SELECT 3, 4";
+        Core.NextUndo = [new LiveEdit(40, 1, "x")];
+
+        Assert.Empty(_live.History!.Undo()!);
+        Settle();
+
+        Assert.Equal("SELECT 3, 4", _view.WholeText);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APlanThatRunsTheStatementAsksWithSafeModeOff(bool runsStatement)
+    {
+        var tab = await JoinedAsync();
+        _live.Runs = false;
+        Core.Others(new LiveEdit(7, 1, "4"));
+
+        tab.AssistantStatement();
+
+        Assert.Equal("SELECT 4", _view.WholeText);
+        Assert.Equal(!runsStatement, await tab.MayExplainAsync(new RunGate(false, [], false), runsStatement));
+        Assert.Equal(runsStatement ? [LiveRunWarning.JustChanged] : [], _live.Warnings);
+    }
+
+    [Fact]
     public async Task AJoinThatCantKeepThePersonsTextLeavesItAlone()
     {
         await _teams.Library.RefreshAsync();

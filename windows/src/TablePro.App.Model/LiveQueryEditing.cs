@@ -156,7 +156,7 @@ public sealed class LiveQueryEditing
         else if (typed != shared && !TeamQueryOrigin.SameText(typed, origin.Saved))
         {
             // The others have another text. This person's own isn't poured into it.
-            if (!_view.KeepInLooseTab(typed))
+            if (!LiveQuerySession.Keep(_view, typed))
             {
                 Ended = new LiveNotice.Ended(NotKept, HadJoined: false);
                 _ = session.LeaveAsync();

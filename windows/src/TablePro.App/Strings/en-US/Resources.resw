@@ -15657,6 +15657,9 @@ New fingerprint: {2}</value>
   <data name="LiveWhy_OpenHere" xml:space="preserve">
     <value>The query is being edited together in another tab.</value>
   </data>
+  <data name="LiveWhy_NotKept" xml:space="preserve">
+    <value>The others have another text, and TablePro couldn't keep yours in a tab of its own.</value>
+  </data>
   <data name="LiveWhy_Starting" xml:space="preserve">
     <value>Somebody else is starting it. Try again in a moment.</value>
   </data>

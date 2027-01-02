@@ -18,7 +18,11 @@ public sealed partial class QueryTabView
     private LivePeopleAnnouncer? _livePeople;
 
     // Set by the workspace: opens a text in a tab that doesn't come to the front, and says whether it could.
-    internal Func<string, string, bool>? OpensLooseTab { get; set; }
+    internal Func<string, string, object?>? OpensLooseTab { get; set; }
+
+    internal Action<object>? ClosesLooseTab { get; set; }
+
+    internal Func<bool>? WritesSession { get; set; }
 
     // Set by the workspace: brings the tab that edits this query together already to the front, in any window.
     internal Func<QueryTabView, bool>? ShowsShared { get; set; }
@@ -76,7 +80,11 @@ public sealed partial class QueryTabView
             .ToDictionary(person => person.Account, person => LiveName(person.Account)));
     }
 
-    bool ILiveQueryView.KeepInLooseTab(string text) => OpensLooseTab?.Invoke(text, LiveText.LooseTab(_model.Title)) ?? false;
+    object? ILiveQueryView.OpenLooseTab(string text) => OpensLooseTab?.Invoke(text, LiveText.LooseTab(_model.Title));
+
+    bool ILiveQueryView.WriteSession() => WritesSession?.Invoke() == true;
+
+    void ILiveQueryView.CloseLooseTab(object tab) => ClosesLooseTab?.Invoke(tab);
 
     Task<bool> ILiveQueryView.ConfirmLiveRunAsync(LiveRunWarning warning) => KeyDialogs.ConfirmAsync(
         Owner,

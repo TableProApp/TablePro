@@ -465,7 +465,7 @@ public sealed partial class WorkspaceView : UserControl
         AddQuery(sql, title ?? NextQueryTitle(), null, _database.Default);
 
     // A definition read from another database runs there; rolledBack says the app ended in the tab's transaction.
-    private void AddQuery(
+    private TabViewItem? AddQuery(
         string? sql,
         string title,
         int? index,
@@ -478,10 +478,10 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (_share is null)
         {
-            return;
+            return null;
         }
 
-        AddTab(
+        return AddTab(
             new QueryTabView(
                 _workbench,
                 _share,
@@ -502,21 +502,24 @@ public sealed partial class WorkspaceView : UserControl
             index);
     }
 
-    // The tab in front stays there. False without a connection to open a tab on.
-    private bool OpenLooseTab(string sql, string title)
+    // The tab in front stays there.
+    private TabViewItem? OpenLooseTab(string sql, string title)
     {
-        if (_share is null)
-        {
-            return false;
-        }
-
         var front = _tabManager.SelectedItem;
-        AddQuery(sql, title, null, _database.Default);
+        var added = AddQuery(sql, title, null, _database.Default);
         _tabManager.SelectedItem = front;
-        // The core drops its copy of the text next.
-        Host?.WriteSessionNow();
-        return true;
+        return added;
     }
+
+    private void CloseLooseTab(object tab)
+    {
+        if (tab is TabViewItem item)
+        {
+            _ = _tabManager.DiscardAsync(item);
+        }
+    }
+
+    private bool WriteSession() => Host?.WriteSessionNow() == true;
 
     private bool ShowShared(QueryTabView query) => Host?.ShowShared(query) == true;
 
@@ -1178,7 +1181,7 @@ public sealed partial class WorkspaceView : UserControl
         return taken;
     }
 
-    private void AddTab(ITabContent content, Symbol icon, int? index = null)
+    private TabViewItem AddTab(ITabContent content, Symbol icon, int? index = null)
     {
         var source = new SymbolIconSource { Symbol = icon };
         if (content is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
@@ -1186,7 +1189,7 @@ public sealed partial class WorkspaceView : UserControl
             source.Foreground = brush;
         }
 
-        _tabManager.AddTab(content, source, index);
+        return _tabManager.AddTab(content, source, index);
     }
 
     private SolidColorBrush? ConnectionColorBrush(IPaneContent pane) =>
@@ -1254,6 +1257,8 @@ public sealed partial class WorkspaceView : UserControl
             query.CanSaveQuery = CanShowSavedQueries;
             query.KeepsQuery = SaveQueryAsync;
             query.OpensLooseTab = OpenLooseTab;
+            query.ClosesLooseTab = CloseLooseTab;
+            query.WritesSession = WriteSession;
             query.ShowsShared = ShowShared;
             query.FollowTeamQuery();
             query.SaveQueryRequested += OnSaveQueryRequested;
@@ -1331,6 +1336,8 @@ public sealed partial class WorkspaceView : UserControl
             query.TabCommandRequested -= OnTabCommandRequested;
             query.KeepsQuery = null;
             query.OpensLooseTab = null;
+            query.ClosesLooseTab = null;
+            query.WritesSession = null;
             query.ShowsShared = null;
             DetachAssistant(query);
         }

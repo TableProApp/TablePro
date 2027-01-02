@@ -19,8 +19,14 @@ public interface ILiveQueryView
 
     void ShowLivePeople(IReadOnlyList<LivePerson> people);
 
-    // What the person had goes in a tab of its own, which doesn't come to the front. False when no tab has it now.
-    bool KeepInLooseTab(string text);
+    // A tab that doesn't come to the front. Null without a connection to open one on.
+    object? OpenLooseTab(string text);
+
+    // What the tabs hold goes in the session file now. False when it isn't in it.
+    bool WriteSession();
+
+    // The one OpenLooseTab just made. Nothing is asked.
+    void CloseLooseTab(object tab);
 
     Task<bool> ConfirmLiveRunAsync(LiveRunWarning warning);
 }
@@ -45,6 +51,7 @@ public sealed class LiveQuerySession : ISharedHistory
     private readonly List<Touch> _touches = [];
     private bool _scheduled;
     private bool _closed;
+    private bool _mayDiffer;
 
     internal LiveQuerySession(ILiveQuery query, ILiveQueryView view, Action<Action> post, TimeProvider clock)
     {
@@ -110,7 +117,7 @@ public sealed class LiveQuerySession : ISharedHistory
         var reading = Reading;
         if (taken.Mine is { } mine)
         {
-            if (!_view.KeepInLooseTab(mine))
+            if (!Keep(_view, mine))
             {
                 WasNotKept = true;
                 Close();
@@ -123,6 +130,7 @@ public sealed class LiveQuerySession : ISharedHistory
         }
 
         Apply(taken.Steps);
+        EvenOut();
         if (taken.ChangedWhileAway)
         {
             reading = reading with { HasChangedWhileAway = true };
@@ -192,6 +200,23 @@ public sealed class LiveQuerySession : ISharedHistory
     }
 
     public void Saves(string text) => _query.Saves(text);
+
+    // What the person had goes in a tab of its own. False when none has it on the disk, and the core keeps its copy then.
+    internal static bool Keep(ILiveQueryView view, string text)
+    {
+        if (view.OpenLooseTab(text) is not { } tab)
+        {
+            return false;
+        }
+
+        if (view.WriteSession())
+        {
+            return true;
+        }
+
+        view.CloseLooseTab(tab);
+        return false;
+    }
 
     public async void SavedQueryChanged()
     {
@@ -306,16 +331,60 @@ public sealed class LiveQuerySession : ISharedHistory
         }
 
         SharedEdit[] shared = [.. edits.Select(Shared)];
-        MoveTouches(shared);
+        _mayDiffer = true;
         Schedule();
+        if (!Fits(shared, _view.LiveText.Length))
+        {
+            return [];
+        }
+
+        MoveTouches(shared);
         return shared;
+    }
+
+    // The editor throws on a place it doesn't have.
+    private static bool Fits(SharedEdit[] edits, int length) => edits.All(edit =>
+        edit.Offset >= 0 && edit.RemovedLength >= 0 && edit.RemovedLength <= length - edit.Offset);
+
+    // The two texts are one unless something went wrong, and then the shared one goes on.
+    private void EvenOut()
+    {
+        if (!_mayDiffer)
+        {
+            return;
+        }
+
+        _mayDiffer = false;
+        if (_query.State.Phase is LivePhase.Stopped)
+        {
+            return;
+        }
+
+        var (shown, shared) = (_view.LiveText, _query.Attach());
+        if (shown.Length != shared.Length)
+        {
+            _view.ApplyLive(Difference(shown, shared));
+        }
     }
 
     private void Apply(IReadOnlyList<IReadOnlyList<LiveEdit>> steps)
     {
+        if (steps.All(step => step.Count == 0))
+        {
+            return;
+        }
+
+        _mayDiffer = true;
+        var length = _view.LiveText.Length;
         foreach (var step in steps.Where(step => step.Count > 0))
         {
             SharedEdit[] edits = [.. step.Select(Shared)];
+            if (!Fits(edits, length))
+            {
+                continue;
+            }
+
+            length += edits.Sum(edit => edit.Text.Length - edit.RemovedLength);
             MoveTouches(edits);
             var at = _clock.GetTimestamp();
             var delta = 0;

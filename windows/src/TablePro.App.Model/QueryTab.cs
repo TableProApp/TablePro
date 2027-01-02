@@ -296,6 +296,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     // statement takes it. Null when there is none.
     public string? AssistantStatement()
     {
+        Live?.Session?.Sync();
         var selected = _view.SelectedText;
         if (!string.IsNullOrWhiteSpace(selected))
         {
@@ -794,10 +795,11 @@ public sealed partial class QueryTab : IWorkspaceTab
     }
 
     // An explain plan asks as a run does, by what the plan would run (DatabaseSession.GateExplain).
-    public async Task<bool> MayExplainAsync(RunGate gate)
+    // With Safe Mode off the gate has nothing to confirm, and the plan can still run what somebody just changed.
+    public async Task<bool> MayExplainAsync(RunGate gate, bool runsStatement)
     {
         ArgumentNullException.ThrowIfNull(gate);
-        return (gate.Confirm.Count == 0 || await LiveAllowsAsync(null, 0).ConfigureAwait(true))
+        return (!(runsStatement || gate.Confirm.Count > 0) || await LiveAllowsAsync(null, 0).ConfigureAwait(true))
             && await SafeModeAllowsAsync(gate).ConfigureAwait(true);
     }
 

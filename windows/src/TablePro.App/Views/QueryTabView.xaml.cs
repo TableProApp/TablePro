@@ -352,7 +352,8 @@ public sealed partial class QueryTabView
         }
 
         // A plan that runs the statement, such as EXPLAIN ANALYZE or SQL Server's actual plan, writes what it writes.
-        if (!await _model.MayExplainAsync(_share.Session.GateExplain(statement, variant)).ConfigureAwait(true) || _closed)
+        var gate = _share.Session.GateExplain(statement, variant);
+        if (!await _model.MayExplainAsync(gate, variant.RunsStatement).ConfigureAwait(true) || _closed)
         {
             return;
         }
