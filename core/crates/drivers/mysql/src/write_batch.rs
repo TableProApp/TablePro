@@ -194,15 +194,19 @@ async fn incomplete_rollback(connection: &mut MySqlConnection) -> Result<bool, s
     }))
 }
 
-/// Row changes on an engine that cannot roll back. Every probe runs
-/// before anything is written, so a row that moved is found while
-/// nothing has changed yet. CLIENT_FOUND_ROWS makes the affected count
-/// the rows matched, so a count other than the guard's means that
-/// statement found a different row and changed nothing, and the batch
-/// stops there.
+/// Row changes on an engine that cannot roll back. A row that must
+/// already exist is probed before anything is written, so one that moved
+/// is found while nothing has changed yet. An insert that must find no
+/// row is probed again right before it is sent (`statement_by_statement`),
+/// so a row an earlier statement in the same batch wrote or removed is
+/// seen. CLIENT_FOUND_ROWS makes the affected count the rows matched, so
+/// a count other than the guard's means that statement found a different
+/// row and changed nothing, and the batch stops there.
 async fn stepwise(context: &mut WriteContext<'_>, plan: &WritePlan) -> Result<WriteReport, DriverError> {
     for (index, step) in plan.batch.steps.iter().enumerate() {
-        if let Some((probe, expected)) = step.guard.probe() {
+        if let Some((probe, expected)) = step.guard.probe()
+            && expected != 0
+        {
             let actual = count(context.connection, context.flavour, probe)
                 .await
                 .map_err(|error| plan.ledger.failed(index, error, SessionFate::RolledBack))?;
@@ -225,6 +229,16 @@ async fn statement_by_statement(
     for (index, step) in steps.iter().enumerate() {
         if context.request.is_requested() {
             return Err(stopped_between_statements(context, plan, report.len()).await);
+        }
+        // An insert that must find no row is checked right before it is sent, so a row an earlier statement in this
+        // batch wrote or removed is seen and the server decides what equals the key.
+        if let Some((probe, 0)) = step.guard.probe() {
+            let actual = count(context.connection, context.flavour, probe)
+                .await
+                .map_err(|error| plan.ledger.failed(index, error, SessionFate::RolledBack))?;
+            if actual != 0 {
+                return Err(plan.ledger.guard_failed(index, 0, actual, SessionFate::RolledBack));
+            }
         }
         plan.ledger.statement_sending(index);
         let affected = match execute(context, &step.statement).await {
