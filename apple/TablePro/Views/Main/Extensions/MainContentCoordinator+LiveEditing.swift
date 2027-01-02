@@ -105,10 +105,14 @@ extension MainContentCoordinator {
                 guard let self else { throw CancellationError() }
                 return try await teamLibrary.liveEngine()
             },
-            peopleChanged: { [weak self] session, people in
+            presenceChanged: { [weak self] session in
                 guard let self else { return }
-                let named = people.map { ($0.account, self.livePersonName($0.account)) }
-                announcer.follow(Dictionary(named, uniquingKeysWith: { first, _ in first }), in: session.tabId)
+                let named = session.state.people.map { ($0.account, self.livePersonName($0.account)) }
+                announcer.follow(
+                    Dictionary(named, uniquingKeysWith: { first, _ in first }),
+                    phase: session.state.phase,
+                    in: session.tabId
+                )
             },
             left: { announcer.forget($0) }
         )

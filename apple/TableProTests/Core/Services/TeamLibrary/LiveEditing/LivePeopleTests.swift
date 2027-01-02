@@ -27,23 +27,38 @@ struct LivePeopleTests {
         #expect(LivePeople.once(people).map(\.account) == ["ana", "bo"])
     }
 
-    @Test("The first look says nothing, a change is said, and the next waits its ten seconds")
+    @Test("The first look says who is here, a change is said, and the next waits its ten seconds")
     func announces() async throws {
         var said: [String] = []
         let clock = ManualClock()
         let announcer = LivePeopleAnnouncer(clock: clock) { said.append($0) }
         let tab = UUID()
-        announcer.follow(["a": "Ana"], in: tab)
-        #expect(said.isEmpty)
-        announcer.follow(["a": "Ana", "b": "Bo"], in: tab)
-        #expect(said == ["Bo joined"])
-        announcer.follow(["b": "Bo"], in: tab)
-        announcer.follow(["b": "Bo", "c": "Cy"], in: tab)
-        #expect(said == ["Bo joined"])
+        announcer.follow(["a": "Ana"], phase: .together, in: tab)
+        #expect(said == ["Ana is here"])
+        announcer.follow(["a": "Ana", "b": "Bo"], phase: .together, in: tab)
+        #expect(said.last == "Bo joined")
+        announcer.follow(["b": "Bo"], phase: .together, in: tab)
+        announcer.follow(["b": "Bo", "c": "Cy"], phase: .together, in: tab)
+        #expect(said.count == 2)
         await clock.waitUntilSleeping()
         clock.advance(by: LivePeopleAnnouncer.interval)
-        try await waitUntil { said.count == 2 }
+        try await waitUntil { said.count == 3 }
         #expect(said.last == "Cy joined and Ana left")
+    }
+
+    @Test("Going offline and being together again is said, and nobody leaves while offline")
+    func stands() {
+        var said: [String] = []
+        let announcer = LivePeopleAnnouncer(clock: ManualClock()) { said.append($0) }
+        let tab = UUID()
+        announcer.follow([:], phase: .catchingUp, in: tab)
+        #expect(said.isEmpty)
+        announcer.follow(["b": "Bo"], phase: .together, in: tab)
+        announcer.follow(["b": "Bo"], phase: .offline, in: tab)
+        announcer.follow([:], phase: .offline, in: tab)
+        announcer.follow([:], phase: .catchingUp, in: tab)
+        announcer.follow([:], phase: .together, in: tab)
+        #expect(said == ["Bo is here", "You're offline. Your text stays in this tab.", "Nobody else is here"])
     }
 
     @Test("Each color is readable on a light and on a dark background")

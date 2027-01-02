@@ -67,15 +67,20 @@ public sealed partial class QueryTabView
                 person.Color,
                 [.. person.Selections.Select(selection => new Selection(selection.Anchor, selection.Head))])),
         ];
-        // The first call only says who was here before, and a tab that left starts over.
-        if (Live is null && people.Count == 0)
+    }
+
+    private void AnnounceLive()
+    {
+        if (Live is not { State: var state })
         {
             _livePeople?.Forget();
             return;
         }
 
-        _livePeople ??= new LivePeopleAnnouncer((joined, left) => SqlText.AnnounceQuietly(LiveText.ComeAndGone(joined, left)));
-        _livePeople.Follow(people
+        _livePeople ??= new LivePeopleAnnouncer(
+            (phase, people) => SqlText.AnnounceQuietly(LiveText.Status(phase, people)),
+            (joined, left) => SqlText.AnnounceQuietly(LiveText.ComeAndGone(joined, left)));
+        _livePeople.Follow(state.Phase, state.People
             .DistinctBy(person => person.Account)
             .ToDictionary(person => person.Account, person => LiveName(person.Account)));
     }
@@ -150,6 +155,7 @@ public sealed partial class QueryTabView
         }
 
         ShowLiveNotice(live.Notice);
+        AnnounceLive();
     }
 
     private void ShowLiveBar(LiveQueryEditing live)

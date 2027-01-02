@@ -6,13 +6,15 @@
 import Foundation
 import TableProFFI
 
-// Tells VoiceOver who came and went, at most once in ten seconds, and never over something else.
+// Tells VoiceOver where editing together stands when that changes, and who came and went at most once in ten seconds.
+// Never over something else.
 @MainActor
 internal final class LivePeopleAnnouncer {
     static let interval: Duration = .seconds(10)
 
     private let post: @MainActor (String) -> Void
     private let clock: any Clock<Duration>
+    private var phases: [UUID: LivePhaseInfo] = [:]
     private var said: [UUID: [String: String]] = [:]
     private var now: [UUID: [String: String]] = [:]
     private var waiting: Task<Void, Never>?
@@ -25,13 +27,28 @@ internal final class LivePeopleAnnouncer {
         self.post = post
     }
 
-    // `people` by account, with their names. The first call for a tab only says who was here before.
-    func follow(_ people: [String: String], in tabId: UUID) {
-        now[tabId] = people
-        guard said[tabId] != nil else {
-            said[tabId] = people
+    // `people` by account, with their names.
+    func follow(_ people: [String: String], phase: LivePhaseInfo, in tabId: UUID) {
+        switch phase {
+        // Soon over.
+        case .catchingUp: return
+        // It has a message of its own.
+        case .stopped:
+            phases[tabId] = nil
+            return
+        case .together, .offline, .waitingForKey: break
+        }
+        guard phases[tabId] == phase else {
+            phases[tabId] = phase
+            // This names everyone who is here.
+            if phase == .together { said[tabId] = people }
+            now[tabId] = said[tabId]
+            post(LiveQueryText.status(phase, people: people.values.sorted()))
             return
         }
+        // Offline nobody knows who left.
+        guard phase == .together else { return }
+        now[tabId] = people
         guard waiting == nil else { return }
         guard sayChanges() else { return }
         waiting = Task { @MainActor [weak self, clock] in
@@ -43,6 +60,7 @@ internal final class LivePeopleAnnouncer {
     }
 
     func forget(_ tabId: UUID) {
+        phases[tabId] = nil
         now[tabId] = nil
         said[tabId] = nil
     }

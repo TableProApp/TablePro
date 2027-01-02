@@ -15890,6 +15890,9 @@ New fingerprint: {2}</value>
   <data name="MenuEditTogether.AccessKey" xml:space="preserve">
     <value>E</value>
   </data>
+  <data name="LiveBar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Editing together</value>
+  </data>
   <data name="LiveJoin" xml:space="preserve">
     <value>Edit together</value>
   </data>

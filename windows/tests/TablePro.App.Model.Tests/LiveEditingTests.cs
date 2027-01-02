@@ -7,6 +7,8 @@ public sealed class LiveEditingTests
 {
     private const string Team = QueryMoveFixture.Acme;
 
+    private static readonly LivePhase Together = new LivePhase.Together();
+
     private readonly QueryMoveFixture _teams = new();
 
     [Theory]
@@ -67,18 +69,48 @@ public sealed class LiveEditingTests
         var clock = new TestClock();
         var said = new List<string>();
         var announcer = new LivePeopleAnnouncer(
+            (_, people) => said.Add(string.Join(',', people)),
             (joined, left) => said.Add($"+{string.Join(',', joined)} -{string.Join(',', left)}"), clock);
 
-        announcer.Follow(new Dictionary<string, string> { ["a"] = "Ana" });
-        Assert.Empty(said);
-        announcer.Follow(new Dictionary<string, string> { ["a"] = "Ana", ["b"] = "Ben" });
-        announcer.Follow(new Dictionary<string, string> { ["b"] = "Ben", ["c"] = "Cam" });
-        Assert.Equal(["+Ben -"], said);
+        announcer.Follow(Together, new Dictionary<string, string> { ["a"] = "Ana" });
+        Assert.Equal(["Ana"], said);
+        announcer.Follow(Together, new Dictionary<string, string> { ["a"] = "Ana", ["b"] = "Ben" });
+        announcer.Follow(Together, new Dictionary<string, string> { ["b"] = "Ben", ["c"] = "Cam" });
+        Assert.Equal(["Ana", "+Ben -"], said);
 
         clock.Pass(LivePeopleAnnouncer.Interval);
-        await WaitAsync(() => said.Count == 2);
+        await WaitAsync(() => said.Count == 3);
 
-        Assert.Equal("+Cam -Ana", said[1]);
+        Assert.Equal("+Cam -Ana", said[2]);
+    }
+
+    [Fact]
+    public void WhereItStandsIsSaidWhenThatChanges()
+    {
+        var said = new List<string>();
+        var announcer = new LivePeopleAnnouncer(
+            (phase, people) => said.Add($"{phase.GetType().Name} {string.Join(',', people)}"),
+            (joined, left) => said.Add($"+{string.Join(',', joined)} -{string.Join(',', left)}"),
+            new TestClock());
+        var ben = new Dictionary<string, string> { ["b"] = "Ben" };
+        var nobody = new Dictionary<string, string>();
+
+        announcer.Follow(new LivePhase.CatchingUp(), nobody);
+        Assert.Empty(said);
+        announcer.Follow(Together, ben);
+        announcer.Follow(new LivePhase.Offline(), ben);
+        // Offline he only went quiet.
+        announcer.Follow(new LivePhase.Offline(), nobody);
+        announcer.Follow(new LivePhase.CatchingUp(), nobody);
+        announcer.Follow(Together, nobody);
+        Assert.Equal(["Together Ben", "Offline Ben", "Together "], said);
+
+        announcer.Follow(new LivePhase.Stopped("sync.live.split", CanJoinAgain: true), nobody);
+        Assert.Equal(3, said.Count);
+        announcer.Follow(Together, nobody);
+        announcer.Forget();
+        announcer.Follow(Together, nobody);
+        Assert.Equal(5, said.Count);
     }
 
     [Fact]

@@ -143,8 +143,9 @@
 
             <editor:SqlEditor x:Name="SqlText" Grid.Row="1" AutomationProperties.AutomationId="SqlEditor" />
 
-            <!-- Only for a vault's query that can be edited together. -->
+            <!-- Only for a vault's query that can be edited together. A Grid is in the automation tree only with a name. -->
             <Grid
+                x:Uid="LiveBar"
                 x:Name="LiveBar"
                 Grid.Row="2"
                 Padding="12,4"
@@ -176,9 +177,11 @@
                         <MenuFlyout x:Name="LivePeopleMenu" Opening="OnLivePeopleOpening" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
+                <!-- It's off while it joins, and the keyboard stays on it. -->
                 <Button
                     x:Name="LiveButton"
                     Grid.Column="2"
+                    AllowFocusWhenDisabled="True"
                     AutomationProperties.AutomationId="LiveButton"
                     Click="OnLiveButton" />
             </Grid>

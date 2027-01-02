@@ -42,17 +42,17 @@ internal final class LiveQueries: ObservableObject {
     var confirmsRun: @MainActor (LiveRunWarning) async -> Bool = { _ in false }
 
     private let engine: @MainActor () async throws -> any LiveEditingEngine
-    private let peopleChanged: @MainActor (LiveQuerySession, [LivePersonInfo]) -> Void
+    private let presenceChanged: @MainActor (LiveQuerySession) -> Void
     private let left: @MainActor (UUID) -> Void
     private var observers: [UUID: Set<AnyCancellable>] = [:]
 
     init(
         engine: @escaping @MainActor () async throws -> any LiveEditingEngine,
-        peopleChanged: @escaping @MainActor (LiveQuerySession, [LivePersonInfo]) -> Void = { _, _ in },
+        presenceChanged: @escaping @MainActor (LiveQuerySession) -> Void = { _ in },
         left: @escaping @MainActor (UUID) -> Void = { _ in }
     ) {
         self.engine = engine
-        self.peopleChanged = peopleChanged
+        self.presenceChanged = presenceChanged
         self.left = left
     }
 
@@ -138,9 +138,9 @@ internal final class LiveQueries: ObservableObject {
     }
 
     private func begin(_ session: LiveQuerySession) {
-        session.onPeopleChange = { [weak self, weak session] people in
+        session.onPresenceChange = { [weak self, weak session] in
             guard let self, let session else { return }
-            peopleChanged(session, people)
+            presenceChanged(session)
         }
         sessions[session.tabId] = session
         let tabId = session.tabId
@@ -164,7 +164,7 @@ internal final class LiveQueries: ObservableObject {
             }
             .store(in: &held)
         observers[tabId] = held
-        peopleChanged(session, session.state.people)
+        presenceChanged(session)
         sessionsChanged.send()
         session.beginHidden()
     }

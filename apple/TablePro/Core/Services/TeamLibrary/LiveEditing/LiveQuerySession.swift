@@ -46,7 +46,8 @@ internal final class LiveQuerySession: ObservableObject {
     @Published private(set) var state: LiveStateInfo
     @Published private(set) var reading = LiveReading()
 
-    var onPeopleChange: (([LivePersonInfo]) -> Void)?
+    // Who is here, or where it stands.
+    var onPresenceChange: (() -> Void)?
     // The person's own text got no tab, so the session is out of it and the core keeps the text for the next one.
     var onNotKept: (() -> Void)?
 
@@ -283,11 +284,10 @@ internal final class LiveQuerySession: ObservableObject {
 
     private func show(_ next: LiveStateInfo) {
         guard next != state else { return }
-        let peopleChanged = next.people != state.people
+        let (peopleChanged, phaseChanged) = (next.people != state.people, next.phase != state.phase)
         state = next
-        guard peopleChanged else { return }
-        surface?.showLivePeople(next.people)
-        onPeopleChange?(next.people)
+        if peopleChanged { surface?.showLivePeople(next.people) }
+        if peopleChanged || phaseChanged { onPresenceChange?() }
     }
 
     private func scheduleSync() {

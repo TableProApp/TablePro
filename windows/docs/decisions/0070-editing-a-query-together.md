@@ -25,4 +25,4 @@ The core merges the text of a vault's query that several people edit at once, an
 ## Consequences
 
 - Nothing shows that somebody has a query open without editing it together.
-- Narrator hears who came and went at most once in ten seconds, and never over something else.
+- Narrator hears when the tab goes offline and when it is together again, with who is here. Who came and went it hears at most once in ten seconds, and never over something else.

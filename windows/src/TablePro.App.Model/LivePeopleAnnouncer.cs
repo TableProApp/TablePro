@@ -1,23 +1,55 @@
+using TablePro.Interop;
+
 namespace TablePro.App.Model;
 
-// Tells a screen reader who came and went, at most once in ten seconds. People are kept by account, with their names.
+// Tells a screen reader where editing together stands when that changes, and who came and went at most once in ten
+// seconds. People are kept by account, with their names.
 public sealed class LivePeopleAnnouncer(
+    Action<LivePhase, IReadOnlyList<string>> stand,
     Action<IReadOnlyList<string>, IReadOnlyList<string>> say,
     TimeProvider? clock = null)
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private LivePhase? _phase;
     private IReadOnlyDictionary<string, string>? _said;
     private IReadOnlyDictionary<string, string>? _now;
     private bool _waiting;
 
-    // The first call only says who was here before.
-    public async void Follow(IReadOnlyDictionary<string, string> people)
+    public async void Follow(LivePhase phase, IReadOnlyDictionary<string, string> people)
     {
         ArgumentNullException.ThrowIfNull(people);
+        // Soon over.
+        if (phase is LivePhase.CatchingUp)
+        {
+            return;
+        }
+
+        // It has a message of its own.
+        if (phase is LivePhase.Stopped)
+        {
+            _phase = null;
+            return;
+        }
+
+        var isTogether = phase is LivePhase.Together;
+        if (phase != _phase)
+        {
+            _phase = phase;
+            // This names everyone who is here.
+            (_said, _now) = isTogether ? (people, people) : (_said, _said);
+            stand(phase, [.. people.Values]);
+            return;
+        }
+
+        // Offline nobody knows who left.
+        if (!isTogether)
+        {
+            return;
+        }
+
         _now = people;
-        _said ??= people;
         if (_waiting || !SayChanges())
         {
             return;
@@ -32,7 +64,7 @@ public sealed class LivePeopleAnnouncer(
         _waiting = false;
     }
 
-    public void Forget() => (_said, _now) = (null, null);
+    public void Forget() => (_phase, _said, _now) = (null, null, null);
 
     // False when nothing is left to say.
     private bool SayChanges()

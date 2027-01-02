@@ -40,6 +40,7 @@ internal struct LiveQueryBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "Edit Together"))
     }
 }
 
