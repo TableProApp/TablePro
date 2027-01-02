@@ -174,3 +174,4 @@ The Status line of each page says what later decisions changed.
 | [0168](0168-a-connection-opens-by-the-fields-the-mac-reads.md) | A connection opens by the driver fields the Mac reads, and never with less TLS than the Mac uses |
 | [0169](0169-every-driver-checks-a-server-with-the-core-s-verifier.md) | Every driver checks a server with the core's verifier |
 | [0170](0170-a-deletion-elsewhere-is-named-before-it-cleans-up.md) | A deletion on another device is named before anything cleans up for it |
+| [0171](0171-signing-keys-leave-aws-kms-for-encrypted-files.md) | The signing keys leave AWS KMS for encrypted files |
