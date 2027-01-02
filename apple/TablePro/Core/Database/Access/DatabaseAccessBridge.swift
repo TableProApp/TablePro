@@ -382,14 +382,14 @@ internal actor DatabaseAccessBridge {
     internal func plannedStatement(scope: DatabaseScope, query: String, maxRows: Int) async throws -> OperationStatement {
         guard !Self.statementText(query, grammar: .ansi).isEmpty else { throw Self.emptyQuery }
         let (sessionDriver, databaseType) = try await resolveDriver(scope.connectionId)
-        let grammar = SQLLexicalResolver.readings(
-            for: databaseType, session: sessionDriver.sessionLexicalState
-        ).execution
-        let normalized = Self.statementText(query, databaseType: databaseType, grammar: grammar)
+        let readings = SQLLexicalResolver.readings(for: databaseType, session: sessionDriver.sessionLexicalState)
+        let normalized = Self.statementText(query, databaseType: databaseType, grammar: readings.execution)
         guard !normalized.isEmpty else { throw Self.emptyQuery }
-        guard Self.capsRows(normalized, databaseType: databaseType) else { return OperationStatement(sql: normalized) }
+        guard Self.capsRows(normalized, databaseType: databaseType, readings: readings) else {
+            return OperationStatement(sql: normalized)
+        }
         let limited = await MainActor.run {
-            LeadingRowsStatement.resolve(normalized, rowCap: maxRows, databaseType: databaseType)
+            LeadingRowsStatement.resolve(normalized, rowCap: maxRows, databaseType: databaseType, readings: readings)
         }
         return OperationStatement(sql: limited.sql)
     }
@@ -442,13 +442,14 @@ internal actor DatabaseAccessBridge {
                     grammar: SQLLexicalResolver.executionGrammar(for: databaseType, connectionId: scope.connectionId)
                 ),
                 databaseType: databaseType,
+                readings: SQLLexicalResolver.readings(for: databaseType, connectionId: scope.connectionId),
                 sendsBatchesWhole: driver.supportsResultSetBatches
             )
         }
     }
 
-    private static func capsRows(_ sql: String, databaseType: DatabaseType) -> Bool {
-        QueryClassifier.classify(sql, databaseType: databaseType).tier == .safe
+    private static func capsRows(_ sql: String, databaseType: DatabaseType, readings: SQLLexicalReadings) -> Bool {
+        QueryClassifier.classify(sql, databaseType: databaseType, readings: readings).tier == .safe
             || sql.range(of: #"\bRETURNING\b"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
@@ -506,13 +507,12 @@ internal actor DatabaseAccessBridge {
         let scope = operation.scope
         let (sessionDriver, databaseType) = try await resolveDriver(scope.connectionId)
         guard databaseType == operation.databaseType else { throw Self.notApproved }
-        let grammar = SQLLexicalResolver.readings(
-            for: databaseType, session: sessionDriver.sessionLexicalState
-        ).execution
+        let readings = SQLLexicalResolver.readings(for: databaseType, session: sessionDriver.sessionLexicalState)
+        let grammar = readings.execution
         let sql = statement.sql
-        let classification = QueryClassifier.classify(sql, databaseType: databaseType)
+        let classification = QueryClassifier.classify(sql, databaseType: databaseType, readings: readings)
         var rowCap: Int?
-        if Self.capsRows(sql, databaseType: databaseType) {
+        if Self.capsRows(sql, databaseType: databaseType, readings: readings) {
             let ceiling = await MainActor.run { PluginManager.shared.paginationCapability(for: databaseType).maximumRows }
             rowCap = ceiling.map { min(maxRows, $0) } ?? maxRows
         }
@@ -645,9 +645,10 @@ internal actor DatabaseAccessBridge {
         let statement = approved.sql
         let databaseType = try await ensureConnected(scope.connectionId)
         guard databaseType == operation.databaseType else { throw Self.notApproved }
-        let writes = step.runsStatement
-            && QueryClassifier.classify(statement, databaseType: databaseType).tier != .safe
         let connectionId = scope.connectionId
+        let readings = SQLLexicalResolver.readings(for: databaseType, connectionId: connectionId)
+        let writes = step.runsStatement
+            && QueryClassifier.classify(statement, databaseType: databaseType, readings: readings).tier != .safe
         let owner = DriverLeaseOwner()
         let policy: DriverCancellationPolicy = writes ? .protectedWrite : .cancellableRead(owner)
 

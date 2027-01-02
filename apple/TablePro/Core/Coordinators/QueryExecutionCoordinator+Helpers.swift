@@ -15,7 +15,7 @@ extension QueryExecutionCoordinator {
     func resolveRowCap(sql: String, tabType: TabType, bypassLimit: Bool = false) -> Int? {
         guard !bypassLimit,
               let cap = QueryExecutor.resolveRowCap(
-                  sql: sql, tabType: tabType, databaseType: parent.connection.type
+                  sql: sql, tabType: tabType, databaseType: parent.connection.type, readings: parent.lexicalReadings
               )
         else {
             return nil
@@ -34,7 +34,8 @@ extension QueryExecutionCoordinator {
         LeadingRowsStatement.resolve(
             sql,
             rowCap: resolveRowCap(sql: sql, tabType: tabType, bypassLimit: bypassLimit),
-            databaseType: parent.connection.type
+            databaseType: parent.connection.type,
+            readings: parent.lexicalReadings
         )
     }
 
@@ -253,7 +254,8 @@ extension QueryExecutionCoordinator {
             columns: columns,
             rows: rows,
             databaseType: conn.type,
-            declaredVariants: conn.type.explainVariants
+            declaredVariants: conn.type.explainVariants,
+            grammar: parent.lexicalGrammar
         ) {
             installExplainPlan(
                 routed,

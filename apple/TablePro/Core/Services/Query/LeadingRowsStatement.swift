@@ -51,16 +51,23 @@ struct LeadingRowsStatement: Equatable {
 @MainActor
 extension LeadingRowsStatement {
     /// The statement to send for a query tab's read, or for re-running one to export it.
-    static func resolve(_ sql: String, rowCap: Int?, databaseType: DatabaseType) -> LeadingRowsStatement {
+    static func resolve(
+        _ sql: String,
+        rowCap: Int?,
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> LeadingRowsStatement {
         guard let maximumRows = PluginManager.shared.paginationCapability(for: databaseType).maximumRows,
-              QueryExecutor.qualifiesForRowCap(sql: sql, tabType: .query, databaseType: databaseType)
+              QueryExecutor.qualifiesForRowCap(
+                  sql: sql, tabType: .query, databaseType: databaseType, readings: readings
+              )
         else { return LeadingRowsStatement(sql: sql, rowCap: rowCap) }
         return bound(
             sql,
             rowCap: rowCap,
             maximumRows: maximumRows,
             autoLimitStyle: PluginManager.shared.autoLimitStyle(for: databaseType),
-            grammar: databaseType.lexicalGrammar
+            grammar: readings?.execution ?? databaseType.lexicalGrammar
         )
     }
 }

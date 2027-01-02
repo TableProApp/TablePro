@@ -43,11 +43,17 @@ internal extension OperationKind {
         }
     }
 
-    static func worst(of statements: [String], databaseType: DatabaseType) -> OperationKind {
+    static func worst(
+        of statements: [String],
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> OperationKind {
+        let readings = readings ?? databaseType.lexicalReadings
         var result: OperationKind = .readQuery
         for statement in statements {
-            let tier = QueryClassifier.classifyTier(statement, databaseType: databaseType)
-            if tier == .destructive || QueryClassifier.isDangerousQuery(statement, databaseType: databaseType) {
+            let tier = QueryClassifier.classifyTier(statement, databaseType: databaseType, readings: readings)
+            if tier == .destructive
+                || QueryClassifier.isDangerousQuery(statement, databaseType: databaseType, readings: readings) {
                 return .destructiveQuery
             }
             if tier == .write {

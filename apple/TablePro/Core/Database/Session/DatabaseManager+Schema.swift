@@ -184,7 +184,12 @@ extension DatabaseManager {
             connectionId: scope.connectionId,
             databaseType: databaseType,
             sql: combinedSQL,
-            kind: schemaOperationKind(for: statements, combinedSQL: combinedSQL, databaseType: databaseType),
+            kind: schemaOperationKind(
+                for: statements,
+                combinedSQL: combinedSQL,
+                databaseType: databaseType,
+                readings: SQLLexicalResolver.readings(for: databaseType, connectionId: scope.connectionId)
+            ),
             caller: .userInterface,
             capabilities: .interactiveUser,
             operationDescription: String(localized: "Apply Schema Changes"),
@@ -211,9 +216,12 @@ extension DatabaseManager {
     nonisolated static func schemaOperationKind(
         for statements: [SchemaStatement],
         combinedSQL: String,
-        databaseType: DatabaseType
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
     ) -> OperationKind {
-        let destructiveText = QueryClassifier.classifyTier(combinedSQL, databaseType: databaseType) == .destructive
+        let destructiveText = QueryClassifier.classifyTier(
+            combinedSQL, databaseType: databaseType, readings: readings
+        ) == .destructive
         return destructiveText || statements.contains(where: \.isDestructive) ? .destructiveQuery : .schemaMutation
     }
 

@@ -30,7 +30,7 @@ struct SQLParameterInliner {
         // are found where the engine's own lexer finds code.
         let code = SQLCodeProjection.code(
             of: statement.sql,
-            grammar: databaseType.lexicalGrammar,
+            grammar: SQLLexicalResolver.readings(for: databaseType, session: session).execution,
             revealingExecutableComments: true
         ) as NSString
         switch style {

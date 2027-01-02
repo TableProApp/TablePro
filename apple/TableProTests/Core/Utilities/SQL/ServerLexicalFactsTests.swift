@@ -105,6 +105,38 @@ struct ServerLexicalFactsTests {
         #expect(!QueryClassifier.isMultiStatement(sql, databaseType: .mysql, readings: readings))
     }
 
+    @Test("The row limit, EXPLAIN and shown values go by the server behind the connection")
+    @MainActor
+    func callersWithAConnection() {
+        let mySQL = SQLLexicalResolver.readings(for: .mysql, session: Self.mySQL)
+        let starRocks = SQLLexicalResolver.readings(for: .mysql, session: Self.starRocks)
+        func caps(_ sql: String, _ readings: SQLLexicalReadings) -> Bool {
+            QueryExecutor.qualifiesForRowCap(sql: sql, tabType: .query, databaseType: .mysql, readings: readings)
+        }
+        #expect(caps("--all rows\nSELECT 1", starRocks))
+        #expect(!caps("--all rows\nSELECT 1", mySQL))
+        #expect(caps("# all rows\nSELECT 1", mySQL))
+
+        let explain = "--the plan\nEXPLAIN SELECT 1"
+        #expect(QueryClassifier.isExplainStatement(explain, grammar: starRocks.execution))
+        #expect(
+            QueryClassifier.explainedStatement(in: explain, databaseType: .mysql, grammar: starRocks.execution) == "SELECT 1"
+        )
+        let tileRefusal = { DashboardTilePolicy.refusal(
+            for: "SELECT 1 # 2; SELECT 3", databaseType: .mysql, readings: $0, forcesWrite: false
+        ) }
+        #expect(tileRefusal(mySQL) == nil)
+        #expect(tileRefusal(starRocks) != nil)
+
+        let statement = ParameterizedStatement(sql: "SELECT ? --?\n, ?", parameters: [1, 2])
+        #expect(
+            SQLParameterInliner.inline(statement, databaseType: .mysql, session: Self.starRocks) == "SELECT 1 --?\n, 2"
+        )
+        #expect(
+            SQLParameterInliner.inline(statement, databaseType: .mysql, session: Self.mySQL) == "SELECT 1 --2\n, ?"
+        )
+    }
+
     @Test("Another engine keeps its own readings")
     func otherEngines() {
         let connectionId = connect(AnsweringDriver(Self.mySQL), type: .postgresql)

@@ -12,6 +12,7 @@ enum DashboardTilePolicy {
     static func refusal(
         for sql: String,
         databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil,
         forcesWrite: Bool
     ) -> String? {
         guard !sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -20,11 +21,12 @@ enum DashboardTilePolicy {
         if forcesWrite {
             return String(localized: "This database cannot run a statement read-only, so tiles do not run on it.")
         }
-        let classification = QueryClassifier.classify(sql, databaseType: databaseType)
+        let readings = readings ?? databaseType.lexicalReadings
+        let classification = QueryClassifier.classify(sql, databaseType: databaseType, readings: readings)
         if classification.reachesFilesystemOrExecutesCode {
             return String(localized: "This saved query reads or writes files or runs server-side code. Tiles run reads only.")
         }
-        if QueryClassifier.isMultiStatement(sql, databaseType: databaseType) {
+        if QueryClassifier.isMultiStatement(sql, databaseType: databaseType, readings: readings) {
             return String(localized: "This saved query holds more than one statement. A tile runs one.")
         }
         if classification.tier != .safe {

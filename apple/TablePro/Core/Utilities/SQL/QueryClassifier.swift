@@ -169,9 +169,13 @@ enum QueryClassifier {
         }
     }
 
-    static func explainedStatement(in sql: String, databaseType: DatabaseType) -> String? {
+    static func explainedStatement(
+        in sql: String,
+        databaseType: DatabaseType,
+        grammar: SQLLexicalGrammar? = nil
+    ) -> String? {
         let text = StatementBlank.trimming(sql)
-        guard let explain = SQLExplainStatement.read(text, grammar: databaseType.lexicalGrammar),
+        guard let explain = SQLExplainStatement.read(text, grammar: grammar ?? databaseType.lexicalGrammar),
               explainPrefixes.contains(explain.keyword),
               case .explains(let start, _) = explain.reading
         else { return nil }

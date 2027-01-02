@@ -264,6 +264,7 @@ final class DashboardTileBoard: ObservableObject {
         if let refusal = DashboardTilePolicy.refusal(
             for: sql,
             databaseType: databaseType,
+            readings: SQLLexicalResolver.readings(for: databaseType, connectionId: connectionId),
             forcesWrite: environment.forcesWrite(databaseType)
         ) {
             refuse(tileId, refusal)

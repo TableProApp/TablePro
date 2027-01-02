@@ -144,7 +144,9 @@ extension QueryExecutionCoordinator {
         let tabType = tab.tabType
 
         let statementTexts = statements.map(\.sql)
-        let transactionKind = OperationKind.worst(of: statementTexts, databaseType: conn.type)
+        let transactionKind = OperationKind.worst(
+            of: statementTexts, databaseType: conn.type, readings: parent.lexicalReadings
+        )
         let grammar = parent.lexicalGrammar
         let plan = BatchTransactionPolicy.plan(for: statementTexts, databaseType: conn.type, grammar: grammar, safeModeIsReadOnly: parent.runsAtReadOnly)
         let prepared = statements.map { statement in

@@ -98,10 +98,13 @@ enum QueryExecutionRoute {
     static func resolve(
         _ batches: [ExecutableBatch],
         databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil,
         sendsBatchesWhole: Bool
     ) -> QueryExecutionRoute? {
         resolve(batches, sendsBatchesWhole: sendsBatchesWhole) { sql in
-            QueryExecutor.qualifiesForRowCap(sql: sql, tabType: .query, databaseType: databaseType)
+            QueryExecutor.qualifiesForRowCap(
+                sql: sql, tabType: .query, databaseType: databaseType, readings: readings
+            )
         }
     }
 }

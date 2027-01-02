@@ -173,6 +173,9 @@ final class MainContentCoordinator: ObservableObject {
     var lexicalGrammar: SQLLexicalGrammar {
         SQLLexicalResolver.executionGrammar(for: connection.type, connectionId: connectionId)
     }
+    var lexicalReadings: SQLLexicalReadings {
+        SQLLexicalResolver.readings(for: connection.type, session: SQLLexicalResolver.sessionState(for: connectionId))
+    }
     var statementModel: QueryStatementModel { QueryStatementModel.forDatabaseType(connection.type) }
     // Only SQL: `:name` means something else in MongoDB, Elasticsearch (`?q=name:lamp`), Redis (`GET user:name`) and SurrealQL.
     var bindsNamedParameters: Bool { services.pluginManager.editorLanguage(for: connection.type) == .sql }

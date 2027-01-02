@@ -105,7 +105,9 @@ extension MainContentCoordinator {
             runQuery(onTab: tabId, viewport: .keepPlace)
         default:
             // Running a query tab again could repeat a write, so only a read reruns; anything else shows on its next run.
-            let classification = QueryClassifier.classify(revealed.content.query, databaseType: connection.type)
+            let classification = QueryClassifier.classify(
+                revealed.content.query, databaseType: connection.type, readings: lexicalReadings
+            )
             guard classification.tier == .safe else { return }
             runQuery(onTab: tabId, viewport: .keepPlace)
         }

@@ -138,8 +138,9 @@ extension DatabaseAccessBridge {
         reach: DriverReach
     ) async throws -> ScriptOutcome {
         let scope = operation.scope
-        let classification = QueryClassifier.classify(text, databaseType: databaseType)
         let connectionId = scope.connectionId
+        let readings = SQLLexicalResolver.readings(for: databaseType, connectionId: connectionId)
+        let classification = QueryClassifier.classify(text, databaseType: databaseType, readings: readings)
         let owner = DriverLeaseOwner()
         let policy: DriverCancellationPolicy = classification.tier == .safe
             ? .cancellableRead(owner)
@@ -151,7 +152,7 @@ extension DatabaseAccessBridge {
         let commitMode = await MainActor.run { manager.commitMode(for: connectionId) }
         let statementTexts = batches.flatMap { $0.statements.map(\.sql) }
         let agentGuard = AgentTransactionGuard(
-            commitMode: commitMode, databaseType: databaseType, grammar: databaseType.lexicalGrammar,
+            commitMode: commitMode, databaseType: databaseType, grammar: readings.execution,
             connectionId: connectionId
         )
         let writes = classification.tier != .safe

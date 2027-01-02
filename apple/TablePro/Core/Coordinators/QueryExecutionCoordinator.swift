@@ -113,7 +113,7 @@ final class QueryExecutionCoordinator: ObservableObject {
         extraCapabilities: CallerCapabilities = []
     ) -> OperationRequest {
         let sql = statements.map(\.sql)
-        let kind = OperationKind.worst(of: sql, databaseType: parent.connection.type)
+        let kind = OperationKind.worst(of: sql, databaseType: parent.connection.type, readings: parent.lexicalReadings)
         return OperationRequest(
             connectionId: parent.connectionId,
             databaseType: parent.connection.type,

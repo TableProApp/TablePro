@@ -28,9 +28,10 @@ enum ExplainResultRouter {
         columns: [String],
         rows: [[PluginCellValue]],
         databaseType: DatabaseType,
-        declaredVariants: [ExplainVariant]
+        declaredVariants: [ExplainVariant],
+        grammar: SQLLexicalGrammar? = nil
     ) -> RoutedPlan? {
-        let grammar = databaseType.lexicalGrammar
+        let grammar = grammar ?? databaseType.lexicalGrammar
         guard QueryClassifier.isExplainStatement(sql, grammar: grammar) else { return nil }
 
         let text = ExplainPlanTextFlattener.flatten(rows: rows)
@@ -47,7 +48,9 @@ enum ExplainResultRouter {
 
         guard columns.count == 1 || plan != nil else { return nil }
 
-        let subjectSQL = QueryClassifier.explainedStatement(in: explainSQL, databaseType: databaseType) ?? sql
+        let subjectSQL = QueryClassifier.explainedStatement(
+            in: explainSQL, databaseType: databaseType, grammar: grammar
+        ) ?? sql
         return RoutedPlan(
             rawText: text,
             plan: plan,

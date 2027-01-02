@@ -575,10 +575,15 @@ final class QueryExecutor {
 
     // MARK: - Row cap policy
 
-    static func resolveRowCap(sql: String, tabType: TabType, databaseType: DatabaseType) -> Int? {
+    static func resolveRowCap(
+        sql: String,
+        tabType: TabType,
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> Int? {
         let dataGridSettings = AppSettingsManager.shared.dataGrid
         guard dataGridSettings.truncateQueryResults,
-              qualifiesForRowCap(sql: sql, tabType: tabType, databaseType: databaseType)
+              qualifiesForRowCap(sql: sql, tabType: tabType, databaseType: databaseType, readings: readings)
         else {
             return nil
         }
@@ -588,11 +593,16 @@ final class QueryExecutor {
 
     private static let rowProducingKeywords: Set<String> = ["SELECT", "WITH", "TABLE", "VALUES"]
 
-    static func qualifiesForRowCap(sql: String, tabType: TabType, databaseType: DatabaseType) -> Bool {
+    static func qualifiesForRowCap(
+        sql: String,
+        tabType: TabType,
+        databaseType: DatabaseType,
+        readings: SQLLexicalReadings? = nil
+    ) -> Bool {
         guard tabType == .query else { return false }
-        let keyword = QueryClassifier.leadingKeyword(of: sql, grammar: databaseType.lexicalGrammar)
+        let keyword = QueryClassifier.leadingKeyword(of: sql, grammar: readings?.execution ?? databaseType.lexicalGrammar)
         return rowProducingKeywords.contains(keyword)
-            && !QueryClassifier.isWriteQuery(sql, databaseType: databaseType)
+            && !QueryClassifier.isWriteQuery(sql, databaseType: databaseType, readings: readings)
             && !isDDLStatement(sql)
     }
 

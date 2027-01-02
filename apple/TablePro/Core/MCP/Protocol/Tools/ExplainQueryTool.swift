@@ -119,7 +119,8 @@ public struct ExplainQueryTool: MCPToolImplementation {
                 for: query,
                 databaseType: meta.databaseType,
                 variantId: variant,
-                analyze: analyze
+                analyze: analyze,
+                grammar: SQLLexicalResolver.readings(for: meta.databaseType, connectionId: connectionId).execution
             )
         } catch let error as DatabaseAccessError {
             throw MCPToolExecutionError.from(error, secrets: meta.redactionSecrets)

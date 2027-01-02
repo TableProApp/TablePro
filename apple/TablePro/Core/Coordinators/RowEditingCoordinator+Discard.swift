@@ -18,7 +18,9 @@ extension RowEditingCoordinator {
         }
 
         let sqlPreview = steps.map(\.statement.sql).joined(separator: "\n")
-        let kind = OperationKind.from(QueryClassifier.classifyTier(sqlPreview, databaseType: parent.connection.type))
+        let kind = OperationKind.from(QueryClassifier.classifyTier(
+            sqlPreview, databaseType: parent.connection.type, readings: parent.lexicalReadings
+        ))
         let decision = await parent.executionGate.authorize(
             OperationRequest(
                 connectionId: parent.connectionId,

@@ -1,6 +1,7 @@
 import Foundation
 import TableProMCP
 import TableProPluginKit
+import TableProSQLGrammar
 
 struct MCPBrowseRequest: Sendable {
     let table: String
@@ -386,7 +387,10 @@ extension MCPConnectionBridge {
                 columns: outcome.result.columns,
                 rows: outcome.result.rows,
                 databaseType: databaseType,
-                declaredVariants: databaseType.explainVariants
+                declaredVariants: databaseType.explainVariants,
+                grammar: SQLLexicalResolver.readings(
+                    for: databaseType, connectionId: operation.scope.connectionId
+                ).execution
             )
         }
 
@@ -462,14 +466,16 @@ extension MCPConnectionBridge {
         for query: String,
         databaseType: DatabaseType,
         variantId: String?,
-        analyze: Bool
+        analyze: Bool,
+        grammar: SQLLexicalGrammar? = nil
     ) throws -> MCPExplainRequest {
         try explainRequest(
             for: query,
             databaseType: databaseType,
             variants: databaseType.explainVariants,
             variantId: variantId,
-            analyze: analyze
+            analyze: analyze,
+            grammar: grammar
         )
     }
 
@@ -478,13 +484,14 @@ extension MCPConnectionBridge {
         databaseType: DatabaseType,
         variants: [ExplainVariant],
         variantId: String?,
-        analyze: Bool
+        analyze: Bool,
+        grammar: SQLLexicalGrammar? = nil
     ) throws -> MCPExplainRequest {
         let trimmed = statementText(query, databaseType: databaseType)
         guard !trimmed.isEmpty else {
             throw DatabaseAccessError.invalidArgument(String(localized: "The query is empty."))
         }
-        guard !QueryClassifier.isExplainStatement(trimmed, grammar: databaseType.lexicalGrammar) else {
+        guard !QueryClassifier.isExplainStatement(trimmed, grammar: grammar ?? databaseType.lexicalGrammar) else {
             return MCPExplainRequest(
                 statement: trimmed, gatedSQL: trimmed, subjectSQL: trimmed, driverStep: nil, format: variants.first?.format
             )

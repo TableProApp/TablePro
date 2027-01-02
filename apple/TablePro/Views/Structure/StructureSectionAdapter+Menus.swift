@@ -171,14 +171,17 @@ extension StructureSectionAdapter {
             guard manager.workingCheckConstraints.indices.contains(index) else { return nil }
             let constraint = manager.workingCheckConstraints[index]
             // Catalog text is copied as SQL only when it cannot close the CHECK's parentheses and run on.
-            guard Self.isCheckExpression(constraint.expression, databaseType: context.databaseType) else { return nil }
+            guard Self.isCheckExpression(
+                constraint.expression,
+                readings: SQLLexicalResolver.readings(for: context.databaseType, connectionId: context.connection.id)
+            ) else { return nil }
             return "CONSTRAINT \(driver.quoteIdentifier(constraint.name)) CHECK (\(constraint.expression))"
         }
     }
 
     // The CHECK's own parentheses are the one group T-SQL asks for.
-    static func isCheckExpression(_ expression: String, databaseType: DatabaseType) -> Bool {
-        let readings = databaseType.lexicalReadings.all.map { $0.subtracting(.unterminatedStatements) }
+    static func isCheckExpression(_ expression: String, readings: SQLLexicalReadings) -> Bool {
+        let readings = readings.all.map { $0.subtracting(.unterminatedStatements) }
         return SQLExpressionFragment.isSingleExpression(expression, readings: readings)
     }
 

@@ -97,6 +97,7 @@ extension QueryExecutionCoordinator {
         QueryExecutionRoute.resolve(
             batches,
             databaseType: parent.connection.type,
+            readings: parent.lexicalReadings,
             sendsBatchesWhole: DatabaseManager.shared.driver(for: parent.connectionId)?.supportsResultSetBatches ?? false
         )
     }
@@ -119,7 +120,9 @@ extension QueryExecutionCoordinator {
             bypassRowLimit: bypassRowLimit
         )
         let statementTexts = batches.flatMap { $0.statements.map(\.sql) }
-        let mode = OperationKind.worst(of: statementTexts, databaseType: conn.type).transactionAccessMode
+        let mode = OperationKind.worst(
+            of: statementTexts, databaseType: conn.type, readings: parent.lexicalReadings
+        ).transactionAccessMode
 
         run.launch { [weak self] run in
             guard let self else { return }
@@ -598,9 +601,9 @@ extension QueryExecutionCoordinator {
     // Decided once, before the settle: the mapping costs a classification per statement and the rows a pass each.
     private func batchResultPlan(_ prepared: [PreparedBatch], outputs: [BatchOutput], tabId: UUID) async -> BatchResultPlan {
         let databaseType = parent.connection.type
-        let grammar = parent.lexicalGrammar
+        let readings = parent.lexicalReadings
         let queries = zip(prepared, outputs).map { entry, output in
-            Self.mappedQueries(of: entry, output: output, databaseType: databaseType, grammar: grammar)
+            Self.mappedQueries(of: entry, output: output, databaseType: databaseType, readings: readings)
         }
         // One entry per result in the order `batchResultSets` places them; a count result has no rows to build.
         var shapes: [Bool] = []
@@ -642,16 +645,18 @@ extension QueryExecutionCoordinator {
         of entry: PreparedBatch,
         output: BatchOutput,
         databaseType: DatabaseType,
-        grammar: SQLLexicalGrammar
+        readings: SQLLexicalReadings
     ) -> [SQLStatementScanner.ExecutableStatement]? {
         let isPlainQuery = { (sql: String) in
-            QueryExecutor.qualifiesForRowCap(sql: sql, tabType: .query, databaseType: databaseType)
+            QueryExecutor.qualifiesForRowCap(
+                sql: sql, tabType: .query, databaseType: databaseType, readings: readings
+            )
         }
         guard output.supersededResultSetCount == 0, BatchResultMapping.mapsToStatements(
             entry.batch,
             resultSetCount: output.resultSets.count,
             hasErrors: !output.errors.isEmpty,
-            grammar: grammar,
+            grammar: readings.execution,
             isPlainQuery: isPlainQuery
         ) else { return nil }
         return entry.batch.statements.filter { isPlainQuery($0.sql) }

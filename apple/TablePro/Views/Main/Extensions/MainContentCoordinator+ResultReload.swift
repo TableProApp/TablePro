@@ -104,7 +104,7 @@ extension MainContentCoordinator {
     func repeatingMayChangeData(resultOf tab: QueryTab) -> Bool {
         guard let sql = tab.sortRerun?.sql ?? tab.pagination.baseQueryForMore else { return false }
         return tab.content.forbidsRepeating(sql)
-            || OperationKind.worst(of: [sql], databaseType: connection.type).declaresWrite
+            || OperationKind.worst(of: [sql], databaseType: connection.type, readings: lexicalReadings).declaresWrite
     }
 
     // An export streams the statement as text, so one that ran with bound values can't be sent again either.
@@ -121,7 +121,10 @@ extension MainContentCoordinator {
         let batches = queryExecutionCoordinator.executionBatches(in: rerun.sql)
         let statements = batches.flatMap(\.statements)
         guard statements.count == 1,
-              OperationKind.worst(of: statements.map(\.sql), databaseType: connection.type) == .readQuery else { return nil }
+              OperationKind.worst(
+                  of: statements.map(\.sql), databaseType: connection.type, readings: lexicalReadings
+              ) == .readQuery
+        else { return nil }
         return batches
     }
 }
