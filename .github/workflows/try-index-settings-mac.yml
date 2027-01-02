@@ -1,0 +1,92 @@
+name: try index settings
+on:
+  push:
+    branches: [try/index-settings-mac]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: xcode-27
+    timeout-minutes: 170
+    env:
+      NSUnbufferedIO: "YES"
+      MINE: >-
+        -only-testing:TableProTests/CompareIndexRulesTests
+        -only-testing:TableProTests/ReplicaIdentityTests
+        -only-testing:TableProTests/SchemaSyncScriptBuilderTests
+        -only-testing:TableProTests/CompareSyncSessionFamilyTests
+        -only-testing:TableProTests/StructureDiffEngineIndexTypeTests
+        -only-testing:TableProTests/StructureSaveConfirmationTests
+        -only-testing:TableProTests/ERDiagramSchemaEditsTests
+        -only-testing:MySQLDriverTests/MySQLIndexGroupingTests
+        -only-testing:TableProTests/GlobalStateSuites/DatabaseManagerSchemaChangeRoutingTests
+      COMMON: >-
+        -project TablePro.xcodeproj -scheme TablePro -destination platform=macOS -derivedDataPath DerivedData
+        -clonedSourcePackagesDirPath SourcePackages -skipPackagePluginValidation
+      OFF: CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=NO
+    defaults:
+      run:
+        working-directory: apple
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/prepare-build
+        with:
+          core-lto: false
+      - name: Build for testing
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing $COMMON $OFF IDEBuildingContinueBuildingAfterErrors=YES -resultBundlePath Build.xcresult | xcbeautify --renderer github-actions
+      - name: Strings are in the catalog
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 scripts/localization.py extracted --derived-data DerivedData
+      - name: The new and changed tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building $COMMON -testPlan Unit $MINE -resultBundlePath Mine.xcresult | xcbeautify --renderer github-actions
+      - name: The Unit plan
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building $COMMON -testPlan Unit -resultBundlePath Unit.xcresult | xcbeautify --renderer github-actions
+      - name: The held-back session's tests, twenty times
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          swift build --build-tests --package-path Packages/TableProCore 2>&1 | tail -3
+          for i in $(seq 20); do swift test --skip-build --package-path Packages/TableProCore --filter HeldBackSessionTests > Held.log 2>&1 || { tail -40 Held.log; exit 1; }; tail -1 Held.log; done
+      - name: The package tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          swift test --package-path Packages/TableProCore 2>&1 | tail -30
+      - name: The same tests with the old behaviour, each class must fail
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          python3 ../.github/neutral2.py
+          xcodebuild build-for-testing $COMMON $OFF > OldBuild.log 2>&1 || { grep -E "error:" OldBuild.log | head -20; exit 1; }
+          xcodebuild test-without-building $COMMON -testPlan Unit $MINE -resultBundlePath Old.xcresult > Old.log 2>&1 || true
+          python3 ../.github/red.py Old.xcresult CompareIndexRulesTests ReplicaIdentityTests SchemaSyncScriptBuilderTests CompareSyncSessionFamilyTests StructureDiffEngineIndexTypeTests StructureSaveConfirmationTests MySQLIndexGroupingTests DatabaseManagerSchemaChangeRoutingTests
+      - name: The held-back session's tests without the explanation, which must fail
+        if: ${{ !cancelled() }}
+        run: |
+          python3 ../.github/broken-wait.py
+          if swift test --package-path Packages/TableProCore --filter HeldBackSessionTests > OldPackage.log 2>&1; then echo "nothing failed"; exit 1; fi
+          grep -E "error:|✘" OldPackage.log | head -30
+          grep -q "✘ Test" OldPackage.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: old-behaviour
+          path: |
+            apple/Old.log
+            apple/OldBuild.log
+            apple/OldPackage.log
+            apple/Old.xcresult
+          retention-days: 7
