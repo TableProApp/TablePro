@@ -193,11 +193,15 @@ public sealed partial class FilterBar : UserControl
             Footer.ActualWidth,
             Footer.ColumnSpacing,
             [.. parts.Where(part => part.Visibility == Visibility.Visible).Select(part => part.DesiredSize.Width)]);
+        // Without Match, Presets starts at the edge rather than after an empty column's spacing.
+        var matchShows = MatchBox.Visibility == Visibility.Visible;
+        Grid.SetColumn(PresetsButton, matchShows ? 1 : 0);
+        Grid.SetColumnSpan(PresetsButton, matchShows ? 1 : 2);
         Grid.SetRow(Commands, beside ? 0 : 1);
         Grid.SetColumn(Commands, beside ? 2 : 0);
         Grid.SetColumnSpan(Commands, beside ? 1 : 3);
         // Match gives up width before Presets is cut off.
-        var matchFills = !beside && MatchBox.Visibility == Visibility.Visible;
+        var matchFills = !beside && matchShows;
         MatchColumn.Width = matchFills ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         CommandsColumn.Width = matchFills ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
     }

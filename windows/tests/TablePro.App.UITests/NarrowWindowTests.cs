@@ -80,6 +80,7 @@ public sealed partial class ShellTests
             app.Find("FilterPresetsButton"),
             app.Find("ClearFilterButton"),
             app.Find("ApplyFilterButton"));
+        Assert.InRange(app.Find("FilterPresetsButton").BoundingRectangle.Left - column.BoundingRectangle.Left, -1, 1);
 
         for (var rule = 1; rule < 5; rule++)
         {
