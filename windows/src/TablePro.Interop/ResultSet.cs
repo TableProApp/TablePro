@@ -26,6 +26,18 @@ public sealed class ResultSet : IDisposable
 
     public bool IsFinished => _set.IsFinished();
 
+    public long HeldBytes => Mapping.Count(_set.HeldBytes());
+
+    public bool IsSpilled => _set.IsSpilled();
+
+    // Moves the set's rows to a temporary file under cacheDir; reads bring them back without re-querying.
+    public bool Spill(string cacheDir)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(cacheDir);
+        Utf8Text.RequirePath(cacheDir);
+        return CoreCall.Run(() => _set.Spill(cacheDir));
+    }
+
     public IReadOnlyList<ResultColumn> GetColumns() => [.. _set.Columns().Select(Mapping.ResultColumn)];
 
     // The whole value, for a detail pane or a copy. Null for SQL NULL.
