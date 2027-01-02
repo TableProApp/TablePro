@@ -468033,6 +468033,10 @@
         }
       }
     },
+    "The read timed out after its rows waited %lld seconds to be written. Try a faster destination, or fewer rows at a time." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The Realtime Database cannot filter with %@. It supports =, <, <=, >, >=, BETWEEN, STARTS WITH and IS NULL." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -473548,6 +473552,10 @@
           }
         }
       }
+    },
+    "The server closed the connection after its rows waited %lld seconds to be written. Try a faster destination, or fewer rows at a time." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The server computes %@ again for every copied row, so a value such as now() changes." : {
       "localizations" : {

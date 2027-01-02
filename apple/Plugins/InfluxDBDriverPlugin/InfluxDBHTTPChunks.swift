@@ -1,66 +1,42 @@
 import Foundation
+import TableProHTTP
 import TableProInfluxDBCore
 
 // The body of a streamed read as the socket delivers it. It is the task's delegate, not the session's, so the
-// session's own delegate still answers the server trust challenge. The transfer pauses only once the decoder is far
-// behind: URLSession can lose the end of one that is paused as its last bytes arrive, and the read then hangs until its
-// timeout.
+// session's own delegate still answers the server trust challenge. With a `HeldBackSession` the download stops while
+// the decoder is far behind.
 final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDelegate, @unchecked Sendable {
     // An error body is a message for the user; InfluxDB's run to a few hundred bytes.
     private static let errorBodyByteCap = 65_536
-
-    // What arrived and is not read yet.
-    struct Backlog {
-        static let pauseByteCount = 4_194_304
-        static let resumeByteCount = 1_048_576
-
-        private var byteCount = 0
-        private var isPaused = false
-
-        // True when the transfer has to pause.
-        mutating func received(_ count: Int) -> Bool {
-            byteCount += count
-            guard !isPaused, byteCount >= Self.pauseByteCount else { return false }
-            isPaused = true
-            return true
-        }
-
-        // True when the transfer has to go on.
-        mutating func finishedReading(_ count: Int) -> Bool {
-            byteCount -= count
-            guard isPaused, byteCount <= Self.resumeByteCount else { return false }
-            isPaused = false
-            return true
-        }
-    }
 
     private let stream: AsyncThrowingStream<Data, Error>
     private let continuation: AsyncThrowingStream<Data, Error>.Continuation
     private let lock = NSLock()
     private var task: URLSessionDataTask?
-    private var backlog = Backlog()
+    private let held: HeldBackSession?
+    private let requestTimeout: TimeInterval
     private var refusal: Error?
     private var failedResponse: HTTPURLResponse?
     private var failureBody = Data()
 
     // Takes over the task's delegate; the caller resumes it.
-    init(task: URLSessionDataTask) {
+    init(task: URLSessionDataTask, held: HeldBackSession? = nil) {
         (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
         self.task = task
+        self.held = held
+        requestTimeout = task.originalRequest?.timeoutInterval ?? 0
         super.init()
         task.delegate = self
         continuation.onTermination = { _ in task.cancel() }
     }
 
-    // The task is torn down on every way out. A reader that throws can leave it suspended mid-body with nothing left
-    // to resume it, which would hold the connection open until the driver disconnects.
+    // The task is torn down on every way out. A reader that throws can leave the session held, which would keep the
+    // connection open.
     func forEachChunk(_ body: (Data) async throws -> Void) async throws {
         defer { endTransfer() }
         for try await chunk in stream {
             try await body(chunk)
-            lock.withLock {
-                if backlog.finishedReading(chunk.count) { task?.resume() }
-            }
+            held?.finishedReading(chunk.count)
         }
     }
 
@@ -91,10 +67,7 @@ final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDe
         }
         guard !isFailure else { return }
 
-        // Counted before the reader sees the chunk, so the reader never takes off bytes that are not on the count yet.
-        lock.withLock {
-            if backlog.received(data.count) { dataTask.suspend() }
-        }
+        held?.received(data.count)
         continuation.yield(data)
     }
 
@@ -102,7 +75,7 @@ final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDe
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let failure = lock.withLock { () -> Error? in
             if let refusal { return refusal }
-            if let error { return error }
+            if let error { return held?.explained(error, requestTimeout: requestTimeout) ?? error }
             guard let response = failedResponse else { return nil }
             return InfluxDBResponse(statusCode: response.statusCode, headers: response.allHeaderFields, data: failureBody)
                 .error
@@ -121,6 +94,7 @@ final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDe
             return current
         }
         outstanding?.cancel()
+        held?.finish()
         continuation.finish()
     }
 }

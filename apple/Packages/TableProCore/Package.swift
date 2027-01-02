@@ -652,7 +652,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TableProHTTPTests",
-            dependencies: ["TableProHTTP", "TableProTestSupport", "TableProWireIO"],
+            dependencies: ["TableProHTTP", "TableProTestSupport", "TableProTLSClientIdentity", "TableProTLSTestFixtures", "TableProWireIO"],
             path: "Tests/TableProHTTPTests",
             swiftSettings: pluginCoreSettings
         ),

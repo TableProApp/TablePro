@@ -29,11 +29,16 @@ public enum SpoolFileError: Error, Equatable, Sendable, CustomStringConvertible,
 public final class SpoolFile: @unchecked Sendable {
     private static let headerSize = 8
     private static let readChunk = 64 * 1_024
+    // F_PUNCHHOLE takes whole blocks of the volume, and this is a multiple of any block size.
+    private static let freedChunk = 1_024 * 1_024
 
     private let descriptor: Int32
     // One thread appends while another reads; the lock covers what the two share and the truncate, not reads or writes.
     private let lock = NSLock()
     private var written = 0
+    // The start of the file, already read and given back to the volume.
+    private var freed = 0
+    private var canFree = true
     private var appending = false
     private var readBuffer: [UInt8] = []
     private var readStart = 0
@@ -57,9 +62,10 @@ public final class SpoolFile: @unchecked Sendable {
         close(descriptor)
     }
 
-    // The bytes on disk, length prefixes included. Zero again once the reader has taken every record.
+    // The bytes on disk, length prefixes included. What the reader took goes back a megabyte at a time, and all of it
+    // once it has taken every record.
     public var byteCount: Int {
-        lock.withLock { written }
+        lock.withLock { written - freed }
     }
 
     // A failed append leaves every earlier record readable and adds nothing.
@@ -102,10 +108,24 @@ public final class SpoolFile: @unchecked Sendable {
             throw SpoolFileError.readFailed(errno: EIO)
         }
         let record = try take(length, end: end)
-        if fileReadOffset - (readBuffer.count - readStart) == end {
+        let readEnd = fileReadOffset - (readBuffer.count - readStart)
+        if readEnd == end {
             emptyFileIfIdle(at: end)
         }
+        freeFile(before: readEnd)
         return record
+    }
+
+    // Only the reader gets here, and an append writes past `end`, so nothing else touches the range.
+    private func freeFile(before offset: Int) {
+        let (start, isOn) = lock.withLock { (freed, canFree && fileReadOffset > 0) }
+        let end = offset / Self.freedChunk * Self.freedChunk
+        guard isOn, end > start else { return }
+        var hole = fpunchhole_t(fp_flags: 0, reserved: 0, fp_offset: off_t(start), fp_length: off_t(end - start))
+        let isFreed = fcntl(descriptor, F_PUNCHHOLE, &hole) == 0
+        lock.withLock {
+            if isFreed { freed = end } else { canFree = false }
+        }
     }
 
     // Only while no append runs and none has landed since `end`, so the writer's next offset is the new start.
@@ -113,6 +133,7 @@ public final class SpoolFile: @unchecked Sendable {
         lock.withLock {
             guard !appending, written == end, ftruncate(descriptor, 0) == 0 else { return }
             written = 0
+            freed = 0
             fileReadOffset = 0
             readStart = 0
             readBuffer.removeAll()
