@@ -1,4 +1,4 @@
-use crate::column::ColumnInfo;
+use crate::column::{ColumnDefault, ColumnInfo};
 use crate::dialect::{InsertConflict, SqlDialect};
 use crate::dml::{
     BuildSqlError, build_delete, build_delete_with, build_insert, build_insert_with, build_key_probe, build_update,
@@ -148,8 +148,9 @@ fn refuse_computed_replaced_key(
 
 /// An insert, proved by its count where a taken key is skipped rather
 /// than refused, and by a probe that finds no row with its key where a
-/// taken key is replaced. An insert that leaves a key column out is
-/// refused by the server itself, so it needs no probe.
+/// taken key is replaced. The probe takes each key column's written value
+/// or its literal default; an auto-increment key, or a key column with no
+/// default the server refuses, needs no probe.
 pub(crate) fn insert_step<'a>(
     dialect: &dyn SqlDialect,
     table: &TableRef,
@@ -169,21 +170,43 @@ pub(crate) fn insert_step<'a>(
                     return Err(BuildSqlError::NoRowIdentity);
                 }
             } else {
-                match keyed
-                    .iter()
-                    .map(|(_, value)| value.cloned())
-                    .collect::<Option<Vec<Value>>>()
-                {
-                    None => RowGuard::None,
-                    Some(key) => {
-                        let key_columns: Vec<ColumnInfo> = keyed.iter().map(|(column, _)| (*column).clone()).collect();
-                        let identity = RowIdentity::UniqueKey {
-                            columns: key_columns.iter().map(|column| column.name.clone()).collect(),
-                        };
-                        RowGuard::ProbeExactly {
-                            probe: build_key_probe(dialect, table, &key_columns, &identity, &key)?,
-                            rows: 0,
+                // Probe every key column, not only the written ones. A column the server fills can still collide:
+                // a literal default is the value to probe; an auto-increment or a column with no default cannot
+                // collide or the server refuses it, so the insert needs no probe; any other default is the server's
+                // to compute, which a probe cannot name.
+                let mut key = Vec::with_capacity(keyed.len());
+                let mut probe = true;
+                for (column, value) in &keyed {
+                    match value {
+                        Some(value) => key.push((*value).clone()),
+                        None if column.is_auto_increment => {
+                            probe = false;
+                            break;
                         }
+                        None => match &column.default {
+                            ColumnDefault::Literal(default) => key.push(default.clone()),
+                            ColumnDefault::None => {
+                                probe = false;
+                                break;
+                            }
+                            ColumnDefault::Expression(_) | ColumnDefault::Unseen => {
+                                return Err(BuildSqlError::ServerComputedValue {
+                                    name: column.name.clone(),
+                                });
+                            }
+                        },
+                    }
+                }
+                if !probe {
+                    RowGuard::None
+                } else {
+                    let key_columns: Vec<ColumnInfo> = keyed.iter().map(|(column, _)| (*column).clone()).collect();
+                    let identity = RowIdentity::UniqueKey {
+                        columns: key_columns.iter().map(|column| column.name.clone()).collect(),
+                    };
+                    RowGuard::ProbeExactly {
+                        probe: build_key_probe(dialect, table, &key_columns, &identity, &key)?,
+                        rows: 0,
                     }
                 }
             }
@@ -527,6 +550,39 @@ mod tests {
 
         let keyless = plan_save(&dialect, &table(), &columns(), &by_id(), &changes).expect("the keyless plan");
         assert!(matches!(keyless.batch.steps[0].guard, RowGuard::None));
+    }
+
+    #[test]
+    fn a_replaced_insert_resolves_a_missing_key_column_by_its_default() {
+        let dialect = TestDialect::exact().with_insert_conflict(InsertConflict::ReplacedWhenKeyed);
+        // The key column (id) is left out; the name column carries the only written value.
+        let unwritten_key = ChangeSet {
+            changes: vec![RowChange::Insert {
+                cells: vec![CellInput::Default, CellInput::Value(Value::Text("a".to_owned()))],
+            }],
+        };
+
+        // A literal default is the value the probe looks for.
+        let mut literal = keyed_columns();
+        literal[0].default = ColumnDefault::Literal(Value::Int(5));
+        let plan = plan_save(&dialect, &table(), &literal, &by_id(), &unwritten_key).expect("literal default");
+        let (probe, rows) = plan.batch.steps[0].guard.probe().expect("a probe");
+        assert_eq!(rows, 0);
+        assert_eq!(probe.params()[0].value(), &Value::Int(5));
+
+        // An auto-increment key cannot collide, so the insert needs no probe.
+        let mut auto = keyed_columns();
+        auto[0].is_auto_increment = true;
+        let plan = plan_save(&dialect, &table(), &auto, &by_id(), &unwritten_key).expect("auto increment");
+        assert!(matches!(plan.batch.steps[0].guard, RowGuard::None));
+
+        // A default only the server knows cannot be probed, so the insert is refused.
+        let mut unseen = keyed_columns();
+        unseen[0].default = ColumnDefault::Unseen;
+        assert_eq!(
+            plan_save(&dialect, &table(), &unseen, &by_id(), &unwritten_key).map(|_| ()),
+            Err(BuildSqlError::ServerComputedValue { name: "id".to_owned() })
+        );
     }
 
     #[test]
