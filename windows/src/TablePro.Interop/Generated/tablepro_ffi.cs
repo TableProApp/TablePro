@@ -49829,7 +49829,8 @@ internal record ConnectionRecord (
     uint? ConnectTimeoutSecs = null, 
     bool? AllowsFileAccess = null, 
     string? EditedFrom = null, 
-    OracleLoginRecord? Oracle = null
+    OracleLoginRecord? Oracle = null, 
+    string? RecordedType = null
 ) {
 }
 
@@ -49863,7 +49864,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             ConnectTimeoutSecs: FfiConverterOptionalUInt32.INSTANCE.Read(stream),
             AllowsFileAccess: FfiConverterOptionalBoolean.INSTANCE.Read(stream),
             EditedFrom: FfiConverterOptionalString.INSTANCE.Read(stream),
-            Oracle: FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.Read(stream)
+            Oracle: FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.Read(stream),
+            RecordedType: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
@@ -49894,7 +49896,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.ConnectTimeoutSecs)
             + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.AllowsFileAccess)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.EditedFrom)
-            + FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.AllocationSize(value.Oracle);
+            + FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.AllocationSize(value.Oracle)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.RecordedType);
     }
 
     public override void Write(ConnectionRecord value, BigEndianStream stream) {
@@ -49924,6 +49927,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             FfiConverterOptionalBoolean.INSTANCE.Write(value.AllowsFileAccess, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.EditedFrom, stream);
             FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.Write(value.Oracle, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.RecordedType, stream);
     }
 }
 

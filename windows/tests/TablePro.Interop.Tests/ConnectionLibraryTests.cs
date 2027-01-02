@@ -336,6 +336,32 @@ public sealed class ConnectionLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task RecordedTypeSurvivesSaveAndClearsWhenDriverChanges()
+    {
+        var library = _core.Library;
+        var maria = new SavedConnection(
+            null, "local-maria", "mysql", "localhost", 3306, "app", "root", TlsSettings.Disabled)
+        {
+            RecordedType = "MariaDB",
+        };
+
+        var saved = await library.SaveAsync(maria, ConnectionSecrets.None);
+        Assert.Equal("MariaDB", saved.RecordedType);
+
+        // Editing without specifying RecordedType keeps it on the same driver.
+        var edited = await library.SaveAsync(saved with { Name = "local-maria-2", RecordedType = null }, ConnectionSecrets.None);
+        Assert.Equal("MariaDB", edited.RecordedType);
+
+        // Reading back through a snapshot preserves it.
+        var listed = (await library.GetSnapshotAsync()).Connections.Single(connection => connection.Id == saved.Id);
+        Assert.Equal("MariaDB", listed.RecordedType);
+
+        // Switching driver clears it.
+        var switched = await library.SaveAsync(edited with { EngineId = "postgres", Port = 5432, RecordedType = null }, ConnectionSecrets.None);
+        Assert.Null(switched.RecordedType);
+    }
+
+    [Fact]
     public void ACoreWithoutAStorageDirectoryHasNoLibrary()
     {
         using var core = TableProCore.Create(new HostConfiguration("test"), new MemorySecretStore());
