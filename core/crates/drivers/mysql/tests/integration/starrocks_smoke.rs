@@ -9,8 +9,7 @@
 use std::sync::Arc;
 
 use secrecy::SecretString;
-use tablepro_core::admin::{ActivityDialect, ProcessList};
-use tablepro_core::dialect::SqlDialect;
+use tablepro_core::admin::ProcessList;
 use tablepro_core::dml::{build_delete, build_insert, build_update};
 use tablepro_core::edit::CellInput;
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
@@ -251,7 +250,7 @@ async fn starrocks_full_surface() {
         let events = Events::default();
         let outcome = connection
             .stream_read(
-                &ReadStatement::User(UserSql::new(&format!("SELECT id, v FROM {DB}.pk ORDER BY id"))),
+                &ReadStatement::User(UserSql::new(format!("SELECT id, v FROM {DB}.pk ORDER BY id").as_str())),
                 Box::new(EventSink::new(&events)),
                 within(CALL),
             )
@@ -296,6 +295,7 @@ async fn starrocks_full_surface() {
             &identity,
             &[Value::Int(3)],
             &[(1usize, CellInput::Value(Value::Text("c2".to_owned())))],
+            &[],
         )
         .expect("build update");
         note(
