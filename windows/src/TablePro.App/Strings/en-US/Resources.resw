@@ -5175,6 +5175,27 @@ New fingerprint: {2}</value>
   <data name="ObjectMenuImportCsv" xml:space="preserve">
     <value>Import CSV...</value>
   </data>
+  <data name="ObjectMenuImportJson" xml:space="preserve">
+    <value>Import JSON...</value>
+  </data>
+  <data name="ImportJsonFormat" xml:space="preserve">
+    <value>Format</value>
+  </data>
+  <data name="ImportJsonFormatArray" xml:space="preserve">
+    <value>JSON array</value>
+  </data>
+  <data name="ImportJsonFormatLines" xml:space="preserve">
+    <value>JSON Lines</value>
+  </data>
+  <data name="Error_import_json_malformed" xml:space="preserve">
+    <value>The file couldn't be read as JSON.</value>
+  </data>
+  <data name="Error_import_json_expected_array" xml:space="preserve">
+    <value>Expected a JSON array of objects.</value>
+  </data>
+  <data name="Error_import_json_expected_object" xml:space="preserve">
+    <value>Each record must be a JSON object.</value>
+  </data>
   <data name="ImportCsvTitle" xml:space="preserve">
     <value>Import into {0}</value>
   </data>

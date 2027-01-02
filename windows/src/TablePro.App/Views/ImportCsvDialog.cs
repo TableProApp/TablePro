@@ -109,13 +109,13 @@ internal static class ImportCsvDialog
         }
     }
 
-    private static CoreError ReadOnlyRefusal =>
+    internal static CoreError ReadOnlyRefusal =>
         new("edit.read_only_connection", ["edit.read_only_connection"], "the connection is read-only", null, null);
 
     // A style keeps the dialog's own theme, which a brush read from the app's resources in code would not.
-    private static Style Caption => (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+    internal static Style Caption => (Style)Application.Current.Resources["CaptionTextBlockStyle"];
 
-    private static CsvImportResult Ended(TableName table, CsvImportReport report) =>
+    internal static CsvImportResult Ended(TableName table, CsvImportReport report) =>
         new(report, Describe(table, report));
 
     // As the Linux app words a failure: by the lines of the file the failed statement held.
@@ -162,7 +162,7 @@ internal static class ImportCsvDialog
     }
 
     // Safe Mode's question before the rows are sent, with the statements that send them.
-    private static async Task<bool> ConfirmAsync(
+    internal static async Task<bool> ConfirmAsync(
         FrameworkElement owner, string connection, TableName table, CsvImportCheck.Ready planned)
     {
         var review = CsvImportForm.Review(planned.Statements);
@@ -200,7 +200,7 @@ internal static class ImportCsvDialog
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
-    private static T Named<T>(T element, string automationId, string? name = null)
+    internal static T Named<T>(T element, string automationId, string? name = null)
         where T : UIElement
     {
         AutomationProperties.SetAutomationId(element, automationId);
@@ -507,7 +507,7 @@ internal static class ImportCsvDialog
             _message.IsOpen = true;
         }
 
-        private static string FieldText(CsvField field)
+        internal static string FieldText(CsvField field)
         {
             var label = field.Header ?? Strings.Format("ImportCsvFieldNumber", field.Index + 1);
             return field.Sample is { } sample ? Strings.Format("ImportCsvFieldSample", label, sample) : label;
@@ -522,7 +522,7 @@ internal static class ImportCsvDialog
             _ => string.Join(" · ", line.Samples.Select(SampleText)),
         };
 
-        private static string SampleText(CsvSample sample) => sample.Kind switch
+        internal static string SampleText(CsvSample sample) => sample.Kind switch
         {
             CsvSampleKind.Null => Strings.Get("GridMenuNull"),
             CsvSampleKind.Default => Strings.Get("ImportCsvSampleDefault"),
@@ -538,7 +538,7 @@ internal static class ImportCsvDialog
         }
 
         // The reason is the code a cell edit refused alike has, which the app already words.
-        private static string FaultText(CsvRowFault fault)
+        internal static string FaultText(CsvRowFault fault)
         {
             var reason = Strings.Get("Error_" + fault.Reason.Replace('.', '_'));
             return Strings.Format(
