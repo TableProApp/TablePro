@@ -450,6 +450,21 @@ fn import_failure_text(error: &OperationError, step_rows: &[Range<usize>], first
                 None => operation_error_message(error),
             }
         }
+        OperationError::Driver(DriverError::RowGuardFailed {
+            statement_index,
+            expected: 0,
+            ..
+        }) => match lines(*statement_index) {
+            Some((first, last)) if first == last => crate::i18n::gettext_f(
+                "Line {line} could not be written: a row with this key already exists. No rows were added.",
+                &[("line", &first.to_string())],
+            ),
+            Some((first, last)) => crate::i18n::gettext_f(
+                "Lines {first} to {last} could not be written: a row with this key already exists. No rows were added.",
+                &[("first", &first.to_string()), ("last", &last.to_string())],
+            ),
+            None => operation_error_message(error),
+        },
         _ => operation_error_message(error),
     }
 }

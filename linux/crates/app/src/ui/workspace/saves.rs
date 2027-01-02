@@ -10,7 +10,7 @@ use super::{WorkspaceInput, WorkspaceModel};
 use crate::runtime::DeliverInput;
 use crate::ui::{browse_tab, structure_tab};
 use crate::workspace::{
-    CloseScope, DirtyTab, SaveOutcome, SaveSettled, SaveStart, WorkKind, WorkOutcome, WorkspaceEvent,
+    CloseScope, DirtyTab, SaveOutcome, SaveSettled, SaveStart, UnknownCause, WorkKind, WorkOutcome, WorkspaceEvent,
 };
 
 #[derive(Debug)]
@@ -193,7 +193,15 @@ impl WorkspaceModel {
                         editor.rows_save_unknown();
                         self.show_error_alert(&crate::i18n::gettext("Save Result Unknown"), &message);
                     }
-                    None => self.dispatch_to_tab(tab, browse_tab::SaveInput::SaveOutcomeUnknown(message)),
+                    None => {
+                        // A partial apply failed at one row; mark it, as a rollback does, so the user sees which.
+                        if matches!(cause, UnknownCause::PartiallyApplied) {
+                            if let Some(source) = failing {
+                                self.dispatch_to_tab(tab, browse_tab::SaveInput::MarkErrorRow(source));
+                            }
+                        }
+                        self.dispatch_to_tab(tab, browse_tab::SaveInput::SaveOutcomeUnknown(message));
+                    }
                 }
             }
             (WriteKind::SchemaChanges, SaveOutcome::Committed { .. }) => {
