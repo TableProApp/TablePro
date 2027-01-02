@@ -42,6 +42,9 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private bool _jsonStale;
     private readonly QueryPlanView _planView = new() { Visibility = Visibility.Collapsed };
     private bool _showsPlan;
+    private readonly ResultComparisonView _comparisonView = new() { Visibility = Visibility.Collapsed };
+    private bool _showsComparison;
+    private const long PinnedSpillBudgetBytes = 16 * 1024 * 1024;
     private readonly RunWait _wait = new(TimeProvider.System);
     private readonly DispatcherQueueTimer _waitTimer;
 
@@ -65,6 +68,10 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         Grid.SetRow(_planView, 2);
         Grid.SetColumn(_planView, 1);
         ResultsArea.Children.Add(_planView);
+        Grid.SetRow(_comparisonView, 2);
+        Grid.SetColumn(_comparisonView, 1);
+        _comparisonView.CloseRequested += (_, _) => CloseComparison();
+        ResultsArea.Children.Add(_comparisonView);
         Placeholder.Text = Strings.Get("ResultsEmpty");
         ResultGrid.SizeColumnsToContent = true;
         ResultGrid.ShowsCellTips = true;
@@ -146,6 +153,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     // A table tab lays its edits over each set, so the grid gets them without being given its data again.
     internal bool ShowsEdits { get; set; }
+
+    // Query tabs opt in to keeping, pinning, closing, and comparing result sets across runs.
+    internal bool SupportsResultTabs { get; set; }
+
+    internal bool IsShowingEarlierPinned => _picked is { IsPinned: true, FromCurrentRun: false };
 
     public TransactionState Transaction { get; private set; } = TransactionState.Idle;
 
@@ -530,6 +542,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     {
         ArgumentNullException.ThrowIfNull(run);
         ClearPlan();
+        ClearComparison();
         LeaveScript();
         ClearErrorActions();
         ErrorBar.IsOpen = false;
@@ -583,8 +596,9 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                         {
                             var result = results.Add(
                                 started.SetIndex, started.Columns.Take(visibleColumns).ToList(), out var dropped);
-                            var item = new ComboBoxItem { Content = results.Label(result) };
-                            var held = new HeldSet(result, set, item);
+                            var label = results.Label(result);
+                            var item = new ComboBoxItem { Content = label };
+                            var held = new HeldSet(result, set, item, label);
                             incoming.Add(held);
                             heldBy.Add(result, held);
                             if (ReferenceEquals(_held, incoming))
@@ -608,9 +622,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                         if (results.Apply(queryEvent) is { } changed
                             && heldBy.GetValueOrDefault(changed) is { } grown)
                         {
+                            var label = results.Label(changed);
+                            grown.BaseLabel = label;
                             if (grown.Item is { } item)
                             {
-                                item.Content = results.Label(changed);
+                                item.Content = grown.DisplayLabel();
                             }
 
                             if (queryEvent is QueryEvent.RowsAppended or QueryEvent.ResultSetFinished)
@@ -738,11 +754,19 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(log);
         ClearPlan();
+        ClearComparison();
         ClearErrorActions();
         ErrorBar.IsOpen = false;
         Status(Strings.Get("StatusRunning"));
         LeaveScript();
-        Release();
+        if (!SupportsResultTabs || !_held.Any(entry => entry.IsPinned))
+        {
+            Release();
+        }
+        else
+        {
+            ReleaseUnpinned();
+        }
         ResultSetCount = 0;
         RowCount = 0;
         _droppedSets = 0;
@@ -976,22 +1000,41 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             && _scriptRun?.GetResultSet(setIndex) is { } set)
         {
             var columns = set.GetColumns();
-            var held = new HeldSet(ScriptLog.Result(line, columns), set, null);
+            var result = ScriptLog.Result(line, columns);
+            var label = LineSummary(line);
+            var item = SupportsResultTabs ? new ComboBoxItem { Content = label } : null;
+            var held = new HeldSet(result, set, item, label);
             var (previous, sorted) = (_held, _sorted);
-            _held = [held];
+            var pinned = SupportsResultTabs ? previous.Where(entry => entry.IsPinned).ToList() : [];
+            foreach (var keep in pinned)
+            {
+                keep.FromCurrentRun = false;
+            }
+
+            _held = [.. pinned, held];
             _picked = held;
             _sorted = null;
             Columns = columns;
             ShowData(set, columns, GridSort.None);
             ShowResultViews();
-            DisposeSets(previous, sorted);
+            DisposeSets(previous.Where(entry => !pinned.Contains(entry)).ToList(), sorted);
+            ListAllInPicker();
+            UpdateResultTabControls();
             ShownMayHaveChanged();
             Status(SetText(held.Result, (long)line.Elapsed.TotalMilliseconds));
             ResultPicked?.Invoke(this, EventArgs.Empty);
             return;
         }
 
-        Release();
+        if (SupportsResultTabs && _held.Any(entry => entry.IsPinned))
+        {
+            ReleaseUnpinned();
+        }
+        else
+        {
+            Release();
+        }
+
         Placeholder.Text = LineDetail(line);
     }
 
@@ -1083,13 +1126,20 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private static string FailedText(ScriptEntry.Failed failed) =>
         failed.Loss is { } loss ? SessionLossText.After(failed.Error, loss) : Strings.Error(failed.Error);
 
-    // The run's sets replace the last run's, and the grid shows its first.
+    // The run's sets replace unpinned ones from the last run; pinned sets stay first and may spill off heap.
     private void ShowRun(List<HeldSet> incoming, GridSort sort)
     {
         _wait.End();
+        ClearComparison();
         var (held, sorted) = (_held, _sorted);
+        var pinned = SupportsResultTabs ? held.Where(entry => entry.IsPinned).ToList() : [];
+        foreach (var keep in pinned)
+        {
+            keep.FromCurrentRun = false;
+        }
+
         var first = incoming[0];
-        _held = incoming;
+        _held = [.. pinned, .. incoming];
         _picked = first;
         _leaving = null;
         _sorted = null;
@@ -1097,19 +1147,24 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ShowData(first.Set, first.Result.Columns, sort);
         ShowResultViews();
         // The grid disposed the old set's cursor in SetData.
-        DisposeSets(held, sorted);
+        DisposeSets(held.Where(entry => !pinned.Contains(entry)).ToList(), sorted);
+        SpillOffScreenPinned();
         ListAllInPicker();
+        UpdateResultTabControls();
         ShownMayHaveChanged();
     }
 
     private void Pick(HeldSet held)
     {
+        ClearComparison();
         var sorted = _sorted;
         _picked = held;
         _sorted = null;
         Columns = held.Result.Columns;
         ShowData(held.Set, held.Result.Columns, GridSort.None);
         sorted?.Dispose();
+        SpillOffScreenPinned();
+        UpdateResultTabControls();
         ShownMayHaveChanged();
         if (_milliseconds is { } milliseconds)
         {
@@ -1179,11 +1234,57 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             _picking = false;
         }
 
-        ResultPicker.Visibility = _held.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateResultTabControls();
+    }
+
+    private void ReleaseUnpinned()
+    {
+        var pinned = _held.Where(entry => entry.IsPinned).ToList();
+        var removed = _held.Where(entry => !entry.IsPinned).ToList();
+        var sorted = _sorted;
+        if (removed.Count == 0 && _picked is { IsPinned: true })
+        {
+            return;
+        }
+
+        ClearComparison();
+        foreach (var keep in pinned)
+        {
+            keep.FromCurrentRun = false;
+        }
+
+        _held = pinned;
+        _leaving = null;
+        _sorted = null;
+        if (_picked is not null && !pinned.Contains(_picked))
+        {
+            _picked = pinned.Count > 0 ? pinned[0] : null;
+        }
+
+        if (_picked is { } next)
+        {
+            Columns = next.Result.Columns;
+            ShowData(next.Set, next.Result.Columns, GridSort.None);
+        }
+        else
+        {
+            DropTints();
+            ResultGrid.SetData(null);
+            _sort = GridSort.None;
+            QueueSummary();
+            Columns = [];
+        }
+
+        ShowResultViews();
+        DisposeSets(removed, sorted);
+        ListAllInPicker();
+        UpdateResultTabControls();
+        ShownMayHaveChanged();
     }
 
     private void Release()
     {
+        ClearComparison();
         var (held, sorted) = (_held, _sorted);
         DropTints();
         ResultGrid.SetData(null);
@@ -1197,6 +1298,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ShowResultViews();
         DisposeSets(held, sorted);
         ListAllInPicker();
+        UpdateResultTabControls();
         ShownMayHaveChanged();
     }
 
@@ -1268,6 +1370,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             {
                 if (entry.Item is { } item)
                 {
+                    item.Content = entry.DisplayLabel();
                     ResultPicker.Items.Add(item);
                 }
             }
@@ -1279,7 +1382,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             _picking = false;
         }
 
-        ResultPicker.Visibility = _held.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateResultTabControls();
     }
 
     // Sets come one after another, so the first has ended by the time a second makes the picker appear.
@@ -1291,7 +1394,184 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             ShowPickedLabel();
         }
 
-        ResultPicker.Visibility = _held.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateResultTabControls();
+    }
+
+    private void UpdateResultTabControls()
+    {
+        var showPicker = _held.Count > 1;
+        var showActions = SupportsResultTabs && _picked is not null && !_showsPlan && !_showsComparison;
+        ResultPicker.Visibility = showPicker ? Visibility.Visible : Visibility.Collapsed;
+        ResultTabActions.Visibility = showActions ? Visibility.Visible : Visibility.Collapsed;
+        ResultTabsBar.Visibility = (showPicker || showActions) && !_showsPlan ? Visibility.Visible : Visibility.Collapsed;
+        if (!showActions || _picked is not { } picked)
+        {
+            return;
+        }
+
+        PinResultButton.IsChecked = picked.IsPinned;
+        PinResultButton.Content = Strings.Get(picked.IsPinned ? "UnpinResult" : "PinResult");
+        AutomationProperties.SetName(PinResultButton, Strings.Get(picked.IsPinned ? "UnpinResult" : "PinResult"));
+        var comparableCount = _held.Count(entry => entry.Result.Columns.Count > 0);
+        CompareResultsButton.Visibility = comparableCount >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        CloseResultButton.Visibility = !picked.IsPinned && _held.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var hasOtherUnpinned = _held.Any(entry => !entry.IsPinned && !ReferenceEquals(entry, picked));
+        CloseOtherResultsButton.Visibility = hasOtherUnpinned ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnPinResultClicked(object sender, RoutedEventArgs e)
+    {
+        if (_picked is not { } picked)
+        {
+            return;
+        }
+
+        picked.IsPinned = !picked.IsPinned;
+        _held.Remove(picked);
+        if (picked.IsPinned)
+        {
+            var insertAt = _held.FindLastIndex(entry => entry.IsPinned) + 1;
+            _held.Insert(insertAt, picked);
+        }
+        else
+        {
+            var firstUnpinned = _held.FindIndex(entry => !entry.IsPinned);
+            _held.Insert(firstUnpinned < 0 ? _held.Count : firstUnpinned, picked);
+        }
+
+        ListAllInPicker();
+    }
+
+    private void OnCloseResultClicked(object sender, RoutedEventArgs e)
+    {
+        if (_picked is not { IsPinned: false } picked || _held.Count <= 1)
+        {
+            return;
+        }
+
+        ClearComparison();
+        var index = _held.IndexOf(picked);
+        _held.RemoveAt(index);
+        var next = _held[Math.Min(index, _held.Count - 1)];
+        Pick(next);
+        picked.Set.Dispose();
+        ListAllInPicker();
+    }
+
+    private void OnCloseOtherResultsClicked(object sender, RoutedEventArgs e)
+    {
+        if (_picked is not { } picked)
+        {
+            return;
+        }
+
+        ClearComparison();
+        var removed = _held.Where(entry => !entry.IsPinned && !ReferenceEquals(entry, picked)).ToList();
+        if (removed.Count == 0)
+        {
+            return;
+        }
+
+        _held.RemoveAll(entry => !entry.IsPinned && !ReferenceEquals(entry, picked));
+        foreach (var entry in removed)
+        {
+            entry.Set.Dispose();
+        }
+
+        ListAllInPicker();
+    }
+
+    private void OnCompareResultsClicked(object sender, RoutedEventArgs e)
+    {
+        var comparable = _held.Where(entry => entry.Result.Columns.Count > 0).ToList();
+        if (comparable.Count < 2)
+        {
+            return;
+        }
+
+        var strip = new ResultTabStrip();
+        strip.ReplaceUnpinned([.. comparable.Select(entry => new ResultTabEntry(
+            entry.Id, entry.BaseLabel, null, entry.IsPinned, IsComparable: true, entry.Result.Truncated))]);
+        var labels = strip.DisplayLabels();
+        var candidates = comparable
+            .Select((entry, index) => new ComparisonCandidate(
+                entry.Id, labels[index], entry.Set, entry.Result.Columns, entry.Result.Truncated))
+            .ToList();
+        var right = _picked is { } active && comparable.Contains(active) ? active : comparable[^1];
+        var left = comparable.FirstOrDefault(entry => !ReferenceEquals(entry, right)) ?? comparable[0];
+        CloseFind(refocus: false);
+        _showsComparison = true;
+        _comparisonView.Show(candidates, left.Id, right.Id);
+        ShowResultViews();
+        UpdateResultTabControls();
+    }
+
+    private void CloseComparison()
+    {
+        ClearComparison();
+        ShowResultViews();
+        UpdateResultTabControls();
+    }
+
+    private void ClearComparison()
+    {
+        if (!_showsComparison)
+        {
+            return;
+        }
+
+        _showsComparison = false;
+        _comparisonView.Clear();
+        _comparisonView.Visibility = Visibility.Collapsed;
+    }
+
+    private void SpillOffScreenPinned()
+    {
+        if (!SupportsResultTabs)
+        {
+            return;
+        }
+
+        long totalHeld = 0;
+        foreach (var entry in _held)
+        {
+            if (entry.IsPinned && !ReferenceEquals(entry, _picked))
+            {
+                totalHeld += entry.Set.HeldBytes;
+            }
+        }
+
+        if (totalHeld <= PinnedSpillBudgetBytes)
+        {
+            return;
+        }
+
+        var cacheDir = Path.Combine(Path.GetTempPath(), "TablePro", "spill");
+        try
+        {
+            Directory.CreateDirectory(cacheDir);
+        }
+        catch (IOException)
+        {
+            return;
+        }
+
+        foreach (var entry in _held)
+        {
+            if (totalHeld <= PinnedSpillBudgetBytes)
+            {
+                break;
+            }
+
+            if (entry.IsPinned && !ReferenceEquals(entry, _picked) && !entry.Set.IsSpilled)
+            {
+                var before = entry.Set.HeldBytes;
+                if (entry.Set.Spill(cacheDir))
+                {
+                    totalHeld = Math.Max(0, totalHeld - before);
+                }
+            }
+        }
     }
 
     // A closed ComboBox shows the content its selected item had when it was selected.
@@ -1332,7 +1612,14 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     {
         if (!hasRows)
         {
-            Release();
+            if (SupportsResultTabs && _held.Any(entry => entry.IsPinned))
+            {
+                ReleaseUnpinned();
+            }
+            else
+            {
+                Release();
+            }
         }
 
         switch (outcome)
@@ -1416,21 +1703,34 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     // The grid stays under the JSON view with its rows, selection and edits, so Data finds it as it was left.
     private void ShowResultViews()
     {
-        var listed = _log is not null && !_showsPlan;
+        var listed = _log is not null && !_showsPlan && !_showsComparison;
         ScriptList.Visibility = listed ? Visibility.Visible : Visibility.Collapsed;
         ScriptColumn.Width = new GridLength(listed ? 2 : 0, GridUnitType.Star);
         if (_showsPlan)
         {
             ResultGrid.Visibility = Visibility.Collapsed;
             _jsonView.Visibility = Visibility.Collapsed;
+            _comparisonView.Visibility = Visibility.Collapsed;
             Placeholder.Visibility = Visibility.Collapsed;
             BottomBar.Visibility = Visibility.Collapsed;
-            ResultPicker.Visibility = Visibility.Collapsed;
+            ResultTabsBar.Visibility = Visibility.Collapsed;
             _planView.Visibility = Visibility.Visible;
             return;
         }
 
+        if (_showsComparison)
+        {
+            ResultGrid.Visibility = Visibility.Collapsed;
+            _jsonView.Visibility = Visibility.Collapsed;
+            _planView.Visibility = Visibility.Collapsed;
+            Placeholder.Visibility = Visibility.Collapsed;
+            BottomBar.Visibility = Visibility.Collapsed;
+            _comparisonView.Visibility = Visibility.Visible;
+            return;
+        }
+
         _planView.Visibility = Visibility.Collapsed;
+        _comparisonView.Visibility = Visibility.Collapsed;
         var shown = _picked is not null;
         ResultGrid.Visibility = shown && !_showsJson ? Visibility.Visible : Visibility.Collapsed;
         _jsonView.Visibility = shown && _showsJson ? Visibility.Visible : Visibility.Collapsed;
@@ -1746,6 +2046,24 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     private void Status(string text) => StatusChanged?.Invoke(this, text);
 
-    // Owned until the next run replaces it or the tab closes; a script's set is picked from its list, not the picker.
-    private sealed record HeldSet(RunResult Result, ResultSet Set, ComboBoxItem? Item);
+    // Owned until replaced or closed; pinned entries survive subsequent runs and may spill to temp storage.
+    private sealed class HeldSet(RunResult result, ResultSet set, ComboBoxItem? item, string baseLabel = "")
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+
+        public RunResult Result { get; } = result;
+
+        public ResultSet Set { get; } = set;
+
+        public ComboBoxItem? Item { get; } = item;
+
+        public string BaseLabel { get; set; } = baseLabel;
+
+        public bool IsPinned { get; set; }
+
+        public bool FromCurrentRun { get; set; } = true;
+
+        public string DisplayLabel() =>
+            IsPinned ? Strings.Format("ResultPinnedLabel", BaseLabel) : BaseLabel;
+    }
 }

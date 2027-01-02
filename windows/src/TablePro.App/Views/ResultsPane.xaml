@@ -84,16 +84,55 @@
                 SelectionMode="Single"
                 Visibility="Collapsed" />
 
-            <!-- Only a run with more than one result set has one to pick. -->
-            <ComboBox
-                x:Name="ResultPicker"
-                x:Uid="ResultPicker"
+            <!-- Only a run with more than one result set has one to pick; query tabs add pin/compare/close beside it. -->
+            <Grid
+                x:Name="ResultTabsBar"
                 Grid.Column="1"
                 Margin="8,8,8,4"
-                MinWidth="200"
-                AutomationProperties.AutomationId="ResultPicker"
-                SelectionChanged="OnResultPicked"
-                Visibility="Collapsed" />
+                ColumnSpacing="8"
+                Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ComboBox
+                    x:Name="ResultPicker"
+                    x:Uid="ResultPicker"
+                    MinWidth="200"
+                    AutomationProperties.AutomationId="ResultPicker"
+                    SelectionChanged="OnResultPicked"
+                    Visibility="Collapsed" />
+                <StackPanel
+                    x:Name="ResultTabActions"
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="4"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <ToggleButton
+                        x:Name="PinResultButton"
+                        AutomationProperties.AutomationId="PinResultButton"
+                        Click="OnPinResultClicked" />
+                    <Button
+                        x:Name="CompareResultsButton"
+                        x:Uid="CompareResultsButton"
+                        AutomationProperties.AutomationId="CompareResultsButton"
+                        Click="OnCompareResultsClicked"
+                        Visibility="Collapsed" />
+                    <Button
+                        x:Name="CloseResultButton"
+                        x:Uid="CloseResultButton"
+                        AutomationProperties.AutomationId="CloseResultButton"
+                        Click="OnCloseResultClicked"
+                        Visibility="Collapsed" />
+                    <Button
+                        x:Name="CloseOtherResultsButton"
+                        x:Uid="CloseOtherResultsButton"
+                        AutomationProperties.AutomationId="CloseOtherResultsButton"
+                        Click="OnCloseOtherResultsClicked"
+                        Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
 
             <grid:DataGridView
                 x:Name="ResultGrid"
