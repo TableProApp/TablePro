@@ -44,7 +44,8 @@ public sealed partial class TableTabView
         SessionTab? restore = null,
         ITableFilters? filters = null,
         ITableColumns? columns = null,
-        ITableHighlights? highlights = null)
+        ITableHighlights? highlights = null,
+        ITableFilterPresets? filterPresets = null)
     {
         _share = share;
         _connectionContext = connectionContext;
@@ -61,7 +62,8 @@ public sealed partial class TableTabView
             restore?.ObjectKindOr(kind) ?? kind,
             () => workbench.Settings,
             restore,
-            filters);
+            filters,
+            filterPresets);
         Results.WrapsText = _model.WrapsText;
         Results.PendingEdits = () => _model.Edits;
         Results.LoadBytes = (row, column) => _model.CanSetBytes(row, column)

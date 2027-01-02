@@ -183,6 +183,29 @@ public sealed partial class FilterBar : UserControl
         }
     }
 
+    private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e) => ArrangeFooter();
+
+    // Larger text or a narrow tab puts Apply and Clear on a line of their own.
+    private void ArrangeFooter()
+    {
+        FrameworkElement[] parts = [MatchBox, PresetsButton, ApplyButton, ClearButton];
+        var beside = AdaptiveLayout.FilterCommandsBeside(
+            Footer.ActualWidth,
+            Footer.ColumnSpacing,
+            [.. parts.Where(part => part.Visibility == Visibility.Visible).Select(part => part.DesiredSize.Width)]);
+        // Without Match, Presets starts at the edge rather than after an empty column's spacing.
+        var matchShows = MatchBox.Visibility == Visibility.Visible;
+        Grid.SetColumn(PresetsButton, matchShows ? 1 : 0);
+        Grid.SetColumnSpan(PresetsButton, matchShows ? 1 : 2);
+        Grid.SetRow(Commands, beside ? 0 : 1);
+        Grid.SetColumn(Commands, beside ? 2 : 0);
+        Grid.SetColumnSpan(Commands, beside ? 1 : 3);
+        // Match gives up width before Presets is cut off.
+        var matchFills = !beside && matchShows;
+        MatchColumn.Width = matchFills ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        CommandsColumn.Width = matchFills ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+    }
+
     // Built again on each add and remove, so each row's AutomationId and name number it as it now stands.
     private void ShowRules(TableFilterDraft draft)
     {
@@ -379,14 +402,216 @@ public sealed partial class FilterBar : UserControl
         LoadingRing.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateMatch() =>
+    private void UpdateMatch()
+    {
         MatchBox.Visibility = _draft is { ShowsMatch: true } ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeFooter();
+    }
 
     private void UpdateCommands()
     {
         var ready = _draft is not null && !_busy && !_applying;
         ApplyButton.IsEnabled = ready;
         ClearButton.IsEnabled = ready;
+        PresetsButton.Visibility = _tab.HasFilterPresets ? Visibility.Visible : Visibility.Collapsed;
+        PresetsButton.IsEnabled = ready;
+        IsDefaultText.Visibility = _tab.ShowsDefaultFilter ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnPresetsMenuOpening(object sender, object e)
+    {
+        PresetsMenu.Items.Clear();
+        if (!_tab.HasFilterPresets || _draft is not { } draft)
+        {
+            return;
+        }
+
+        Sync(draft);
+        var presets = _tab.FilterPresets;
+        var defaultFilter = _tab.DefaultFilter;
+        // A default no preset holds is listed too, so there is always a row that says what it is.
+        if (defaultFilter is not null && !presets.Any(preset => TableFilters.Same(preset.Filter, defaultFilter)))
+        {
+            PresetsMenu.Items.Add(ApplyItem(Strings.Get("FilterPresetDefault"), "FilterPresetDefault", defaultFilter));
+        }
+
+        foreach (var preset in presets)
+        {
+            var isDefault = defaultFilter is not null && TableFilters.Same(preset.Filter, defaultFilter);
+            PresetsMenu.Items.Add(ApplyItem(
+                isDefault ? Strings.Format("FilterPresetDefaultLabel", preset.Name) : preset.Name,
+                "FilterPresetItem_" + preset.Id.ToString("N"),
+                preset.Filter));
+        }
+
+        if (PresetsMenu.Items.Count > 0)
+        {
+            PresetsMenu.Items.Add(new MenuFlyoutSeparator());
+        }
+
+        // A row missing its value is said on a click, as Apply says it.
+        var nothingTyped = draft.TryBuild(out var typed, out _) && typed is null;
+        var save = MenuItem(Strings.Get("FilterPresetSaveCurrent"), "FilterPresetSaveCurrent");
+        save.IsEnabled = !nothingTyped;
+        save.Click += async (_, _) => await SavePresetAsync().ConfigureAwait(true);
+        PresetsMenu.Items.Add(save);
+
+        var applied = _tab.Filter;
+        var setDefault = MenuItem(Strings.Get("FilterPresetSetDefault"), "FilterPresetSetDefault");
+        setDefault.IsEnabled = _tab.CanSetDefaultFilter;
+        setDefault.Click += (_, _) => Change(() => _tab.SetDefaultFilter(applied));
+        PresetsMenu.Items.Add(setDefault);
+
+        if (defaultFilter is not null)
+        {
+            var clearDefault = MenuItem(Strings.Get("FilterPresetClearDefault"), "FilterPresetClearDefault");
+            clearDefault.Click += (_, _) => Change(() => _tab.SetDefaultFilter(null));
+            PresetsMenu.Items.Add(clearDefault);
+        }
+
+        if (presets.Count == 0)
+        {
+            return;
+        }
+
+        PresetsMenu.Items.Add(new MenuFlyoutSeparator());
+        var manage = new MenuFlyoutSubItem { Text = Strings.Get("FilterPresetManage") };
+        AutomationProperties.SetAutomationId(manage, "FilterPresetManage");
+        foreach (var preset in presets)
+        {
+            var id = preset.Id.ToString("N");
+            var one = new MenuFlyoutSubItem { Text = preset.Name };
+            var rename = MenuItem(Strings.Get("FilterPresetRename"), "FilterPresetRename_" + id);
+            rename.Click += async (_, _) => await RenamePresetAsync(preset).ConfigureAwait(true);
+            one.Items.Add(rename);
+            var remove = MenuItem(Strings.Get("FilterPresetDelete"), "FilterPresetDelete_" + id);
+            remove.Click += (_, _) => Change(() => _tab.DeleteFilterPreset(preset.Id));
+            one.Items.Add(remove);
+            manage.Items.Add(one);
+        }
+
+        PresetsMenu.Items.Add(manage);
+    }
+
+    private static MenuFlyoutItem MenuItem(string text, string automationId)
+    {
+        var item = new MenuFlyoutItem { Text = text };
+        AutomationProperties.SetAutomationId(item, automationId);
+        return item;
+    }
+
+    private MenuFlyoutItem ApplyItem(string text, string automationId, TableFilter filter)
+    {
+        var item = MenuItem(text, automationId);
+        item.Click += async (_, _) => await ApplyPresetAsync(filter).ConfigureAwait(true);
+        return item;
+    }
+
+    // A change the file refused is said, since nothing of it was kept.
+    private void Change(Action change)
+    {
+        if (_tab.IsClosed)
+        {
+            return;
+        }
+
+        MessageBar.IsOpen = false;
+        try
+        {
+            change();
+        }
+        catch (TableProException exception)
+        {
+            ShowMessage(Strings.Format("FilterPresetsUnchanged", Strings.Error(exception.Error)), retry: false);
+        }
+
+        UpdateCommands();
+    }
+
+    private async Task ApplyPresetAsync(TableFilter filter)
+    {
+        if (_draft is not { } draft || _busy || _applying)
+        {
+            return;
+        }
+
+        MessageBar.IsOpen = false;
+        await RunFilterAsync(filter).ConfigureAwait(true);
+        if (!ReferenceEquals(_tab.Filter, filter) || !ReferenceEquals(_draft, draft))
+        {
+            return;
+        }
+
+        ShowDraft(Fresh(filter, draft.Choices));
+    }
+
+    // The rows as typed, applied or not.
+    private async Task SavePresetAsync()
+    {
+        if (_draft is not { } draft)
+        {
+            return;
+        }
+
+        Sync(draft);
+        if (!draft.TryBuild(out var filter, out var problem))
+        {
+            if (problem is not null)
+            {
+                ShowProblem(problem);
+            }
+
+            return;
+        }
+
+        if (filter is null)
+        {
+            return;
+        }
+
+        await PromptPresetNameAsync(
+            Strings.Get("FilterPresetSaveTitle"),
+            Strings.Get("FilterPresetSaveAction"),
+            string.Empty,
+            name => Change(() => _tab.SaveFilterPreset(name, filter))).ConfigureAwait(true);
+    }
+
+    private Task RenamePresetAsync(FilterPreset preset) =>
+        PromptPresetNameAsync(
+            Strings.Get("FilterPresetRenameTitle"),
+            Strings.Get("FilterPresetRenameAction"),
+            preset.Name,
+            name => Change(() => _tab.RenameFilterPreset(preset.Id, name)));
+
+    private async Task PromptPresetNameAsync(string title, string action, string initial, Action<string> accept)
+    {
+        var box = new TextBox
+        {
+            Text = initial,
+            PlaceholderText = Strings.Get("FilterPresetNamePlaceholder"),
+        };
+        AutomationProperties.SetName(box, Strings.Get("FilterPresetNamePlaceholder"));
+        AutomationProperties.SetAutomationId(box, "FilterPresetNameBox");
+        var dialog = new ContentDialog
+        {
+            RequestedTheme = ActualTheme,
+            Title = title,
+            Content = box,
+            PrimaryButtonText = action,
+            CloseButtonText = Strings.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(initial),
+        };
+        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(box.Text);
+        // ShowAsync returns only once the dialog has closed, and the menu can be opened before that.
+        dialog.PrimaryButtonClick += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(box.Text))
+            {
+                accept(box.Text.Trim());
+            }
+        };
+        await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
     }
 
     private async void OnApply(object sender, RoutedEventArgs e) => await ApplyAsync().ConfigureAwait(true);

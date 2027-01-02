@@ -149,6 +149,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
     private readonly KeptRead<FilterChoices> _choices;
     private readonly KeptRead<TableInfo> _info;
     private readonly ITableFilters? _filters;
+    private readonly ITableFilterPresets? _filterPresets;
 
     // Where each page of a server-paged table resumes, by its offset: a paging state only goes forward.
     private readonly Dictionary<long, IPageResume> _resumes = [];
@@ -169,6 +170,9 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
     // The filter the rows shown were read with, which a refused filter goes back to.
     private TableFilter? _shownFilter;
+
+    // A restored filter shows before its first read, and stays when that read refuses it.
+    private bool _shownFilterRan;
     private TablePage _page;
 
     // The size this tab was given, as macOS keeps one per table tab; without one, Settings decides.
@@ -208,7 +212,8 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         ObjectKind kind,
         Func<AppSettings> settings,
         SessionTab? restore = null,
-        ITableFilters? filters = null)
+        ITableFilters? filters = null,
+        ITableFilterPresets? filterPresets = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(view);
@@ -231,9 +236,12 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         var offset = restore?.Offset ?? 0;
         _page = first.At(restore?.Sort is null ? offset / first.Size * first.Size : offset);
         _filters = filters;
+        _filterPresets = filterPresets;
         // A restored filter stays until the user changes it, even when the first read refuses it. A table opened again
-        // reads with the filter it last had, as macOS restores and applies it.
-        Filter = restore is null ? filters?.Recall(table) : restore.Filter?.ToFilter();
+        // uses its default filter if one is set, else the filter it last had.
+        Filter = restore is null
+            ? filterPresets?.DefaultFilter(table) ?? filters?.Recall(table)
+            : restore.Filter?.ToFilter();
         _shownFilter = Filter;
         _recovered = restore?.Edits is { Changes: > 0 } or { RowsLeftOut: > 0 } ? restore.Edits : null;
         _structure = new KeptRead<TableStructure>(
@@ -250,6 +258,39 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
             _view.ShowTableInfoFailed);
         _results.ShownSetChanged += OnShownSetChanged;
     }
+
+    public bool HasFilterPresets => _filterPresets is not null;
+
+    public IReadOnlyList<FilterPreset> FilterPresets => _filterPresets?.Presets(Table) ?? [];
+
+    // What the table reads with when it opens, in place of the filter it last had.
+    public TableFilter? DefaultFilter => _filterPresets?.DefaultFilter(Table);
+
+    public bool ShowsDefaultFilter => DefaultFilter is { } filter && TableFilters.Same(filter, Filter);
+
+    // A filter the server refused would refuse the table each time it opens.
+    public bool CanSetDefaultFilter =>
+        Filter is not null && _shownFilterRan && ReferenceEquals(Filter, _shownFilter) && !ShowsDefaultFilter;
+
+    // These throw when the file refuses the change.
+    public FilterPreset? SaveFilterPreset(string name, TableFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(filter);
+        return _filterPresets?.SavePreset(
+            Table,
+            new FilterPreset(Guid.NewGuid(), name, filter, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+    }
+
+    public string? RenameFilterPreset(Guid id, string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return _filterPresets?.RenamePreset(Table, id, name);
+    }
+
+    public bool DeleteFilterPreset(Guid id) => _filterPresets?.DeletePreset(Table, id) == true;
+
+    public void SetDefaultFilter(TableFilter? filter) => _filterPresets?.SetDefaultFilter(Table, filter);
 
     // The order of the rows shown.
     public GridSort ShownSort => _shownSort;
@@ -1312,8 +1353,9 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
             _shownSort = _sort;
             _shownFilter = filter;
+            _shownFilterRan = _results.Outcome is not QueryOutcome.Failed;
             // A filter the server failed on after some rows would fail again for every tab that opens the table.
-            if (filter is null || _results.Outcome is not QueryOutcome.Failed)
+            if (filter is null || _shownFilterRan)
             {
                 _filters?.Remember(Table, filter);
             }

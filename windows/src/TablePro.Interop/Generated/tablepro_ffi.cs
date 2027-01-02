@@ -5933,6 +5933,160 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_clone_filterpresetstore(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_filterpresetstore(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_constructor_filterpresetstore_open(RustBuffer @path,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_filterpresetstore_default_filter(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_filterpresetstore_delete_preset(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,RustBuffer @id,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_filterpresetstore_forget_schema(ulong @ptr,RustBuffer @scope,RustBuffer @schema,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_filterpresetstore_forget_scopes(ulong @ptr,RustBuffer @prefix,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_filterpresetstore_forget_table(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_filterpresetstore_is_protected(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_filterpresetstore_presets(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_filterpresetstore_rename_preset(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,RustBuffer @id,RustBuffer @name,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_filterpresetstore_save_preset(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,RustBuffer @preset,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_filterpresetstore_schemas(ulong @ptr,RustBuffer @scope,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_filterpresetstore_set_default_filter(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,RustBuffer @filter,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_foreignimportreview(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -6121,17 +6275,6 @@ static class _UniFFILib {
     public static extern
 #endif
      sbyte uniffi_tablepro_ffi_fn_method_highlightrulestore_is_protected(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
-    );
-
-    #if NET8_0_OR_GREATER
-    [LibraryImport("tablepro_ffi")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static partial
-#else
-    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
-    public static extern
-#endif
-     void uniffi_tablepro_ffi_fn_method_highlightrulestore_keep_tables(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @tables,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -17395,6 +17538,127 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_default_filter(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_delete_preset(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_schema(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_scopes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_table(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_is_protected(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_presets(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_rename_preset(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_save_preset(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_schemas(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_filterpresetstore_set_default_filter(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_foreignimportreview_app(
     );
 
@@ -17528,17 +17792,6 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_is_protected(
-    );
-
-    #if NET8_0_OR_GREATER
-    [LibraryImport("tablepro_ffi")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static partial
-#else
-    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
-    public static extern
-#endif
-     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_keep_tables(
     );
 
     #if NET8_0_OR_GREATER
@@ -22862,6 +23115,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_constructor_filterpresetstore_open(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_constructor_highlightrulestore_open(
     );
 
@@ -25319,6 +25583,72 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_default_filter();
+            if (checksum != 23658) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_default_filter` checksum `23658`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_delete_preset();
+            if (checksum != 9069) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_delete_preset` checksum `9069`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_schema();
+            if (checksum != 47797) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_schema` checksum `47797`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_scopes();
+            if (checksum != 65120) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_scopes` checksum `65120`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_table();
+            if (checksum != 57917) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_forget_table` checksum `57917`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_is_protected();
+            if (checksum != 37208) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_is_protected` checksum `37208`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_presets();
+            if (checksum != 10946) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_presets` checksum `10946`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_rename_preset();
+            if (checksum != 51200) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_rename_preset` checksum `51200`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_save_preset();
+            if (checksum != 47146) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_save_preset` checksum `47146`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_schemas();
+            if (checksum != 29902) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_schemas` checksum `29902`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_filterpresetstore_set_default_filter();
+            if (checksum != 59054) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_filterpresetstore_set_default_filter` checksum `59054`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_foreignimportreview_app();
             if (checksum != 12590) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_foreignimportreview_app` checksum `12590`, library returned `{checksum}`");
@@ -25394,12 +25724,6 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_is_protected();
             if (checksum != 33807) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_is_protected` checksum `33807`, library returned `{checksum}`");
-            }
-        }
-        {
-            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_keep_tables();
-            if (checksum != 3078) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_keep_tables` checksum `3078`, library returned `{checksum}`");
             }
         }
         {
@@ -28298,6 +28622,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_exportprogress_new();
             if (checksum != 20727) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_exportprogress_new` checksum `20727`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_filterpresetstore_open();
+            if (checksum != 3766) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_filterpresetstore_open` checksum `3766`, library returned `{checksum}`");
             }
         }
         {
@@ -37818,6 +38148,252 @@ class FfiConverterTypeFavouriteStore: FfiConverter<FavouriteStore, ulong> {
 
 
 
+internal interface IFilterPresetStore {
+    TableFilterArg? DefaultFilter(string @scope, string? @schema, string @table);
+    /// <exception cref="CoreException"></exception>
+    bool DeletePreset(string @scope, string? @schema, string @table, string @id);
+    /// <exception cref="CoreException"></exception>
+    void ForgetSchema(string @scope, string? @schema);
+    /// <exception cref="CoreException"></exception>
+    void ForgetScopes(string @prefix);
+    /// <exception cref="CoreException"></exception>
+    void ForgetTable(string @scope, string? @schema, string @table);
+    bool IsProtected();
+    FilterPresetRecord[] Presets(string @scope, string? @schema, string @table);
+    /// <exception cref="CoreException"></exception>
+    string? RenamePreset(string @scope, string? @schema, string @table, string @id, string @name);
+    /// <exception cref="CoreException"></exception>
+    FilterPresetRecord SavePreset(string @scope, string? @schema, string @table, FilterPresetRecord @preset);
+    string?[] Schemas(string @scope);
+    /// <exception cref="CoreException"></exception>
+    void SetDefaultFilter(string @scope, string? @schema, string @table, TableFilterArg? @filter);
+}
+internal class FilterPresetStore : IFilterPresetStore, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public FilterPresetStore(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~FilterPresetStore() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_filterpresetstore(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_filterpresetstore(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public TableFilterArg? DefaultFilter(string @scope, string? @schema, string @table) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeTableFilterArg.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_default_filter(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public bool DeletePreset(string @scope, string? @schema, string @table, string @id) {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_delete_preset(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), FfiConverterString.INSTANCE.Lower(@id), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public void ForgetSchema(string @scope, string? @schema) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_forget_schema(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), ref _status)
+));
+    }
+    
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public void ForgetScopes(string @prefix) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_forget_scopes(thisPtr, FfiConverterString.INSTANCE.Lower(@prefix), ref _status)
+));
+    }
+    
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public void ForgetTable(string @scope, string? @schema, string @table) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_forget_table(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), ref _status)
+));
+    }
+    
+    
+    
+    public bool IsProtected() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_is_protected(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public FilterPresetRecord[] Presets(string @scope, string? @schema, string @table) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeFilterPresetRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_presets(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public string? RenamePreset(string @scope, string? @schema, string @table, string @id, string @name) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_rename_preset(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), FfiConverterString.INSTANCE.Lower(@id), FfiConverterString.INSTANCE.Lower(@name), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public FilterPresetRecord SavePreset(string @scope, string? @schema, string @table, FilterPresetRecord @preset) {
+        return CallWithPointer(thisPtr => FfiConverterTypeFilterPresetRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_save_preset(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), FfiConverterTypeFilterPresetRecord.INSTANCE.Lower(@preset), ref _status)
+)));
+    }
+    
+    
+    public string?[] Schemas(string @scope) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_schemas(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public void SetDefaultFilter(string @scope, string? @schema, string @table, TableFilterArg? @filter) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_filterpresetstore_set_default_filter(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), FfiConverterOptionalTypeTableFilterArg.INSTANCE.Lower(@filter), ref _status)
+));
+    }
+    
+    
+    
+
+    
+    public static FilterPresetStore Open(string @path) {
+        return new FilterPresetStore(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_constructor_filterpresetstore_open(FfiConverterString.INSTANCE.Lower(@path), ref _status)
+));
+    }
+    
+    
+}
+class FfiConverterTypeFilterPresetStore: FfiConverter<FilterPresetStore, ulong> {
+    public static FfiConverterTypeFilterPresetStore INSTANCE = new FfiConverterTypeFilterPresetStore();
+
+
+    public override ulong Lower(FilterPresetStore value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override FilterPresetStore Lift(ulong value) {
+        return new FilterPresetStore(value);
+    }
+
+    public override FilterPresetStore Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(FilterPresetStore value) {
+        return 8;
+    }
+
+    public override void Write(FilterPresetStore value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
 internal interface IForeignImportReview {
     ForeignAppTag App();
     /// <exception cref="CoreException"></exception>
@@ -38378,8 +38954,6 @@ internal interface IHighlightRuleStore {
     /// <exception cref="CoreException"></exception>
     void ForgetScopes(string @prefix);
     bool IsProtected();
-    /// <exception cref="CoreException"></exception>
-    void KeepTables(string @scope, string? @schema, string[] @tables);
     HighlightRuleRecord[] Rules(string @scope, string? @schema, string @table);
     string?[] Schemas(string @scope);
     /// <exception cref="CoreException"></exception>
@@ -38500,16 +39074,6 @@ internal class HighlightRuleStore : IHighlightRuleStore, IDisposable {
     _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_is_protected(thisPtr,  ref _status)
 )));
     }
-    
-    
-    /// <exception cref="CoreException"></exception>
-    public void KeepTables(string @scope, string? @schema, string[] @tables) {
-        CallWithPointer(thisPtr =>
-    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_keep_tables(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterSequenceString.INSTANCE.Lower(@tables), ref _status)
-));
-    }
-    
     
     
     public HighlightRuleRecord[] Rules(string @scope, string? @schema, string @table) {
@@ -54275,6 +54839,44 @@ class FfiConverterTypeFilterColumn: FfiConverterRustBuffer<FilterColumn> {
     public override void Write(FilterColumn value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Name, stream);
             FfiConverterSequenceTypeFilterOpTag.INSTANCE.Write(value.Operators, stream);
+    }
+}
+
+
+
+internal record FilterPresetRecord (
+    string Id, 
+    string Name, 
+    TableFilterArg Filter, 
+    long CreatedAtMs
+) {
+}
+
+class FfiConverterTypeFilterPresetRecord: FfiConverterRustBuffer<FilterPresetRecord> {
+    public static FfiConverterTypeFilterPresetRecord INSTANCE = new FfiConverterTypeFilterPresetRecord();
+
+    public override FilterPresetRecord Read(BigEndianStream stream) {
+        return new FilterPresetRecord(
+            Id: FfiConverterString.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            Filter: FfiConverterTypeTableFilterArg.INSTANCE.Read(stream),
+            CreatedAtMs: FfiConverterInt64.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(FilterPresetRecord value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterTypeTableFilterArg.INSTANCE.AllocationSize(value.Filter)
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.CreatedAtMs);
+    }
+
+    public override void Write(FilterPresetRecord value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Id, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterTypeTableFilterArg.INSTANCE.Write(value.Filter, stream);
+            FfiConverterInt64.INSTANCE.Write(value.CreatedAtMs, stream);
     }
 }
 
@@ -100730,6 +101332,52 @@ class FfiConverterSequenceTypeFilterColumn: FfiConverterRustBuffer<FilterColumn[
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeFilterColumn.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeFilterPresetRecord: FfiConverterRustBuffer<FilterPresetRecord[]> {
+    public static FfiConverterSequenceTypeFilterPresetRecord INSTANCE = new FfiConverterSequenceTypeFilterPresetRecord();
+
+    public override FilterPresetRecord[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new FilterPresetRecord[length];
+        var readFn = FfiConverterTypeFilterPresetRecord.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(FilterPresetRecord[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeFilterPresetRecord.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(FilterPresetRecord[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeFilterPresetRecord.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

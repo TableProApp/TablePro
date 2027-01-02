@@ -10,7 +10,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Editing a vault's query together (docs/decisions/0068-editing-a-query-together.md): the bar under the editor, what it
+// Editing a vault's query together (docs/decisions/0070-editing-a-query-together.md): the bar under the editor, what it
 // has to say above the text, and the others' carets.
 public sealed partial class QueryTabView
 {

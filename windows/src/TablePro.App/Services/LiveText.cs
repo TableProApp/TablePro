@@ -4,7 +4,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
-// Editing together in words (docs/decisions/0068-editing-a-query-together.md), as the macOS app's LiveQueryText.
+// Editing together in words (docs/decisions/0070-editing-a-query-together.md), as the macOS app's LiveQueryText.
 internal static class LiveText
 {
     public static string Status(LivePhase phase, IReadOnlyList<string> people) => phase switch

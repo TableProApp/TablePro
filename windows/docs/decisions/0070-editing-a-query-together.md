@@ -1,4 +1,4 @@
-# 0068: Editing a query together
+# 0070: Editing a query together
 
 - **Status**: Accepted
 - **Date**: 2027-01-01

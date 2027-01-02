@@ -63,13 +63,6 @@ public sealed class HighlightRuleMemory : IDisposable
     public IReadOnlyList<string?> SchemasWithRules(string connection, string? database) =>
         _file.Schemas(ScopeOf(connection, database));
 
-    // A drop can take tables no tab showed, such as a partitioned table's partitions.
-    public void ForgetMissing(string connection, string? database, string? schema, IReadOnlySet<string> present)
-    {
-        ArgumentNullException.ThrowIfNull(present);
-        Write(() => _file.KeepTables(ScopeOf(connection, database), schema, [.. present]));
-    }
-
     public void Dispose() => _file.Dispose();
 
     // Escaped parts and a closing dot, so one database's scope is never the start of another's.

@@ -157,15 +157,6 @@ public sealed class HighlightRuleFile : IDisposable
         CoreCall.Run(() => _store.ForgetSchema(scope, schema));
     }
 
-    // Keeps only the schema's tables named, as after a drop took tables no tab showed.
-    public void KeepTables(string scope, string? schema, IReadOnlyCollection<string> tables)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(tables);
-        string[] kept = [.. tables];
-        CoreCall.Run(() => _store.KeepTables(scope, schema, kept));
-    }
-
     // The schemas holding rules in a scope; null for tables named with no schema.
     public IReadOnlyList<string?> Schemas(string scope)
     {

@@ -27,6 +27,7 @@ internal sealed partial class Workbench : IDisposable
         _settings = new SettingsStore(Path.Combine(folder, "settings.json"));
         Sessions = new SessionStore(Path.Combine(folder, "session.json"));
         TableFilters = new TableFilterMemory(Path.Combine(folder, "table-filters.json"));
+        FilterPresets = new FilterPresetMemory(FilterPresetFile.Open(Path.Combine(folder, "filter-presets.json")));
         ColumnLayouts = new ColumnLayoutMemory(Path.Combine(folder, "table-columns.json"));
         HighlightRules = new HighlightRuleMemory(HighlightRuleFile.Open(Path.Combine(folder, "highlight-rules.json")));
         var loaded = _settings.Load();
@@ -78,6 +79,9 @@ internal sealed partial class Workbench : IDisposable
 
     // The last filter of each table, read when the table opens again.
     public TableFilterMemory TableFilters { get; }
+
+    // Each table's filter presets and default filter.
+    public FilterPresetMemory FilterPresets { get; }
 
     // Each table's column order, hidden columns and frozen count, read when the table opens again.
     public ColumnLayoutMemory ColumnLayouts { get; }
@@ -569,8 +573,8 @@ internal sealed partial class Workbench : IDisposable
         }
     }
 
-    // A deleted connection's saved queries, folders, favourites and saved plans go with it, and its runs when the user
-    // asked, as on Linux. A store that did not open is counted in the cleanup, so the page says what stayed.
+    // A deleted connection's saved queries, folders, favourites, saved plans and what its tables keep go with it, and its
+    // runs when the user asked, as on Linux. A store that did not open is counted in the cleanup, so the page says what stayed.
     public async Task PurgeDeletedAsync(Guid connectionId, bool deleteHistory, DeletedConnectionCleanup cleanup)
     {
         ArgumentNullException.ThrowIfNull(cleanup);
@@ -582,11 +586,20 @@ internal sealed partial class Workbench : IDisposable
             savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
             history is null ? null : id => history.DeleteForConnectionAsync(id),
             history is null ? null : id => history.DeletePlansForConnectionAsync(id)).ConfigureAwait(true);
-        HighlightRules.ForgetConnection(TableFilterMemory.ConnectionKey(connectionId, null));
+        ForgetTables(connectionId);
         if (deleteHistory && history is not null)
         {
             HistoryCleared?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    private void ForgetTables(Guid connectionId)
+    {
+        var key = TableFilterMemory.ConnectionKey(connectionId, null);
+        TableFilters.ForgetConnection(key);
+        FilterPresets.ForgetConnection(key);
+        ColumnLayouts.ForgetConnection(key);
+        HighlightRules.ForgetConnection(key);
     }
 
     // The Chinook sample is copied out of the app once, so edits to it stay.
@@ -617,6 +630,7 @@ internal sealed partial class Workbench : IDisposable
 
     public void Dispose()
     {
+        FilterPresets.Dispose();
         HighlightRules.Dispose();
         StopPolicy();
         _lifetime.Cancel();

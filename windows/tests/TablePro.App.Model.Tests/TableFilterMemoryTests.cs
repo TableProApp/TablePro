@@ -81,22 +81,31 @@ public sealed class TableFilterMemoryTests : IDisposable
     }
 
     [Fact]
-    public void AFilterOfATableTheSchemaNoLongerListsIsForgotten()
+    public void TheSchemasHoldingAFilterAreListed()
     {
         var memory = new TableFilterMemory(Path);
         var connection = TableFilterMemory.ConnectionKey(Guid.NewGuid(), null);
-        var kept = new TableName("sales", "orders");
-        var partition = new TableName("sales", "orders.2026");
-        memory.Remember(connection, "shop", kept, ByName);
-        memory.Remember(connection, "shop", partition, ByName);
+        memory.Remember(connection, "shop", new TableName("sales", "orders"), ByName);
         memory.Remember(connection, "shop", Artist, ByName);
 
         Assert.Equal<string?>(["public", "sales"], [.. memory.SchemasWithFilters(connection, "shop").Order()]);
+    }
 
-        memory.ForgetMissing(connection, "shop", "sales", new HashSet<string>(["orders"]));
+    [Fact]
+    public void ADeletedConnectionTakesTheFiltersOfEachOfItsDatabases()
+    {
+        var memory = new TableFilterMemory(Path);
+        var deleted = TableFilterMemory.ConnectionKey(Guid.NewGuid(), null);
+        var other = TableFilterMemory.ConnectionKey(Guid.NewGuid(), null);
+        memory.Remember(deleted, "shop", Artist, ByName);
+        memory.Remember(deleted, null, Artist, ByName);
+        memory.Remember(other, "shop", Artist, ByName);
 
-        Assert.NotNull(memory.Recall(connection, "shop", kept));
-        Assert.Null(memory.Recall(connection, "shop", partition));
-        Assert.NotNull(memory.Recall(connection, "shop", Artist));
+        memory.ForgetConnection(deleted);
+
+        var again = new TableFilterMemory(Path);
+        Assert.Null(again.Recall(deleted, "shop", Artist));
+        Assert.Null(again.Recall(deleted, null, Artist));
+        Assert.NotNull(again.Recall(other, "shop", Artist));
     }
 }

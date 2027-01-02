@@ -28,7 +28,7 @@ internal static partial class Mapping
         _ => throw new InvalidOperationException("The core sent a reference this build does not know."),
     };
 
-    private static TableFilter Filter(Native.TableFilterArg filter) => new(
+    public static TableFilter Filter(Native.TableFilterArg filter) => new(
         filter.Combinator == Native.CombinatorTag.Or ? FilterCombinator.Or : FilterCombinator.And,
         [.. filter.Rules.Select(rule => new FilterRule(rule.Column, Operator(rule.Op), Value(rule.Value)))],
         filter.RawSql);
