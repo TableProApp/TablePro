@@ -678,8 +678,8 @@ mod tests {
     };
     use tablepro_storage::{KeyringCredentials, SavedConnection};
     use tablepro_test_support::{
-        CallCounters, CloseBehaviour, ConnectionScript, FakeConnection, FakeEditorSession, FakePrompter, FakeReply,
-        FakeRun, FakeSecretVault, Replies,
+        CallCounters, CloseBehaviour, ConnectionScript, FakeConnection, FakeEditorSession, FakeGrammarDialect,
+        FakePrompter, FakeReply, FakeRun, FakeSecretVault, Replies,
     };
 
     use super::*;
@@ -1410,6 +1410,15 @@ mod tests {
         assert_eq!(session.reachability(), ReachabilityTarget::Local);
         assert_eq!(*session.link_changes().borrow(), LinkGeneration::FIRST);
         assert_eq!(session.metadata().name, "Fake");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_grammar_is_the_connection_dialects() {
+        let (session, _) = start(ConnectionScript {
+            dialect: Arc::new(FakeGrammarDialect(SqlGrammar::StarRocks)),
+            ..ConnectionScript::default()
+        });
+        assert_eq!(session.grammar(), SqlGrammar::StarRocks);
     }
 
     #[tokio::test(start_paused = true)]

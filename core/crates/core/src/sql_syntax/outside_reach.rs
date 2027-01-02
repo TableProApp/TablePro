@@ -1,6 +1,6 @@
 use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::script::field_selection::field_selections;
-use crate::sql_syntax::script::{ScriptPlan, ScriptToken};
+use crate::sql_syntax::script::{ScriptPlan, ScriptToken, ScriptTokenKind};
 use crate::sql_syntax::state_changing_functions::folded;
 use crate::sql_syntax::statement_access::{
     CLIENT_SPLITS, Code, Kind, code_of, copies_in_cte_body, declares_columns, decodes_unicode_names, is, is_oracle_dot,
@@ -203,6 +203,11 @@ const CLICKHOUSE_FUNCTIONS: &[&str] = &[
 
 const CLICKHOUSE_FAMILIES: &[&str] = &["azureblobstorage", "iceberg", "deltalake", "hudi", "paimon"];
 
+// StarRocks reaches outside the database through the FILES table function, TO_FILE (a file on object storage) and
+// the AI functions. LOAD is caught as a first-word keyword.
+const STARROCKS_FUNCTIONS: &[&str] = &["files", "to_file"];
+const STARROCKS_FAMILIES: &[&str] = &["ai_"];
+
 // Oracle's packages that open a file, a connection or a program on the server, beyond FILESYSTEM_NAMES. A `*` ends the
 // name of a family.
 const ORACLE_PACKAGES: &[&str] = &[
@@ -360,6 +365,9 @@ fn reaches_every_way(sql: &str, grammar: SqlGrammar) -> bool {
     plans.any(|plan| {
         plan.statements().iter().any(|statement| {
             let tokens: Vec<ScriptToken> = plan.tokens(statement.range.clone()).collect();
+            if grammar == SqlGrammar::StarRocks && hint_sets_a_variable(sql, &tokens) {
+                return true;
+            }
             let code = code_of(sql, &tokens);
             let blanks_inside = code
                 .iter()
@@ -583,6 +591,16 @@ fn names_filesystem(part: &[Code<'_>]) -> bool {
     })
 }
 
+// StarRocks runs the assignment in a SET_USER_VARIABLE hint, so it counts as reaching outside. The hint lexes as a
+// comment, so the code scan never sees the call it evaluates.
+fn hint_sets_a_variable(sql: &str, tokens: &[ScriptToken]) -> bool {
+    tokens
+        .iter()
+        .filter(|token| token.kind == ScriptTokenKind::BlockComment)
+        .filter_map(|token| sql.get(token.range.clone()))
+        .any(|text| text.starts_with("/*+") && text.to_ascii_lowercase().contains("set_user_variable"))
+}
+
 fn names_duckdb_pragma(part: &[Code<'_>]) -> bool {
     let mut tokens = part.iter().skip_while(|token| token.kind == Kind::Open);
     tokens.next().is_some_and(|first| first.is_word(&["pragma"]))
@@ -611,6 +629,7 @@ fn calls_outside(part: &[Code<'_>], index: usize, grammar: SqlGrammar, selected:
         || match grammar {
             SqlGrammar::DuckDb => is(name, DUCKDB_FUNCTIONS) || starts_with_any(name, DUCKDB_FAMILIES),
             SqlGrammar::ClickHouse => is(name, CLICKHOUSE_FUNCTIONS) || starts_with_any(name, CLICKHOUSE_FAMILIES),
+            SqlGrammar::StarRocks => is(name, STARROCKS_FUNCTIONS) || starts_with_any(name, STARROCKS_FAMILIES),
             _ => false,
         };
     listed && !declares_columns(part, index)
@@ -1122,6 +1141,28 @@ mod tests {
             "SELECT [backup], \"restore\" FROM t",
         ] {
             assert!(!reaches_outside_database(sql, SqlGrammar::MsSql), "{sql}");
+        }
+    }
+
+    #[test]
+    fn starrocks_reads_external_storage_through_files() {
+        for sql in [
+            "SELECT * FROM FILES(\"path\" = \"s3://bucket/x.parquet\", \"format\" = \"parquet\")",
+            "SELECT * FROM files('s3://bucket/x')",
+            "INSERT INTO t SELECT * FROM FILES(\"path\" = \"hdfs://host/x\")",
+            "LOAD LABEL db.job (DATA INFILE('s3://bucket/x') INTO TABLE t)",
+            "SELECT /*+ SET_USER_VARIABLE(@x = (SELECT max(id) FROM t)) */ @x",
+            "SELECT /*+set_user_variable(@x=1)*/ 1",
+        ] {
+            assert!(reaches_outside_database(sql, SqlGrammar::StarRocks), "{sql}");
+        }
+        for sql in [
+            "SELECT files FROM notes",
+            "SELECT * FROM notes WHERE files > 1",
+            "SELECT /*+ SET_VAR(query_timeout = 5) */ 1",
+            "SELECT 1 -- set_user_variable in a note",
+        ] {
+            assert!(!reaches_outside_database(sql, SqlGrammar::StarRocks), "{sql}");
         }
     }
 

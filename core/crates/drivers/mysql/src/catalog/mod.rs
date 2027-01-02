@@ -61,10 +61,11 @@ pub(crate) struct TypeFacts<'a> {
     pub character_maximum_length: Option<u64>,
     /// `None` is the `binary` charset, which holds bytes.
     pub has_character_set: bool,
+    pub is_starrocks: bool,
 }
 
 impl<'a> TypeFacts<'a> {
-    fn of(row: &'a MySqlColumnRow) -> Self {
+    fn of(row: &'a MySqlColumnRow, flavour: MySqlFlavour) -> Self {
         Self {
             data_type: &row.data_type,
             column_type: &row.column_type,
@@ -72,7 +73,10 @@ impl<'a> TypeFacts<'a> {
             numeric_scale: row.numeric_scale,
             datetime_precision: row.datetime_precision,
             character_maximum_length: row.character_maximum_length,
-            has_character_set: row.character_set.is_some(),
+            // StarRocks reports no charset for its string columns, but they are UTF-8 text, never the binary
+            // charset; its bytes live in BINARY and VARBINARY, which classify on their own names.
+            has_character_set: row.character_set.is_some() || flavour.is_starrocks(),
+            is_starrocks: flavour.is_starrocks(),
         }
     }
 }
@@ -81,6 +85,15 @@ impl<'a> TypeFacts<'a> {
 /// build does not know, is `Other` read as the server's text, never a
 /// guess.
 pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
+    // StarRocks' information_schema spells LARGEINT as DATA_TYPE "bigint unsigned" (COLUMN_TYPE
+    // "bigint(20) unsigned"), which a MySQL server never writes: it keeps "unsigned" out of DATA_TYPE. LARGEINT
+    // is a signed 128-bit integer, not an unsigned 64-bit one.
+    if facts.is_starrocks && facts.data_type.eq_ignore_ascii_case("bigint unsigned") {
+        return ColumnKind::Integer(IntegerKind {
+            width: IntegerWidth::W128,
+            signed: true,
+        });
+    }
     let Ok(scanned) = scan(facts.data_type, facts.column_type) else {
         return ColumnKind::Other;
     };
@@ -109,6 +122,8 @@ pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
         "mediumint" => integer(IntegerWidth::W24),
         "int" | "integer" => integer(IntegerWidth::W32),
         "bigint" => integer(IntegerWidth::W64),
+        // StarRocks LARGEINT is a signed 128-bit integer.
+        "largeint" => integer(IntegerWidth::W128),
         // An unsigned DECIMAL keeps the modifier only in its declaration:
         // the server enforces the range.
         "decimal" | "numeric" | "fixed" => ColumnKind::Decimal {
@@ -201,7 +216,7 @@ pub(crate) fn column_type(facts: &TypeFacts<'_>) -> ColumnType {
 }
 
 pub(crate) fn column_info(row: &MySqlColumnRow, flavour: MySqlFlavour) -> ColumnInfo {
-    let column_type = column_type(&TypeFacts::of(row));
+    let column_type = column_type(&TypeFacts::of(row, flavour));
     let extra = MySqlExtra::parse(&row.extra);
     let generated = extra.generated.is_some() || row.generation_expression.is_some();
     let default = match generated {
@@ -295,6 +310,11 @@ pub(crate) fn classify_default(
         MySqlFlavour::MySql | MySqlFlavour::StarRocks if extra.default_generated => {
             ColumnDefault::Expression(catalog_expression(text, flavour))
         }
+        // StarRocks never marks an expression default with DEFAULT_GENERATED, so read it from the text and the
+        // column's type: only the few computed defaults it allows, each on the one kind it allows them on.
+        MySqlFlavour::StarRocks if is_server_expression(text, column_type) => {
+            ColumnDefault::Expression(catalog_expression(text, flavour))
+        }
         MySqlFlavour::MySql | MySqlFlavour::StarRocks => match &column_type.kind {
             // The text is the value, spaces and all, and an empty one is
             // the empty string rather than no default.
@@ -328,6 +348,37 @@ fn literal(text: &str, column_type: &ColumnType) -> Option<ColumnDefault> {
         Ok(Value::Null) | Err(_) => None,
         Ok(value) => Some(ColumnDefault::Literal(value)),
     }
+}
+
+/// A StarRocks DEFAULT the server computes. StarRocks allows only a few, each on one column kind:
+/// now() or current_timestamp() (with an optional digit) on a timestamp, uuid() on a text column,
+/// uuid_numeric() on largeint. A text `uuid()` reads the same as the literal text, so it is refused either
+/// way; every other text default is the literal value.
+fn is_server_expression(text: &str, column_type: &ColumnType) -> bool {
+    let trimmed = text.trim();
+    match &column_type.kind {
+        ColumnKind::Timestamp { .. } => is_now_or_current_timestamp(trimmed),
+        ColumnKind::Text { .. } | ColumnKind::Enum { .. } => trimmed.eq_ignore_ascii_case("uuid()"),
+        ColumnKind::Integer(kind) if kind.width == IntegerWidth::W128 => trimmed.eq_ignore_ascii_case("uuid_numeric()"),
+        _ => false,
+    }
+}
+
+fn is_now_or_current_timestamp(text: &str) -> bool {
+    let compact: String = text.chars().filter(|character| !character.is_whitespace()).collect();
+    let compact = compact.to_ascii_lowercase();
+    let (name, arguments) = match compact.split_once('(') {
+        Some((name, arguments)) => (name, Some(arguments)),
+        None => (compact.as_str(), None),
+    };
+    let name_is_known = matches!(name, "now" | "current_timestamp");
+    let arguments_are_a_digit = match arguments {
+        None => true,
+        Some(arguments) => arguments
+            .strip_suffix(')')
+            .is_some_and(|digits| digits.chars().all(|character| character.is_ascii_digit())),
+    };
+    name_is_known && arguments_are_a_digit
 }
 
 /// A column of a result set, typed from what the server sent with it.
@@ -447,6 +498,35 @@ mod tests {
             ColumnKind::Integer(IntegerKind {
                 width: IntegerWidth::W64,
                 signed: false
+            })
+        );
+    }
+
+    #[test]
+    fn starrocks_reports_largeint_as_a_signed_128_bit_bigint_unsigned() {
+        // Measured from a live StarRocks: DATA_TYPE "bigint unsigned", COLUMN_TYPE "bigint(20) unsigned".
+        let starrocks = TypeFacts {
+            is_starrocks: true,
+            ..facts("bigint unsigned", "bigint(20) unsigned")
+        };
+        assert_eq!(
+            classify(&starrocks),
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
+            })
+        );
+        // The same pair off StarRocks is no 128-bit type: "bigint unsigned" in DATA_TYPE does not scan, so Other.
+        assert_eq!(
+            classify(&facts("bigint unsigned", "bigint(20) unsigned")),
+            ColumnKind::Other
+        );
+        // A user declaring LARGEINT in the editor reaches classify through the data type name.
+        assert_eq!(
+            classify(&facts("largeint", "largeint")),
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
             })
         );
     }
@@ -607,6 +687,36 @@ mod tests {
             classify_default(Some("current_timestamp()"), &stamp, &plain, mariadb),
             ColumnDefault::Expression(expression) if expression.as_sql() == "current_timestamp()"
         ));
+
+        // StarRocks leaves EXTRA empty, so a computed default is read from the text and the column's type.
+        let starrocks = MySqlFlavour::StarRocks;
+        let largeint = column_type(&facts("largeint", "largeint"));
+        // A text column's default is the literal text, even one that looks like a call or a keyword; only
+        // uuid() is computed there, and that reads the same as the literal text.
+        for literal in ["eu", "Unknown (n/a)", "now()", "current_timestamp"] {
+            assert_eq!(
+                classify_default(Some(literal), &text, &plain, starrocks),
+                ColumnDefault::Literal(Value::Text(literal.to_owned())),
+                "{literal}"
+            );
+        }
+        assert!(matches!(
+            classify_default(Some("uuid()"), &text, &plain, starrocks),
+            ColumnDefault::Expression(expression) if expression.as_sql() == "uuid()"
+        ));
+        // now() and current_timestamp compute a value on a timestamp; uuid_numeric() on a largeint.
+        assert!(matches!(
+            classify_default(Some("now(6)"), &stamp, &plain, starrocks),
+            ColumnDefault::Expression(expression) if expression.as_sql() == "now(6)"
+        ));
+        assert!(matches!(
+            classify_default(Some("CURRENT_TIMESTAMP"), &stamp, &plain, starrocks),
+            ColumnDefault::Expression(_)
+        ));
+        assert!(matches!(
+            classify_default(Some("uuid_numeric()"), &largeint, &plain, starrocks),
+            ColumnDefault::Expression(expression) if expression.as_sql() == "uuid_numeric()"
+        ));
     }
 
     #[test]
@@ -650,5 +760,29 @@ mod tests {
             generated(mariadb),
             Some(("concat(`a`,'x')".to_owned(), GeneratedStorage::Stored))
         );
+    }
+
+    #[test]
+    fn a_starrocks_string_has_no_charset_but_reads_as_text() {
+        let varchar = MySqlColumnRow {
+            name: "v".to_owned(),
+            data_type: "varchar".to_owned(),
+            column_type: "varchar(200)".to_owned(),
+            nullable: true,
+            character_maximum_length: Some(200),
+            character_set: None,
+            ..MySqlColumnRow::default()
+        };
+
+        // StarRocks reports no charset, but the column is text, so the grid offers the text operators.
+        assert!(matches!(
+            column_info(&varchar, MySqlFlavour::StarRocks).column_type.kind,
+            ColumnKind::Text { .. }
+        ));
+        // On MySQL the missing charset is the binary charset, so the same row is bytes.
+        assert!(matches!(
+            column_info(&varchar, MySqlFlavour::MySql).column_type.kind,
+            ColumnKind::Bytes { .. }
+        ));
     }
 }

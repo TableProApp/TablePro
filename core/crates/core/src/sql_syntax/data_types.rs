@@ -278,7 +278,7 @@ impl SqlGrammar {
     pub fn data_types(self) -> &'static [&'static str] {
         match self {
             Self::PostgreSql => POSTGRESQL,
-            Self::MySql => MYSQL,
+            Self::MySql | Self::StarRocks => MYSQL,
             Self::Sqlite => SQLITE,
             Self::MsSql => MSSQL,
             Self::ClickHouse => CLICKHOUSE,

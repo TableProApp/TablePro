@@ -182,7 +182,7 @@ const ORACLE: [BuiltinSnippet; 7] = [
 pub fn builtin_snippets(grammar: SqlGrammar) -> &'static [BuiltinSnippet] {
     match grammar {
         SqlGrammar::PostgreSql => &POSTGRESQL,
-        SqlGrammar::MySql => &MYSQL,
+        SqlGrammar::MySql | SqlGrammar::StarRocks => &MYSQL,
         SqlGrammar::Sqlite => &SQLITE,
         SqlGrammar::MsSql => &MSSQL,
         SqlGrammar::ClickHouse => &CLICKHOUSE,

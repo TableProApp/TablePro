@@ -26,6 +26,9 @@ pub enum SqlGrammar {
     Influx,
     /// Typesense's REST-console requests.
     Typesense,
+    /// MySQL wire, but reads comments its own way (see rules_for). Listed
+    /// last so the FFI grammar codes, which go by declaration order, stay put.
+    StarRocks,
 }
 
 impl SqlGrammar {
@@ -67,7 +70,7 @@ impl SqlGrammar {
 
         match self {
             Self::PostgreSql => Some(&POSTGRES),
-            Self::MySql => Some(&MYSQL),
+            Self::MySql | Self::StarRocks => Some(&MYSQL),
             Self::Sqlite => Some(&SQLITE),
             Self::MsSql => Some(&MSSQL),
             Self::ClickHouse => Some(&CLICKHOUSE),
@@ -87,5 +90,28 @@ impl SqlGrammar {
 
     pub fn is_sql(self) -> bool {
         self.parser_dialect().is_some()
+    }
+
+    /// The grammar whose rules a site should use when it cares only about
+    /// how the text lexes and formats, not how comments read: StarRocks is
+    /// MySQL everywhere but rules_for. Fold with this so a match keeps one
+    /// arm instead of two.
+    pub const fn lexes_like(self) -> SqlGrammar {
+        match self {
+            Self::StarRocks => Self::MySql,
+            other => other,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SqlGrammar;
+
+    #[test]
+    fn starrocks_lexes_like_mysql_and_is_sql() {
+        assert_eq!(SqlGrammar::StarRocks.lexes_like(), SqlGrammar::MySql);
+        assert_eq!(SqlGrammar::Oracle.lexes_like(), SqlGrammar::Oracle);
+        assert!(SqlGrammar::StarRocks.is_sql());
     }
 }

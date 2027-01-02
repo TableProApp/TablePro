@@ -20,7 +20,7 @@ pub fn build_key_probe(
         return crate::document::key_probe(table, columns, identity, key);
     }
     let components = key_components(identity, columns)?;
-    let mut builder = StatementBuilder::new();
+    let mut builder = StatementBuilder::for_dialect(dialect);
     let predicate = key_predicate(&mut builder, dialect, &components, key)?;
     builder.push_sql(&dialect.key_probe(&dialect.qualify(table), &predicate));
     Ok(builder.finish())

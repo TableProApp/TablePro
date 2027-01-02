@@ -302,7 +302,7 @@ impl SqlGrammar {
     pub fn keywords(self) -> impl Iterator<Item = &'static str> {
         let (common, own): (&[&str], &[&str]) = match self {
             Self::PostgreSql => (COMMON, POSTGRESQL),
-            Self::MySql => (COMMON, MYSQL),
+            Self::MySql | Self::StarRocks => (COMMON, MYSQL),
             Self::Sqlite => (COMMON, SQLITE),
             Self::MsSql => (COMMON, MSSQL),
             Self::ClickHouse => (COMMON, CLICKHOUSE),

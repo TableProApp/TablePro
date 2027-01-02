@@ -49,7 +49,7 @@ pub use csv_import::{CsvImportFailure, import_csv};
 pub use executable::write_executable;
 pub use fake_connection::FakeConnection;
 pub use fake_copy_in::FakeCopyIn;
-pub use fake_dialect::FakeDialect;
+pub use fake_dialect::{FakeDialect, FakeGrammarDialect};
 pub use fake_driver::FakeDriver;
 pub use fake_editor_session::FakeEditorSession;
 pub use fake_prompter::FakePrompter;

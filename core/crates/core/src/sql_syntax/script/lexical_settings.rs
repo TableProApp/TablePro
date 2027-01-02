@@ -8,7 +8,7 @@ pub struct LexicalSettings {
 impl LexicalSettings {
     pub fn default_for(grammar: SqlGrammar) -> Self {
         let backslash_escapes = match grammar {
-            SqlGrammar::MySql | SqlGrammar::ClickHouse => true,
+            SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::ClickHouse => true,
             SqlGrammar::PostgreSql
             | SqlGrammar::Sqlite
             | SqlGrammar::MsSql

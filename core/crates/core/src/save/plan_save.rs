@@ -1,10 +1,13 @@
-use crate::column::ColumnInfo;
+use crate::column::{ColumnDefault, ColumnInfo};
 use crate::dialect::{InsertConflict, SqlDialect};
-use crate::dml::{BuildSqlError, build_delete, build_insert, build_key_probe, build_update, sets_partition_only};
+use crate::dml::{
+    BuildSqlError, build_delete, build_delete_with, build_insert, build_insert_with, build_key_probe, build_update,
+    build_update_with, sets_partition_only,
+};
 use crate::edit::CellInput;
 use crate::foreign_key_mode::ForeignKeyMode;
 use crate::meta::{RowIdentity, TableRef};
-use crate::statement::{GuardedStatement, RowGuard, Statement};
+use crate::statement::{GuardedStatement, RowGuard, Statement, StatementBuilder};
 use crate::value::Value;
 use crate::write_batch::{WriteBatch, WriteKind};
 
@@ -41,7 +44,9 @@ pub fn plan_save(
         let step = match change {
             RowChange::Insert { cells } => {
                 refuse_computed_replaced_key(dialect, columns, cells)?;
-                let statement = build_insert(dialect, table, columns, cells)?;
+                let statement = recorded(dialect, build_insert(dialect, table, columns, cells)?, || {
+                    build_insert_with(StatementBuilder::record(), dialect, table, columns, cells)
+                })?;
                 insert_step(
                     dialect,
                     table,
@@ -50,14 +55,28 @@ pub fn plan_save(
                 )?
             }
             RowChange::Update(update) => {
-                let statement = build_update(
+                let statement = recorded(
                     dialect,
-                    table,
-                    columns,
-                    identity,
-                    &update.key,
-                    &update.assignments,
-                    &update.read,
+                    build_update(
+                        dialect,
+                        table,
+                        columns,
+                        identity,
+                        &update.key,
+                        &update.assignments,
+                        &update.read,
+                    )?,
+                    || {
+                        build_update_with(
+                            StatementBuilder::record(),
+                            dialect,
+                            table,
+                            columns,
+                            identity,
+                            &update.key,
+                            &update.assignments,
+                        )
+                    },
                 )?;
                 match sets_partition_only(columns, &update.assignments) {
                     // Its count says how many partitions it reached, not
@@ -73,7 +92,9 @@ pub fn plan_save(
                 }
             }
             RowChange::Delete { key } => {
-                let statement = build_delete(dialect, table, columns, identity, key)?;
+                let statement = recorded(dialect, build_delete(dialect, table, columns, identity, key)?, || {
+                    build_delete_with(StatementBuilder::record(), dialect, table, columns, identity, key)
+                })?;
                 guarded(dialect, table, columns, identity, key, statement)?
             }
         };
@@ -87,6 +108,19 @@ pub fn plan_save(
     })
 }
 
+// A dialect that inlines its values (StarRocks) sends the value in the text but records the bound form, so a saved
+// cell's value never reaches the history. Every other dialect already binds, so the sent text is the recorded text.
+pub(crate) fn recorded(
+    dialect: &dyn SqlDialect,
+    sent: Statement,
+    bound: impl FnOnce() -> Result<Statement, BuildSqlError>,
+) -> Result<Statement, BuildSqlError> {
+    match dialect.inlines_values() {
+        true => Ok(sent.with_record(bound()?.into_parts().0)),
+        false => Ok(sent),
+    }
+}
+
 /// An insert that replaces a row with its key is proved by a probe for
 /// that key first, which a key the server computes cannot name.
 fn refuse_computed_replaced_key(
@@ -94,7 +128,10 @@ fn refuse_computed_replaced_key(
     columns: &[ColumnInfo],
     cells: &[CellInput],
 ) -> Result<(), BuildSqlError> {
-    if dialect.capabilities().insert_conflict != InsertConflict::Replaced {
+    if !matches!(
+        dialect.capabilities().insert_conflict,
+        InsertConflict::Replaced | InsertConflict::ReplacedWhenKeyed
+    ) {
         return Ok(());
     }
     match columns
@@ -111,8 +148,10 @@ fn refuse_computed_replaced_key(
 
 /// An insert, proved by its count where a taken key is skipped rather
 /// than refused, and by a probe that finds no row with its key where a
-/// taken key is replaced. An insert that leaves a key column out is
-/// refused by the server itself, so it needs no probe.
+/// taken key is replaced. The probe takes each key column's written value
+/// or its literal default; a key column the file leaves to the server, an
+/// auto-increment column or one with no default, has no value to probe, so
+/// the insert goes unguarded.
 pub(crate) fn insert_step<'a>(
     dialect: &dyn SqlDialect,
     table: &TableRef,
@@ -122,18 +161,47 @@ pub(crate) fn insert_step<'a>(
     let guard = match dialect.capabilities().insert_conflict {
         InsertConflict::Refused => RowGuard::None,
         InsertConflict::Skipped => RowGuard::AffectedExactly(1),
-        InsertConflict::Replaced => {
+        InsertConflict::Replaced | InsertConflict::ReplacedWhenKeyed => {
             let keyed: Vec<(&ColumnInfo, Option<&Value>)> = row.filter(|(column, _)| column.primary_key).collect();
             if keyed.is_empty() {
-                return Err(BuildSqlError::NoRowIdentity);
-            }
-            match keyed
-                .iter()
-                .map(|(_, value)| value.cloned())
-                .collect::<Option<Vec<Value>>>()
-            {
-                None => RowGuard::None,
-                Some(key) => {
+                // ReplacedWhenKeyed lets a keyless table take every row; Replaced needs a key to probe.
+                if dialect.capabilities().insert_conflict == InsertConflict::ReplacedWhenKeyed {
+                    RowGuard::None
+                } else {
+                    return Err(BuildSqlError::NoRowIdentity);
+                }
+            } else {
+                // Probe every key column, not only the written ones. A literal default is a value the probe uses.
+                // A key column the file leaves to the server, an auto-increment column or one with no default the
+                // server fills or refuses, has no value to probe before the insert, so the insert goes unguarded; a
+                // written value can still collide with a generated one later, which no probe here could catch. Any
+                // other default is the server's to compute, which a probe cannot name, so refuse it.
+                let mut key = Vec::with_capacity(keyed.len());
+                let mut probe = true;
+                for (column, value) in &keyed {
+                    match value {
+                        Some(value) => key.push((*value).clone()),
+                        None if column.is_auto_increment => {
+                            probe = false;
+                            break;
+                        }
+                        None => match &column.default {
+                            ColumnDefault::Literal(default) => key.push(default.clone()),
+                            ColumnDefault::None => {
+                                probe = false;
+                                break;
+                            }
+                            ColumnDefault::Expression(_) | ColumnDefault::Unseen => {
+                                return Err(BuildSqlError::ServerComputedValue {
+                                    name: column.name.clone(),
+                                });
+                            }
+                        },
+                    }
+                }
+                if !probe {
+                    RowGuard::None
+                } else {
                     let key_columns: Vec<ColumnInfo> = keyed.iter().map(|(column, _)| (*column).clone()).collect();
                     let identity = RowIdentity::UniqueKey {
                         columns: key_columns.iter().map(|column| column.name.clone()).collect(),
@@ -306,6 +374,33 @@ mod tests {
     }
 
     #[test]
+    fn an_inlining_save_sends_the_value_but_records_the_bound_form() {
+        let dialect = TestDialect::exact().inlining();
+        let changes = ChangeSet {
+            changes: vec![update(Value::Int(7), "newname")],
+        };
+        let step = &plan(&dialect, &by_id(), &changes).batch.steps[0];
+
+        // Sent: the value is in the text, bound to nothing, for the text-protocol engine.
+        assert!(step.statement.sql().contains("newname"), "{}", step.statement.sql());
+        assert!(step.statement.params().is_empty());
+        // Recorded: the bound form, so the value never reaches the history.
+        let recorded = step.statement.record_sql();
+        assert!(!recorded.contains("newname"), "{recorded}");
+        assert!(recorded.contains("$1"), "{recorded}");
+    }
+
+    #[test]
+    fn a_bound_save_records_the_text_it_sends() {
+        let changes = ChangeSet {
+            changes: vec![update(Value::Int(7), "newname")],
+        };
+        let step = &plan(&TestDialect::exact(), &by_id(), &changes).batch.steps[0];
+        assert_eq!(step.statement.record_sql(), step.statement.sql());
+        assert!(!step.statement.sql().contains("newname"), "{}", step.statement.sql());
+    }
+
+    #[test]
     fn an_engine_without_exact_counts_never_gets_a_count_guard_on_a_key_it_cannot_trust() {
         let sorting = RowIdentity::SortingKey {
             expressions: vec!["id".to_owned()],
@@ -368,6 +463,7 @@ mod tests {
         assert_eq!(guard(InsertConflict::Refused), "none");
         assert_eq!(guard(InsertConflict::Skipped), "affected");
         assert_eq!(guard(InsertConflict::Replaced), "probe-other");
+        assert_eq!(guard(InsertConflict::ReplacedWhenKeyed), "probe-other");
     }
 
     #[test]
@@ -442,6 +538,53 @@ mod tests {
         let refused = plan_save(&dialect, &table(), &columns(), &by_id(), &changes);
 
         assert_eq!(refused.err(), Some(BuildSqlError::NoRowIdentity));
+    }
+
+    #[test]
+    fn a_replaced_when_keyed_insert_probes_a_keyed_table_and_takes_every_row_of_a_keyless_one() {
+        let dialect = TestDialect::exact().with_insert_conflict(InsertConflict::ReplacedWhenKeyed);
+        let changes = ChangeSet {
+            changes: vec![keyed_insert(9)],
+        };
+
+        let keyed = plan_save(&dialect, &table(), &keyed_columns(), &by_id(), &changes).expect("the keyed plan");
+        assert_eq!(keyed.batch.steps[0].guard.probe().map(|(_, rows)| rows), Some(0));
+
+        let keyless = plan_save(&dialect, &table(), &columns(), &by_id(), &changes).expect("the keyless plan");
+        assert!(matches!(keyless.batch.steps[0].guard, RowGuard::None));
+    }
+
+    #[test]
+    fn a_replaced_insert_resolves_a_missing_key_column_by_its_default() {
+        let dialect = TestDialect::exact().with_insert_conflict(InsertConflict::ReplacedWhenKeyed);
+        // The key column (id) is left out; the name column carries the only written value.
+        let unwritten_key = ChangeSet {
+            changes: vec![RowChange::Insert {
+                cells: vec![CellInput::Default, CellInput::Value(Value::Text("a".to_owned()))],
+            }],
+        };
+
+        // A literal default is the value the probe looks for.
+        let mut literal = keyed_columns();
+        literal[0].default = ColumnDefault::Literal(Value::Int(5));
+        let plan = plan_save(&dialect, &table(), &literal, &by_id(), &unwritten_key).expect("literal default");
+        let (probe, rows) = plan.batch.steps[0].guard.probe().expect("a probe");
+        assert_eq!(rows, 0);
+        assert_eq!(probe.params()[0].value(), &Value::Int(5));
+
+        // An auto-increment key cannot collide, so the insert needs no probe.
+        let mut auto = keyed_columns();
+        auto[0].is_auto_increment = true;
+        let plan = plan_save(&dialect, &table(), &auto, &by_id(), &unwritten_key).expect("auto increment");
+        assert!(matches!(plan.batch.steps[0].guard, RowGuard::None));
+
+        // A default only the server knows cannot be probed, so the insert is refused.
+        let mut unseen = keyed_columns();
+        unseen[0].default = ColumnDefault::Unseen;
+        assert_eq!(
+            plan_save(&dialect, &table(), &unseen, &by_id(), &unwritten_key).map(|_| ()),
+            Err(BuildSqlError::ServerComputedValue { name: "id".to_owned() })
+        );
     }
 
     #[test]

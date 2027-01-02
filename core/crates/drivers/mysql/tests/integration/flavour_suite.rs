@@ -6,15 +6,37 @@ use std::time::Duration;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::{
-    DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, TimeoutPhase, Value, WorkspaceSettings, WriteKind,
+    DatabaseDriver, DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, TimeoutPhase, Value, WorkspaceSettings,
+    WriteKind,
 };
+use tablepro_driver_mysql::StarRocksDriver;
 use tablepro_test_fixtures::{MysqlFlavour, MysqlOptions};
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, FLAVOURS, apply, connect, connect_root, connect_settings, count, rows, run, run_ok, run_with, scalar,
-    session, session_scalar, setup, start, start_with, statement, within,
+    CALL, FLAVOURS, apply, connect, connect_root, connect_settings, count, fixture_options, rows, run, run_ok,
+    run_with, scalar, session, session_scalar, setup, start, start_with, statement, within,
 };
+
+// current_version() is StarRocks-only. MySQL and MariaDB do not define it, and Apache Doris reads its
+// version through VERSION(), so each fails the call and is refused at connect rather than read by MySQL
+// rules. The live server tried here is MySQL; Doris is refused by the same missing function.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_mysql_server_is_refused_when_opened_as_starrocks() {
+    let fixture = start(MysqlFlavour::Mysql).await;
+    let options = fixture_options(
+        &fixture,
+        &fixture.password_credentials(),
+        WorkspaceSettings::workspace(false),
+    );
+    let refused = StarRocksDriver
+        .connect(options, CancellationToken::new())
+        .await
+        .err()
+        .expect("a MySQL server is not StarRocks");
+    assert!(matches!(refused, DriverError::Protocol(_)), "{refused:?}");
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]

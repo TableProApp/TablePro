@@ -10,6 +10,7 @@ impl SqlGrammar {
         match engine {
             "postgres" | "PostgreSQL" => Some(Self::PostgreSql),
             "mysql" | "MySQL" | "MariaDB" => Some(Self::MySql),
+            "starrocks" | "StarRocks" => Some(Self::StarRocks),
             "sqlite" | "SQLite" | "libsql" | "libSQL" | "Turso" => Some(Self::Sqlite),
             "mssql" | "SQL Server" => Some(Self::MsSql),
             "clickhouse" | "ClickHouse" => Some(Self::ClickHouse),
@@ -44,6 +45,7 @@ impl SqlGrammar {
         match self {
             Self::PostgreSql => &POSTGRESQL,
             Self::MySql => &MYSQL,
+            Self::StarRocks => &STARROCKS,
             Self::Sqlite => &SQLITE,
             Self::MsSql => &MSSQL,
             Self::ClickHouse => &CLICKHOUSE,
@@ -141,6 +143,42 @@ const MYSQL: CredentialRules = CredentialRules {
         "DECODE",
         "VALIDATE_PASSWORD_STRENGTH",
     ],
+    secret_parameters: &[],
+};
+
+// StarRocks speaks MySQL, so it keeps the user and password statements, and adds its own: the external catalogs,
+// resources, external tables, repositories, storage volumes, routine loads, security integrations, group providers
+// and AI providers that hold cloud, broker or provider credentials in their properties, and the FILES() table
+// function, broker LOAD and EXPORT that reach external storage with an access key.
+const STARROCKS: CredentialRules = CredentialRules {
+    statement_prefixes: &[
+        &["CREATE", "USER"],
+        &["ALTER", "USER"],
+        &["SET", "PASSWORD"],
+        &["CREATE", "CATALOG"],
+        &["CREATE", "EXTERNAL", "CATALOG"],
+        &["ALTER", "CATALOG"],
+        &["CREATE", "RESOURCE"],
+        &["CREATE", "EXTERNAL", "RESOURCE"],
+        &["ALTER", "RESOURCE"],
+        &["CREATE", "EXTERNAL", "TABLE"],
+        &["CREATE", "REPOSITORY"],
+        &["CREATE", "READ", "ONLY", "REPOSITORY"],
+        &["CREATE", "STORAGE", "VOLUME"],
+        &["ALTER", "STORAGE", "VOLUME"],
+        &["CREATE", "ROUTINE", "LOAD"],
+        &["ALTER", "ROUTINE", "LOAD"],
+        &["CREATE", "SECURITY", "INTEGRATION"],
+        &["ALTER", "SECURITY", "INTEGRATION"],
+        &["CREATE", "GROUP", "PROVIDER"],
+        &["ALTER", "GROUP", "PROVIDER"],
+        &["CREATE", "AI", "PROVIDER"],
+        &["ALTER", "AI", "PROVIDER"],
+        &["LOAD", "LABEL"],
+        &["EXPORT"],
+    ],
+    conditional_prefixes: &[(&["GRANT"], &["IDENTIFIED"])],
+    carriers: &["FILES", "PASSWORD", "AES_ENCRYPT", "AES_DECRYPT"],
     secret_parameters: &[],
 };
 

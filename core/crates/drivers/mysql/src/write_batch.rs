@@ -24,7 +24,7 @@ use crate::mysql_timestamp_mode::MySqlTimestampMode;
 use crate::mysql_wire_format::MySqlWireFormat;
 use crate::server_zone::{READ_ZONE_STATEMENT, SERVER_ZONE_STATEMENT, repeated_hour, repeated_instant};
 use crate::session_statements::statement_timeout;
-use crate::workspace_call::{count, prepared};
+use crate::workspace_call::{count, prepared, starrocks_text_sql};
 
 /// Refuse a batch before anything is sent: a read-only connection never
 /// writes, and MySQL has no way to suspend foreign keys for a batch the
@@ -194,15 +194,19 @@ async fn incomplete_rollback(connection: &mut MySqlConnection) -> Result<bool, s
     }))
 }
 
-/// Row changes on an engine that cannot roll back. Every probe runs
-/// before anything is written, so a row that moved is found while
-/// nothing has changed yet. CLIENT_FOUND_ROWS makes the affected count
-/// the rows matched, so a count other than the guard's means that
-/// statement found a different row and changed nothing, and the batch
-/// stops there.
+/// Row changes on an engine that cannot roll back. A row that must
+/// already exist is probed before anything is written, so one that moved
+/// is found while nothing has changed yet. An insert that must find no
+/// row is probed again right before it is sent (`statement_by_statement`),
+/// so a row an earlier statement in the same batch wrote or removed is
+/// seen. CLIENT_FOUND_ROWS makes the affected count the rows matched, so
+/// a count other than the guard's means that statement found a different
+/// row and changed nothing, and the batch stops there.
 async fn stepwise(context: &mut WriteContext<'_>, plan: &WritePlan) -> Result<WriteReport, DriverError> {
     for (index, step) in plan.batch.steps.iter().enumerate() {
-        if let Some((probe, expected)) = step.guard.probe() {
+        if let Some((probe, expected)) = step.guard.probe()
+            && expected != 0
+        {
             let actual = count(context.connection, context.flavour, probe)
                 .await
                 .map_err(|error| plan.ledger.failed(index, error, SessionFate::RolledBack))?;
@@ -225,6 +229,16 @@ async fn statement_by_statement(
     for (index, step) in steps.iter().enumerate() {
         if context.request.is_requested() {
             return Err(stopped_between_statements(context, plan, report.len()).await);
+        }
+        // An insert that must find no row is checked right before it is sent, so a row an earlier statement in this
+        // batch wrote or removed is seen and the server decides what equals the key.
+        if let Some((probe, 0)) = step.guard.probe() {
+            let actual = count(context.connection, context.flavour, probe)
+                .await
+                .map_err(|error| plan.ledger.failed(index, error, SessionFate::RolledBack))?;
+            if actual != 0 {
+                return Err(plan.ledger.guard_failed(index, 0, actual, SessionFate::RolledBack));
+            }
         }
         plan.ledger.statement_sending(index);
         let affected = match execute(context, &step.statement).await {
@@ -287,6 +301,16 @@ async fn schema_changes(context: &mut WriteContext<'_>, plan: &WritePlan) -> Res
 /// and cannot prepare, such as CREATE TRIGGER on MySQL, goes over the
 /// text protocol, which runs every statement it is given.
 async fn execute(context: &mut WriteContext<'_>, statement: &Statement) -> Result<u64, DriverError> {
+    if context.flavour.is_starrocks() {
+        // StarRocks can't prepare reliably (see workspace_call), and its writes are built inlined,
+        // so the statement goes straight over the text protocol.
+        let done = context
+            .connection
+            .execute(sqlx::raw_sql(AssertSqlSafe(starrocks_text_sql(statement)?)))
+            .await
+            .map_err(|error| map_error(&error, context.flavour))?;
+        return Ok(done.rows_affected());
+    }
     let outcome = prepared(statement)?.execute(&mut *context.connection).await;
     let done = match outcome.map_err(|error| map_error(&error, context.flavour)) {
         Err(error) if statement.params().is_empty() && server_number(&error) == Some(UNSUPPORTED_PS) => context

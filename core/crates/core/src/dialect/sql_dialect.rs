@@ -103,6 +103,14 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         true
     }
 
+    /// This engine takes no bound parameters on any statement it writes, so
+    /// every builder inlines values through `literal` instead. Only StarRocks
+    /// does, where `literal` renders each value so it reads the same in any
+    /// sql_mode.
+    fn inlines_values(&self) -> bool {
+        false
+    }
+
     /// A value written into SQL directly, for the places a parameter
     /// cannot go.
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError>;

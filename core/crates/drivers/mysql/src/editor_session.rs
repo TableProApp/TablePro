@@ -5,8 +5,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use sqlx::mysql::MySqlConnection;
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _};
+use tablepro_core::sql_syntax::may_change_database;
 use tablepro_core::sql_syntax::script::{TransactionControl, transaction_control};
-use tablepro_core::sql_syntax::{SqlGrammar, may_change_database};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, LivenessPolicy,
     LossPhase, ResultSink, RunEnd, RunOptions, RunSummary, TimeoutPhase, TransactionState, UserSql, Value,
@@ -133,7 +133,7 @@ impl Shared {
         // in the wrong one, so it ends instead.
         // Inside a script the question waits for its last statement, since it would take FOUND_ROWS() from the next.
         let continues = options.script_part.continues();
-        let moved = may_change_database(sql.as_str(), SqlGrammar::MySql);
+        let moved = may_change_database(sql.as_str(), self.flavour.grammar());
         let placed = match &supervised {
             Ok((_, true)) if continues => {
                 held.follow_pending |= moved;
@@ -149,7 +149,7 @@ impl Shared {
         // inside a script only a statement that begins or ends a transaction says where it left it.
         let transaction_state = match &supervised {
             Ok((RunEnd::Completed, true)) if placed && continues => {
-                match transaction_control(sql.as_str(), SqlGrammar::MySql) {
+                match transaction_control(sql.as_str(), self.flavour.grammar()) {
                     Some(TransactionControl::Begin) => TransactionState::InTransaction,
                     Some(TransactionControl::Commit | TransactionControl::Rollback) => TransactionState::Idle,
                     None => TransactionState::Unknown,

@@ -24,6 +24,7 @@ enum Wording {
     Stopped,
     Internal,
     ConnectionLost,
+    PartiallyApplied,
 }
 
 impl UnknownCause {
@@ -42,6 +43,10 @@ impl UnknownCause {
                 "The connection was lost while saving {tabs}. The changes may already be in the database.",
                 &[("tabs", tabs)],
             ),
+            Wording::PartiallyApplied => crate::i18n::gettext_f(
+                "Some of the changes to {tabs} were saved before one failed, and this database cannot undo them. Reload to see what the server has.",
+                &[("tabs", tabs)],
+            ),
         }
     }
 
@@ -54,7 +59,8 @@ impl UnknownCause {
         match self {
             Self::Interrupted => Wording::Stopped,
             Self::Panicked => Wording::Internal,
-            Self::CommitAckLost { .. } | Self::PartiallyApplied | Self::Closed => Wording::ConnectionLost,
+            Self::PartiallyApplied => Wording::PartiallyApplied,
+            Self::CommitAckLost { .. } | Self::Closed => Wording::ConnectionLost,
         }
     }
 }
@@ -83,5 +89,21 @@ impl From<tablepro_core::edits::UnknownCause> for UnknownCause {
             Core::Panicked => Self::Panicked,
             Core::Closed => Self::Closed,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_partial_apply_does_not_read_as_a_lost_connection() {
+        let partial = UnknownCause::PartiallyApplied.sentence("“orders”");
+        let lost = UnknownCause::Closed.sentence("“orders”");
+
+        assert!(!partial.contains("connection was lost"), "{partial}");
+        assert!(partial.contains("Some of the changes"), "{partial}");
+        assert_ne!(partial, lost);
+        assert!(!UnknownCause::PartiallyApplied.reads_as(&UnknownCause::Closed));
     }
 }

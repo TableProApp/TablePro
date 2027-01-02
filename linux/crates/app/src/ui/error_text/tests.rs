@@ -366,6 +366,25 @@ fn partially_applied_and_commit_unknown_never_claim_rollback() {
 }
 
 #[test]
+fn a_taken_key_reads_differently_from_a_changed_row() {
+    let taken = driver_message(&DriverError::RowGuardFailed {
+        statement_index: 0,
+        expected: 0,
+        actual: 1,
+    });
+    let changed = driver_message(&DriverError::RowGuardFailed {
+        statement_index: 0,
+        expected: 1,
+        actual: 0,
+    });
+
+    assert!(taken.contains("already exists"), "{taken}");
+    assert!(!taken.contains("not the one that was loaded"), "{taken}");
+    assert!(changed.contains("not the one that was loaded"), "{changed}");
+    assert_ne!(taken, changed);
+}
+
+#[test]
 fn a_refused_connection_names_the_server_it_tried() {
     let endpoint = NetworkEndpoint::new("db.internal", 5432).expect("an endpoint");
 

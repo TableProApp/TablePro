@@ -32,6 +32,30 @@ const CASES: &[(SqlGrammar, &[&str], &str)] = &[
         "SELECT * FROM users",
     ),
     (
+        SqlGrammar::StarRocks,
+        &[
+            "CREATE USER 'u'@'%' IDENTIFIED BY 'p'",
+            "SET PASSWORD FOR 'u'@'%' = 'x'",
+            "CREATE EXTERNAL CATALOG hive_cat PROPERTIES(\"aws.s3.secret_key\" = \"s\")",
+            "ALTER CATALOG hive_cat SET (\"aws.s3.secret_key\" = \"s\")",
+            "CREATE RESOURCE hive PROPERTIES(\"aws.s3.secret_key\" = \"s\")",
+            "CREATE REPOSITORY repo WITH BROKER ON LOCATION 's3://b' PROPERTIES(\"aws.s3.secret_key\" = \"s\")",
+            "CREATE STORAGE VOLUME v TYPE = S3 PROPERTIES(\"aws.s3.secret_key\" = \"s\")",
+            "CREATE ROUTINE LOAD db.job ON t FROM KAFKA(\"property.sasl.password\" = \"p\")",
+            "LOAD LABEL db.job (DATA INFILE('s3://b/x') INTO TABLE t) WITH BROKER (\"aws.s3.secret_key\" = \"s\")",
+            "EXPORT TABLE t TO 's3://b/out' WITH BROKER (\"aws.s3.secret_key\" = \"s\")",
+            "SELECT * FROM FILES(\"path\" = \"s3://b/x\", \"aws.s3.secret_key\" = \"s\")",
+            "INSERT INTO FILES(\"path\" = \"s3://b/x\", \"aws.s3.secret_key\" = \"s\") SELECT * FROM t",
+            "CREATE EXTERNAL RESOURCE hive PROPERTIES(\"aws.s3.secret_key\" = \"s\")",
+            "CREATE EXTERNAL TABLE ext (id INT) ENGINE=hive PROPERTIES(\"aws.s3.secret_key\" = \"s\")",
+            "CREATE SECURITY INTEGRATION oidc PROPERTIES(\"client_secret\" = \"s\")",
+            "ALTER SECURITY INTEGRATION oidc SET (\"client_secret\" = \"s\")",
+            "CREATE GROUP PROVIDER p PROPERTIES(\"bind_password\" = \"s\")",
+            "CREATE AI PROVIDER ai PROPERTIES(\"api_key\" = \"s\")",
+        ],
+        "SELECT * FROM users",
+    ),
+    (
         SqlGrammar::Sqlite,
         &[
             "PRAGMA key = 'x'",
@@ -205,6 +229,7 @@ fn an_engine_is_named_by_its_driver_id_or_by_the_apple_apps_database_type() {
     for (names, grammar) in [
         (["postgres", "PostgreSQL"].as_slice(), SqlGrammar::PostgreSql),
         (&["mysql", "MySQL", "MariaDB"], SqlGrammar::MySql),
+        (&["starrocks", "StarRocks"], SqlGrammar::StarRocks),
         (&["sqlite", "SQLite"], SqlGrammar::Sqlite),
         (&["mssql", "SQL Server"], SqlGrammar::MsSql),
         (&["clickhouse", "ClickHouse"], SqlGrammar::ClickHouse),

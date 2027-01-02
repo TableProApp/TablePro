@@ -3,6 +3,7 @@ use std::sync::Arc;
 use futures_util::TryStreamExt;
 use sqlx::mysql::{MySqlConnection, MySqlDatabaseError};
 use sqlx::{AssertSqlSafe, Either, Executor as _, Row as _, Statement as _};
+use tablepro_core::app_sql::one_statement;
 use tablepro_core::column::ResultColumn;
 use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 use tablepro_core::{DriverError, ReadEmitter, ReadOnlyRefusal, ReadStatement, ResultSink, StreamSummary};
@@ -13,7 +14,7 @@ use crate::errors::map_error;
 use crate::flavour::MySqlFlavour;
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
 use crate::mysql_wire_format::MySqlWireFormat;
-use crate::workspace_call::{describe, prepare_uncached, prepared};
+use crate::workspace_call::{describe, prepare_uncached, prepared, starrocks_text_sql};
 
 /// Every row of a read, into the sink, inside a read-only transaction.
 /// The connection has no statement timeout: an export can take minutes,
@@ -25,18 +26,46 @@ pub(crate) async fn stream(
     sink: &mut dyn ResultSink,
 ) -> Result<StreamSummary, DriverError> {
     let declared = match read {
+        // StarRocks can't prepare reliably, so it never prepares to learn an empty result's columns;
+        // the grid falls back to the table's own columns.
         ReadStatement::User(sql) => {
-            refuse_writes(sql.as_str())?;
-            prepare_as_one(connection, flavour, sql.as_str()).await?
+            // MySQL and MariaDB learn an empty result's columns by preparing, which refuses several statements
+            // itself; StarRocks does not prepare, so it checks the count here instead.
+            match flavour.is_starrocks() {
+                true => {
+                    refuse_several(sql.as_str(), flavour.grammar())?;
+                    refuse_writes(sql.as_str(), flavour.grammar())?;
+                    Vec::new()
+                }
+                false => {
+                    refuse_writes(sql.as_str(), flavour.grammar())?;
+                    prepare_as_one(connection, flavour, sql.as_str()).await?
+                }
+            }
         }
         ReadStatement::Generated(_) => Vec::new(),
     };
-    connection
-        .execute("START TRANSACTION READ ONLY")
-        .await
-        .map_err(|error| map_error(&error, flavour))?;
+    // StarRocks rejects the READ ONLY modifier and gives no read snapshot over a stream; refuse_writes still guards writes.
+    let snapshot = !flavour.is_starrocks();
+    if snapshot {
+        connection
+            .execute("START TRANSACTION READ ONLY")
+            .await
+            .map_err(|error| map_error(&error, flavour))?;
+    }
     let mut emitter = ReadEmitter::new(sink);
     let streamed = match read {
+        ReadStatement::Generated(statement) if flavour.is_starrocks() => {
+            let results = connection.fetch_many(sqlx::raw_sql(AssertSqlSafe(starrocks_text_sql(statement)?)));
+            match (results_of(&mut emitter, results, flavour).await, emitter.is_open()) {
+                (Ok(()), false) => {
+                    emitter.start(Vec::new().into()).await?;
+                    emitter.finish().await
+                }
+                (Ok(()), true) => emitter.finish().await,
+                (Err(error), _) => Err(error),
+            }
+        }
         ReadStatement::Generated(statement) => {
             let query = prepared(statement)?;
             let streamed = rows_of(
@@ -68,11 +97,14 @@ pub(crate) async fn stream(
             }
         }
     };
-    let committed = connection
-        .execute("COMMIT")
-        .await
-        .map(|_| ())
-        .map_err(|error| map_error(&error, flavour));
+    let committed = match snapshot {
+        true => connection
+            .execute("COMMIT")
+            .await
+            .map(|_| ())
+            .map_err(|error| map_error(&error, flavour)),
+        false => Ok(()),
+    };
     streamed?;
     committed?;
     Ok(StreamSummary::new(emitter.rows()))
@@ -81,12 +113,21 @@ pub(crate) async fn stream(
 /// User SQL that does anything but read is refused: a write fails in the
 /// read-only transaction anyway, but a COMMIT or DDL would end it first,
 /// and the server runs what a `/*! */` comment holds.
-pub(crate) fn refuse_writes(sql: &str) -> Result<(), DriverError> {
-    match statement_access(sql, SqlGrammar::MySql) {
+pub(crate) fn refuse_writes(sql: &str, grammar: SqlGrammar) -> Result<(), DriverError> {
+    match statement_access(sql, grammar) {
         StatementAccess::Read => Ok(()),
         StatementAccess::Write | StatementAccess::Destructive => {
             Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))
         }
+    }
+}
+
+/// A read is one statement. StarRocks does not prepare, so the count is
+/// checked here.
+fn refuse_several(sql: &str, grammar: SqlGrammar) -> Result<(), DriverError> {
+    match one_statement(sql, grammar) {
+        Ok(()) => Ok(()),
+        Err(_) => Err(DriverError::server("a read runs as a single statement")),
     }
 }
 
@@ -171,7 +212,13 @@ mod tests {
 
     #[test]
     fn user_sql_that_would_end_the_read_only_transaction_is_refused() {
-        assert!(refuse_writes("SELECT 1; (SELECT 2); with x AS (SELECT 1) SELECT * FROM x; SHOW TABLES").is_ok());
+        assert!(
+            refuse_writes(
+                "SELECT 1; (SELECT 2); with x AS (SELECT 1) SELECT * FROM x; SHOW TABLES",
+                SqlGrammar::MySql
+            )
+            .is_ok()
+        );
         for sql in [
             "COMMIT; DELETE FROM t",
             "SELECT 1; ROLLBACK",
@@ -182,10 +229,42 @@ mod tests {
             "SELECT * FROM t INTO OUTFILE '/tmp/t.csv'",
         ] {
             assert_eq!(
-                refuse_writes(sql),
+                refuse_writes(sql, SqlGrammar::MySql),
                 Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)),
                 "{sql}"
             );
         }
+    }
+
+    #[test]
+    fn a_hash_opens_no_comment_on_starrocks() {
+        let hidden = "SELECT 1 #; DELETE FROM t";
+        assert!(refuse_writes(hidden, SqlGrammar::MySql).is_ok());
+        assert_eq!(
+            refuse_writes(hidden, SqlGrammar::StarRocks),
+            Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))
+        );
+    }
+
+    #[test]
+    fn a_bang_comment_does_not_run_on_starrocks() {
+        let sealed = "SELECT 1 /*! ; COMMIT; DELETE FROM t */";
+        assert!(refuse_writes(sealed, SqlGrammar::StarRocks).is_ok());
+    }
+
+    #[test]
+    fn a_user_read_runs_as_a_single_statement() {
+        for grammar in [SqlGrammar::MySql, SqlGrammar::StarRocks] {
+            assert!(
+                matches!(
+                    refuse_several("SELECT 1; SELECT 2", grammar),
+                    Err(DriverError::Server(_))
+                ),
+                "{grammar:?}"
+            );
+            assert!(refuse_several("SELECT 1", grammar).is_ok(), "{grammar:?}");
+        }
+        // StarRocks reads -- as a comment with no blank after it, so -- ; adds no statement.
+        assert!(refuse_several("SELECT 1 --; SELECT 2", SqlGrammar::StarRocks).is_ok());
     }
 }

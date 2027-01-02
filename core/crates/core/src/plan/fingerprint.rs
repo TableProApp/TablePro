@@ -18,7 +18,7 @@ const SIGN_PRECEDING_PUNCT: &[&str] = &["(", ",", ";"];
 /// Normalize a SQL statement to its comparable shape.
 pub fn normalize_sql_shape(sql: &str, grammar: SqlGrammar) -> String {
     let source = truncate_utf8(sql, MAX_FINGERPRINT_SOURCE_BYTES);
-    let double_quote_is_string = grammar == SqlGrammar::MySql;
+    let double_quote_is_string = grammar.lexes_like() == SqlGrammar::MySql;
 
     let mut parts: Vec<(String, bool)> = Vec::new();
     let mut prev_was_literal = false;

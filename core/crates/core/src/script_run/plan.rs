@@ -36,11 +36,11 @@ pub struct PlannedScript {
 /// starts in the editor's buffer, in characters.
 ///
 /// The split never cuts what one run of the text would send whole: on
-/// MySQL the driver's own (`mysql_statements`), on PostgreSQL the whole
-/// text where a string holds a backslash, which only the session's
-/// `standard_conforming_strings` reads, and everywhere the statement an
-/// open string or comment is in goes with the rest of the text, so the
-/// server refuses it as written.
+/// MySQL and StarRocks the driver's own (`mysql_statements`), on
+/// PostgreSQL the whole text where a string holds a backslash, which only
+/// the session's `standard_conforming_strings` reads, and everywhere the
+/// statement an open string or comment is in goes with the rest of the
+/// text, so the server refuses it as written.
 pub fn plan_script(text: &str, grammar: SqlGrammar, base_char: usize) -> PlannedScript {
     let plan = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar));
     let mut batches = Batches {
@@ -51,7 +51,7 @@ pub fn plan_script(text: &str, grammar: SqlGrammar, base_char: usize) -> Planned
         planned: Vec::new(),
     };
     let statements = match grammar {
-        SqlGrammar::MySql => {
+        SqlGrammar::MySql | SqlGrammar::StarRocks => {
             mysql_statements(text, &plan).map(|ranges| ranges.into_iter().map(|range| (range, 1)).collect())
         }
         SqlGrammar::PostgreSql if backslash_in_a_string(text, &plan) => None,
@@ -284,6 +284,24 @@ mod tests {
             ["SELECT 1", "UPDATE t SET a = 1", "SELECT ROW_COUNT()"]
         );
         assert_eq!(planned.policy, BatchErrorPolicy::StopScript);
+    }
+
+    #[test]
+    fn starrocks_splits_with_the_driver_not_the_closed_batcher() {
+        // Plain terminators split, as on MySQL.
+        assert_eq!(
+            texts(&plan_script(
+                "SELECT 1;\nUPDATE t SET a = 1;\nSELECT 2",
+                SqlGrammar::StarRocks,
+                0
+            )),
+            ["SELECT 1", "UPDATE t SET a = 1", "SELECT 2"]
+        );
+        // An open string sends the whole text, as the driver does; the closed batcher would cut it at the `;`.
+        assert_eq!(
+            texts(&plan_script("SELECT 1; SELECT 'open", SqlGrammar::StarRocks, 0)),
+            ["SELECT 1; SELECT 'open"]
+        );
     }
 
     // Cut at each `;`, the body would fail and Go on would run its DELETE on its own.

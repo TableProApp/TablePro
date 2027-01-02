@@ -43,7 +43,7 @@ pub fn session_state_after(sql: &str, grammar: SqlGrammar, held: &Held, complete
         for statement in &statements_of(head, plan).statements {
             match grammar {
                 SqlGrammar::PostgreSql => postgres(statement, completed, &mut held),
-                SqlGrammar::MySql => {
+                SqlGrammar::MySql | SqlGrammar::StarRocks => {
                     mysql(statement, &mut held);
                     // MySQL gets one statement at a time, so what follows is a routine's body.
                     if is_any(statement.first(), &["CREATE"]) {

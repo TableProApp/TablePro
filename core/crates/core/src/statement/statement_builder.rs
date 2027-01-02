@@ -17,6 +17,7 @@ pub struct StatementBuilder {
     sql: String,
     params: Vec<BoundParam>,
     inline: bool,
+    record: bool,
 }
 
 impl StatementBuilder {
@@ -24,12 +25,31 @@ impl StatementBuilder {
         Self::default()
     }
 
+    // The bound form an inlining dialect keeps only as history: its parameters are never run, so a value that does
+    // not fit its column's parameter (a LARGEINT past i64) still records as a marker. The marker is the dialect's,
+    // the value is dropped.
+    pub fn record() -> Self {
+        Self {
+            record: true,
+            ..Self::default()
+        }
+    }
+
     // Writes each value as the dialect's literal and binds none, for SQL a person reads or a share link carries.
-    // Never for a statement the app runs with values from outside.
+    // The app runs such SQL with values from outside only for a dialect whose inlines_values() is true:
+    // StarRocks, which takes no bound parameters, and whose literal() renders a value the same in any sql_mode.
     pub fn inlining() -> Self {
         Self {
             inline: true,
             ..Self::default()
+        }
+    }
+
+    // Inline when the dialect takes no bound parameters (StarRocks), bind otherwise.
+    pub fn for_dialect(dialect: &dyn SqlDialect) -> Self {
+        match dialect.inlines_values() {
+            true => Self::inlining(),
+            false => Self::new(),
         }
     }
 
@@ -69,7 +89,10 @@ impl StatementBuilder {
         if self.inline {
             return inline_literal(dialect, &value, target);
         }
-        let placeholder = dialect.placeholder(self.params.len(), value, target)?;
+        // The record form keeps the marker only; binding a NULL skips the value's type check yet writes the marker
+        // the dialect would give this column.
+        let bound = if self.record { Value::Null } else { value };
+        let placeholder = dialect.placeholder(self.params.len(), bound, target)?;
         if let Some(param) = placeholder.param {
             self.params.push(param);
         }

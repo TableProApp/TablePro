@@ -20,4 +20,9 @@ pub enum InsertConflict {
     /// It replaces the row that has the key, as a plain CQL INSERT
     /// does. A save first proves no row has the key.
     Replaced,
+    /// Like `Replaced` where the table has a key, but a table with no
+    /// key takes every row, since no key can collide. A StarRocks
+    /// PRIMARY KEY table replaces a taken key; a DUPLICATE table keeps
+    /// every row.
+    ReplacedWhenKeyed,
 }

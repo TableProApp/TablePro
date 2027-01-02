@@ -393,6 +393,9 @@ fn write_outcome_message(error: &DriverError) -> String {
                 ("error", &driver_message(source)),
             ],
         ),
+        DriverError::RowGuardFailed { expected: 0, .. } => {
+            crate::i18n::gettext("A row with this key already exists, so it was not inserted. Reload to see it.")
+        }
         DriverError::RowGuardFailed { expected, actual, .. } => crate::i18n::gettext_f(
             "The save matched {actual} rows where it expected {expected}, so the row is not the one that was loaded. Nothing was changed; reload and try again.",
             &[("actual", &actual.to_string()), ("expected", &expected.to_string())],

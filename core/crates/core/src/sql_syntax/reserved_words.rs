@@ -215,7 +215,7 @@ impl SqlGrammar {
     pub(crate) fn reserved_words(self) -> &'static str {
         match self {
             Self::PostgreSql => POSTGRESQL,
-            Self::MySql => MYSQL,
+            Self::MySql | Self::StarRocks => MYSQL,
             Self::Sqlite => SQLITE,
             Self::MsSql => MSSQL,
             Self::ClickHouse => CLICKHOUSE,

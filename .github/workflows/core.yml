@@ -314,3 +314,41 @@ jobs:
         run: |
           cargo test --locked -p tablepro-driver-mssql --test integration -- --ignored windows_server::force_strict:: 2>&1 | tee force-strict.log
           grep "test result: ok. 1 passed" force-strict.log
+
+  starrocks:
+    name: StarRocks smoke (Linux x64)
+    # Nightly only: booting the all-in-one image takes about a minute, so pull requests compile the
+    # ignored smoke in the check job but leave it to run here.
+    if: ${{ inputs.extended }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+      - name: Install the MySQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends default-mysql-client
+      - name: Start StarRocks
+        run: docker run -d --name starrocks -p 9030:9030 -p 8030:8030 -p 8040:8040 mirror.gcr.io/starrocks/allin1-ubuntu:latest
+      - name: Wait for the backend
+        run: |
+          for i in $(seq 1 60); do
+            if mysql -h127.0.0.1 -P9030 -uroot --connect-timeout=3 -e "SHOW BACKENDS\G" 2>/dev/null | grep -q 'Alive: true'; then
+              echo "ready after ~$((i * 5))s"; exit 0
+            fi
+            sleep 5
+          done
+          echo "backend never came up"; docker logs starrocks | tail -50; exit 1
+      # A filter that matches nothing still reports ok, so check that some test ran.
+      - name: Smoke
+        run: |
+          cargo test --locked -p tablepro-driver-mysql --test integration starrocks_smoke -- --ignored --nocapture --test-threads=1 2>&1 | tee smoke.log
+          grep -E "test result: ok\. [1-9][0-9]* passed" smoke.log
