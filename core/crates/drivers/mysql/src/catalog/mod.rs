@@ -310,6 +310,11 @@ pub(crate) fn classify_default(
         MySqlFlavour::MySql | MySqlFlavour::StarRocks if extra.default_generated => {
             ColumnDefault::Expression(catalog_expression(text, flavour))
         }
+        // StarRocks never marks an expression default with DEFAULT_GENERATED, so read it from the text: a
+        // timestamp keyword or a function call such as uuid() is the server's to compute, not a literal.
+        MySqlFlavour::StarRocks if is_server_expression(text) => {
+            ColumnDefault::Expression(catalog_expression(text, flavour))
+        }
         MySqlFlavour::MySql | MySqlFlavour::StarRocks => match &column_type.kind {
             // The text is the value, spaces and all, and an empty one is
             // the empty string rather than no default.
@@ -343,6 +348,29 @@ fn literal(text: &str, column_type: &ColumnType) -> Option<ColumnDefault> {
         Ok(Value::Null) | Err(_) => None,
         Ok(value) => Some(ColumnDefault::Literal(value)),
     }
+}
+
+/// A StarRocks DEFAULT the server computes: a timestamp keyword, or an
+/// identifier followed by a call such as uuid() or now(6).
+fn is_server_expression(text: &str) -> bool {
+    let trimmed = text.trim();
+    let name_end = trimmed.find('(').unwrap_or(trimmed.len());
+    let name = trimmed[..name_end].trim();
+    let is_identifier = name
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_');
+    if !is_identifier {
+        return false;
+    }
+    let is_call = trimmed[name_end..].trim_start().starts_with('(');
+    is_call
+        || name.eq_ignore_ascii_case("current_timestamp")
+        || name.eq_ignore_ascii_case("localtime")
+        || name.eq_ignore_ascii_case("localtimestamp")
 }
 
 /// A column of a result set, typed from what the server sent with it.
@@ -650,6 +678,25 @@ mod tests {
         assert!(matches!(
             classify_default(Some("current_timestamp()"), &stamp, &plain, mariadb),
             ColumnDefault::Expression(expression) if expression.as_sql() == "current_timestamp()"
+        ));
+
+        // StarRocks leaves EXTRA empty, so a computed default is read from its text, not from DEFAULT_GENERATED.
+        let starrocks = MySqlFlavour::StarRocks;
+        assert_eq!(
+            classify_default(Some("eu"), &text, &plain, starrocks),
+            ColumnDefault::Literal(Value::Text("eu".to_owned()))
+        );
+        assert!(matches!(
+            classify_default(Some("uuid()"), &text, &plain, starrocks),
+            ColumnDefault::Expression(expression) if expression.as_sql() == "uuid()"
+        ));
+        assert!(matches!(
+            classify_default(Some("now(6)"), &text, &plain, starrocks),
+            ColumnDefault::Expression(expression) if expression.as_sql() == "now(6)"
+        ));
+        assert!(matches!(
+            classify_default(Some("CURRENT_TIMESTAMP"), &text, &plain, starrocks),
+            ColumnDefault::Expression(_)
         ));
     }
 
