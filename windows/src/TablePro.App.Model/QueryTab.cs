@@ -158,6 +158,9 @@ public sealed partial class QueryTab : IWorkspaceTab
     private bool _sorting;
     private bool _confirming;
     private bool _switching;
+
+    // The open transaction changed the catalog, which shows once it commits.
+    private bool _catalogWaits;
     private string? _listedDefault;
     private SqlFileFormat _format = SqlFileFormat.Utf8;
     private SqlFileStamp? _stamp;
@@ -249,6 +252,9 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     // A run the user started ended, cancelled or not; a sort or a commit is not one.
     public event EventHandler<RunEnd>? RunEnded;
+
+    // What a run or a commit did to the catalog can be read now, so the sidebar lists it again.
+    public event EventHandler? CatalogChanged;
 
     // Whether the tab's grid wraps long values, which the View menu and the header menu turn on and off.
     public bool WrapsText { get; private set; }
@@ -854,6 +860,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         // The run replaces the rows the result's edits name, which were asked about first.
         ReleaseResult();
         RunEnd? ended = null;
+        var catalogChanged = false;
         var began = Stopwatch.GetTimestamp();
         SetRunning(true);
         try
@@ -908,6 +915,8 @@ public sealed partial class QueryTab : IWorkspaceTab
                 }
 
                 await AfterRunAsync(lossTold).ConfigureAwait(true);
+                // Typed text can hold several statements, and the ones before a failure stay; a commit that fails keeps none.
+                catalogChanged = ChangedCatalog(sql, typed: record) && (record || _results.Outcome is not QueryOutcome.Failed);
                 await BindResultAsync(sql, cancellationToken).ConfigureAwait(true);
             }
         }
@@ -930,6 +939,11 @@ public sealed partial class QueryTab : IWorkspaceTab
         if (ended is not null && !_work.IsClosed)
         {
             RunEnded?.Invoke(this, ended);
+        }
+
+        if (catalogChanged && !_work.IsClosed)
+        {
+            CatalogChanged?.Invoke(this, EventArgs.Empty);
         }
 
         // After the tab is idle, and inside its work, so a close waits for the write before the session goes.
@@ -1079,6 +1093,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         HistoryRun? ran = null;
         ReleaseResult();
         RunEnd? ended = null;
+        var catalogChanged = false;
         var began = Stopwatch.GetTimestamp();
         SetRunning(true);
         try
@@ -1118,10 +1133,10 @@ public sealed partial class QueryTab : IWorkspaceTab
                     : null;
                 var held = WorkspaceNotices.Holds(_results.Transaction);
                 await AfterRunAsync(log.LossTold).ConfigureAwait(true);
-                if (failure is not null || _results.Outcome is not QueryOutcome.Completed)
-                {
-                    await UndoUnfinishedAsync(editor, plan, held, cancellationToken).ConfigureAwait(true);
-                }
+                var undone = (failure is not null || _results.Outcome is not QueryOutcome.Completed)
+                    && await UndoUnfinishedAsync(editor, plan, held, cancellationToken).ConfigureAwait(true);
+                // One that stopped can have made some of its changes.
+                catalogChanged = ChangedCatalog(text, typed: true) && !undone;
 
                 if (_resultView is not null && !_work.IsClosed && _results.ResultSetCount > 0)
                 {
@@ -1134,10 +1149,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             if (!_work.IsClosed)
             {
                 _results.ShowError(exception.Error);
-                ended = new RunEnd(Stopwatch.GetElapsedTime(began), false, _view.WordError(exception.Error), null, null)
-                {
-                    ChangesTables = _stopsAtError,
-                };
+                ended = new RunEnd(Stopwatch.GetElapsedTime(began), false, _view.WordError(exception.Error), null, null);
             }
         }
         finally
@@ -1149,6 +1161,11 @@ public sealed partial class QueryTab : IWorkspaceTab
         if (ended is not null && !_work.IsClosed)
         {
             RunEnded?.Invoke(this, ended);
+        }
+
+        if (catalogChanged && !_work.IsClosed)
+        {
+            CatalogChanged?.Invoke(this, EventArgs.Empty);
         }
 
         if (ran is not null && _history is { } history && !_work.IsClosed)
@@ -1164,15 +1181,31 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
     }
 
+    // The sidebar reads on another connection, which sees what a transaction did only once it commits. A COMMIT typed
+    // here counts as a change, and the tab's own Commit only if the transaction made one.
+    private bool ChangedCatalog(string sql, bool typed)
+    {
+        var changes = _session.ChangesCatalog(sql);
+        if (WorkspaceNotices.Holds(Transaction))
+        {
+            _catalogWaits |= changes;
+            return false;
+        }
+
+        var shows = changes && (typed || _catalogWaits);
+        _catalogWaits = false;
+        return shows;
+    }
+
     // A script that stopped halfway would leave its settings for what runs here next. These are the ones a connection
-    // opens with (core/crates/drivers/sqlite/src/open.rs).
-    private async Task UndoUnfinishedAsync(
+    // opens with (core/crates/drivers/sqlite/src/open.rs). True where that rolled its changes back.
+    private async Task<bool> UndoUnfinishedAsync(
         ITabEditor editor, ScriptPlan plan, bool held, CancellationToken cancellationToken)
     {
         if (!_stopsAtError || !ReferenceEquals(_editor, editor)
             || !plan.Batches.Any(planned => planned.Batch.Text.Contains(ForeignKeysOff, StringComparison.Ordinal)))
         {
-            return;
+            return false;
         }
 
         using var undo = editor.RunScript(
@@ -1195,7 +1228,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
         if (end is not { Lost: false } || _work.IsClosed)
         {
-            return;
+            return false;
         }
 
         ShowTransaction(end.Transaction);
@@ -1208,6 +1241,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         {
             _view.ShowScriptUndone();
         }
+
+        return held && end.Transaction is TransactionState.Idle;
     }
 
     // As the Linux app keeps a run: a timeout is a failure, and a run with no end is not kept.
@@ -1250,10 +1285,7 @@ public sealed partial class QueryTab : IWorkspaceTab
                 _ => null,
             },
             _results.ResultSetCount > 0 ? _results.RowCount : null,
-            _results.RowsAffected)
-        {
-            ChangesTables = _stopsAtError,
-        };
+            _results.RowsAffected);
 
     private static QueryOptions RunOptions(AppSettings settings) => new(
         settings.RowLimit,

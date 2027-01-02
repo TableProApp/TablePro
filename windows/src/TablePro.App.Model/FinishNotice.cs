@@ -3,11 +3,7 @@ using System.Globalization;
 namespace TablePro.App.Model;
 
 // How a run the user started ended: Rows is the result's, null with no result set; Failure is worded already.
-public sealed record RunEnd(TimeSpan Elapsed, bool Cancelled, string? Failure, long? Rows, long? RowsAffected)
-{
-    // A compare's script, which makes and drops tables. Stopped halfway, a server may keep what came before.
-    public bool ChangesTables { get; init; }
-}
+public sealed record RunEnd(TimeSpan Elapsed, bool Cancelled, string? Failure, long? Rows, long? RowsAffected);
 
 // When finished work notifies, as macOS's Settings > Notifications decides it.
 public static class FinishNotice
