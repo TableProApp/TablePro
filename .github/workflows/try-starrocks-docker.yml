@@ -1,0 +1,162 @@
+name: Try StarRocks server tests
+on:
+  push:
+    branches: [try/starrocks-docker]
+permissions:
+  contents: read
+concurrency:
+  group: try-starrocks-docker
+  cancel-in-progress: true
+
+env:
+  # Line tables still give a backtrace its files and lines. Full debug info made each Rust cache about 45% larger,
+  # and with core.yml's and windows.yml's they share the repository's 10 GB, which evicted those.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_ABOUT_VERSION: 0.9.2
+  CARGO_DENY_VERSION: 0.20.2
+  # The Flatpak Devel manifest pins the same release.
+  CARGO_NEXTEST_VERSION: 0.9.144
+  CARGO_SHEAR_VERSION: 1.13.4
+  LYCHEE_VERSION: 0.24.2
+  LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+  # The fixtures' Docker Hub images, as the job images below (.claude/rules/ci.md, Writing a workflow).
+  TABLEPRO_TEST_DOCKER_HUB_MIRROR: mirror.gcr.io
+
+jobs:
+  integration:
+    name: Docker tests (${{ matrix.package }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      # GitHub Free runs 20 jobs at once across the account.
+      max-parallel: 3
+      # Longest first: with three at a time, a long suite started last ran on alone.
+      matrix:
+        package:
+          - tablepro-driver-mysql
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - &docker-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &docker-system
+        name: Install system dependencies
+        env:
+          EXTRA_PACKAGES: ${{ matrix.apt }}
+        run: |
+          # The runner's packages.microsoft.com source fails the update with a 403 at times, and nothing here comes from it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update
+          # shellcheck disable=SC2086 # the matrix names zero or more packages
+          sudo apt-get install -y build-essential pkg-config $EXTRA_PACKAGES
+      - &docker-toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+      - &docker-nextest
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}
+      - &docker-available
+        name: Verify docker is available
+        run: docker version
+      - name: Docker tests
+        env:
+          PACKAGE: ${{ matrix.package }}
+          FEATURES: ${{ matrix.features }}
+        run: cargo nextest run --locked --profile ci -p "$PACKAGE" ${FEATURES:+--features "$FEATURES"} --run-ignored only
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ matrix.package }}
+          path: target/nextest/ci/junit.xml
+
+  # Nightly: each driver's whole suite again on every other release it supports (core/docs/testing.md, Server releases).
+  integration-app:
+    # The app links GTK 4.22 and libadwaita 1.9, which the host runner
+    # cannot build, so this runs in the fast job's image like the
+    # session job. Only the named test targets run: the app's startup
+    # test needs Meson and the fast job already covers it. The library's
+    # Docker tests put widgets on screen, so they run under Xvfb.
+    name: Docker tests (tablepro)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mirror.gcr.io/library/ubuntu:26.04
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      options: -v /var/run/docker.sock:/var/run/docker.sock
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system dependencies
+        # The -dev packages the app links, as in the fast job, and the
+        # display and session bus its widget tests run on.
+        run: |
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            curl \
+            pkgconf \
+            libglib2.0-bin \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            libgtksourceview-5-dev \
+            libkrb5-dev \
+            liblcms2-dev \
+            libseccomp-dev \
+            clang \
+            libclang-dev \
+            xvfb \
+            xauth \
+            dbus-daemon
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+          key: tablepro-app
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # As in the fast job: the cache restores DuckDB's sources without files.
+      - name: Drop the emptied DuckDB sources
+        run: rm -rf ../target/duckdb-sources
+      # The app links libghostty-vt by default, through its terminal feature.
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}
+      - name: Verify docker is available
+        # No Docker CLI in the image; the API answers on the socket.
+        run: curl --fail --silent --show-error --unix-socket /var/run/docker.sock http://localhost/_ping
+      - name: Docker tests
+        # The gtk suite's environment (docs/testing.md, Unit tests).
+        env:
+          GSK_RENDERER: cairo
+          GTK_A11Y: test
+          GDK_BACKEND: x11
+        run: |
+          xvfb-run -a dbus-run-session -- \
+            cargo nextest run --locked --profile ci -p tablepro --lib --test tracker_save_postgres --run-ignored only
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-tablepro
+          path: target/nextest/ci/junit.xml
