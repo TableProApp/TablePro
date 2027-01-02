@@ -201,6 +201,7 @@ impl LiveEditing {
         state
             .session
             .saved_copy(parts.now(), texts.change_tag.to_owned(), &saved);
+        state.seen = with_plain_line_ends(texts.tab) == state.session.text().text();
         if let Some((text, draft)) = left.filter(|(text, _)| *text != state.session.text().text()) {
             state.keeps(text, Some(Mine { draft, store_at: None }));
         }

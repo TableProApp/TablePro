@@ -30,6 +30,8 @@ pub(super) struct Inner {
     pub(super) kick: Notify,
     pub(super) read: Notify,
     pub(super) raised: Notify,
+    // Something changed that can begin or end the wait for the others' text.
+    pub(super) moved: Notify,
     told: AtomicBool,
     // One draft at a time, so that an older one never comes after a newer one.
     pub(super) storing: tokio::sync::Mutex<()>,
@@ -46,6 +48,7 @@ impl Inner {
             kick: Notify::new(),
             read: Notify::new(),
             raised: Notify::new(),
+            moved: Notify::new(),
             told: AtomicBool::new(false),
             storing: tokio::sync::Mutex::default(),
             left: watch::Sender::new(false),
@@ -63,6 +66,7 @@ impl Inner {
 
     // The app hears of it once, however much comes before it takes it.
     pub(super) fn tell(&self) {
+        self.moved.notify_one();
         if !self.told.swap(true, Ordering::SeqCst) {
             self.raised.notify_one();
         }
@@ -70,6 +74,7 @@ impl Inner {
 
     pub(super) fn look_again(&self) {
         self.kick.notify_one();
+        self.moved.notify_one();
         if self.lock().wants_read {
             self.read.notify_one();
         }
@@ -240,6 +245,8 @@ impl LiveQuery {
         state.follow(true);
         state.asked_again = true;
         state.rejoined.clear();
+        // It may only have taken too long, and is still at it.
+        state.joins_from_now();
         drop(state);
         self.inner.tell();
         self.inner.look_again();

@@ -84,6 +84,7 @@ pub(super) struct KeptSnapshot {
     pub(super) body: String,
     // None while the server has it.
     pub(super) goes_at: Option<Millis>,
+    pub(super) tries: u32,
 }
 
 impl LiveSession {
@@ -109,13 +110,16 @@ impl LiveSession {
             let last = (!self.cursor.gone).then_some(0);
             return [sealed(last, Due::Cursor), store, None, None, None, None];
         }
-        if self.over.is_some() || !self.caught_up {
+        if self.over.is_some() {
             return [store, None, None, None, None, None];
         }
         let snapshot = sealed(self.snapshot.as_ref().and_then(|kept| kept.goes_at), Due::Snapshot);
-        // The log has no start before it, and nobody else is in it.
-        if self.snapshot.as_ref().is_some_and(|kept| kept.number == 0) {
+        // Also before the log is read to its end: until the server has it, nobody can read or write there.
+        if self.owes_the_start() {
             return [snapshot, store, None, None, None, None];
+        }
+        if !self.caught_up {
+            return [store, None, None, None, None, None];
         }
         let decided = !self.chain.is_undecided();
         [
@@ -238,7 +242,28 @@ impl LiveSession {
             chain: self.chain.clone(),
             body,
             goes_at: Some(now + wait),
+            tries: 0,
         });
+    }
+
+    // Whoever made the log owes it the snapshot at 0 until the server says that it has it.
+    pub fn owes_the_start(&self) -> bool {
+        self.snapshot.as_ref().is_some_and(|kept| kept.number == 0)
+    }
+
+    // The server has no snapshot of the log yet. Only its maker can be in one, so the last run ended before it was sent.
+    pub fn starts_again(&mut self, now: Millis) {
+        if self.text.position() == 0 {
+            self.keep_snapshot(now, true);
+        }
+    }
+
+    // The network is back, or the person asks.
+    pub fn start_goes_now(&mut self) {
+        if let Some(kept) = self.snapshot.as_mut().filter(|kept| kept.number == 0) {
+            kept.goes_at = kept.goes_at.map(|_| 0);
+            kept.tries = 0;
+        }
     }
 
     // The server has one of this mark.

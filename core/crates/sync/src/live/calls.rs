@@ -77,6 +77,13 @@ pub struct NotTaken {
     pub format: Option<u32>,
 }
 
+impl NotTaken {
+    // Somebody else's log has no snapshot yet.
+    pub(crate) fn is_starting(&self) -> bool {
+        matches!(&self.error, TransportError::Server { code, .. } if code == "live_starting")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveEvent {
     pub query: QueryPlace,

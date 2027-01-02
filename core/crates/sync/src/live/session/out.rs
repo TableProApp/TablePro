@@ -206,9 +206,10 @@ impl LiveSession {
         let sealed = kept
             .chain
             .seal_snapshot(key.version_key()?, self.me, kept.body.as_bytes());
-        // One that can't be sealed is dropped. The next mark brings another.
+        // One that can't be sealed is dropped. The next mark brings another, but nothing takes the place of the first.
         if sealed.is_err() {
-            self.snapshot = None;
+            kept.goes_at = Some(0);
+            self.snapshot.take_if(|kept| kept.number > 0);
         }
         let (head, sealed) = sealed?;
         Ok(Some(Out::Snapshot(head, sealed)))
@@ -271,11 +272,6 @@ impl LiveSession {
     pub fn snapshot_refused(&mut self, now: Millis, number: u64, why: Refused) {
         match why {
             Refused::Over(over) => self.ends(over),
-            Refused::Later(wait) => {
-                if let Some(kept) = self.snapshot.as_mut().filter(|kept| kept.number == number) {
-                    kept.goes_at = Some(now + wait.unwrap_or(FIRST_RETRY));
-                }
-            }
             // It may be the log's first, which nobody can join before, so it goes again under that key.
             Refused::OtherKey(version) => {
                 if let Some(kept) = self.snapshot.as_mut().filter(|kept| kept.number == number) {
@@ -283,8 +279,20 @@ impl LiveSession {
                     self.going.wants = self.going.wants.max(Some(version));
                 }
             }
+            // The first one stays, whatever the server has against it.
             _ => {
-                self.snapshot.take_if(|kept| kept.number == number);
+                let wait = match why {
+                    Refused::Later(wait) => wait,
+                    _ if number == 0 => None,
+                    _ => {
+                        self.snapshot.take_if(|kept| kept.number == number);
+                        return;
+                    }
+                };
+                if let Some(kept) = self.snapshot.as_mut().filter(|kept| kept.number == number) {
+                    kept.goes_at = Some(now + wait.unwrap_or_else(|| backoff(kept.tries)));
+                    kept.tries += 1;
+                }
             }
         }
     }

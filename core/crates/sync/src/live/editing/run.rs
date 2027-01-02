@@ -68,6 +68,12 @@ enum ReadOn {
     Failed(Option<Millis>),
 }
 
+pub(super) struct NotRead {
+    why: Refused,
+    // The log has no snapshot yet.
+    starts: bool,
+}
+
 // What `send_batch` needs of the session it is for.
 struct Name {
     log: LiveLogId,
@@ -89,6 +95,7 @@ impl Run {
             () = self.sending() => {}
             () = self.reading(heard) => {}
             () = self.telling(listener.as_ref()) => {}
+            () = self.joining() => {}
             () = self.left_too_long() => self.finish().await,
         }
     }
@@ -104,6 +111,28 @@ impl Run {
         loop {
             self.inner.raised.notified().await;
             listener.changed();
+        }
+    }
+
+    // Catching up has an end, also while a call gets no answer.
+    async fn joining(&self) {
+        loop {
+            let now = self.inner.now();
+            let (until, is_late) = self.inner.lock().looks_at_joining(now);
+            if is_late {
+                self.inner.tell();
+            }
+            let moved = self.inner.moved.notified();
+            match until {
+                Some(until) => {
+                    let wait = Duration::from_millis(until.saturating_sub(now));
+                    tokio::select! {
+                        () = moved => {}
+                        () = tokio::time::sleep(wait) => {}
+                    }
+                }
+                None => moved.await,
+            }
         }
     }
 
@@ -149,6 +178,7 @@ impl Run {
         state.wants_read = true;
         drop(state);
         self.inner.read.notify_one();
+        self.inner.kick.notify_one();
         self.inner.tell();
     }
 
@@ -284,7 +314,10 @@ impl Run {
             Err(error) => {
                 tracing::debug!(code = error.code(), "no key to seal a live message with");
                 let now = self.inner.now();
-                self.inner.lock().session.no_key(now, Some(STORE_AGAIN));
+                let mut state = self.inner.lock();
+                state.refused = Some(error.code());
+                state.session.no_key(now, Some(STORE_AGAIN));
+                drop(state);
                 self.ask_for_a_pass();
                 return;
             }
@@ -332,7 +365,15 @@ impl Run {
                 let now = self.inner.now();
                 let mut state = self.inner.lock();
                 match refused {
-                    None => state.session.snapshot_there(head.number),
+                    None => {
+                        let starts = state.session.owes_the_start();
+                        state.session.snapshot_there(head.number);
+                        // The log was not there to read before.
+                        if starts {
+                            state.wants_read = true;
+                            self.inner.read.notify_one();
+                        }
+                    }
                     Some(why) => state.session.snapshot_refused(now, head.number, why),
                 }
             }
@@ -364,10 +405,12 @@ impl Run {
         self.answered(answer)
     }
 
-    pub(super) async fn page(&self, log: LiveLogId, after: Option<u64>) -> Result<LogPage, Refused> {
-        let (place, transport, proof) = (&self.inner.place, &self.inner.parts.transport, self.proof().await?);
+    pub(super) async fn page(&self, log: LiveLogId, after: Option<u64>) -> Result<LogPage, NotRead> {
+        let (place, transport) = (&self.inner.place, &self.inner.parts.transport);
+        let proof = self.proof().await.map_err(|why| NotRead { why, starts: false })?;
         let answer = transport.read_live(place, log, after, &proof).await;
-        self.answered(answer)
+        let starts = matches!(&answer, Err(not) if not.is_starting());
+        self.answered(answer).map_err(|why| NotRead { why, starts })
     }
 
     async fn send_batch(&self, stored: bool, name: Name, sent: SentBatch) {
@@ -415,6 +458,7 @@ impl Run {
             state.away = away;
             self.inner.tell();
         }
+        state.refused = answer.as_ref().err().map(|not| code_of(&not.error));
         answer.map_err(|not| {
             if not.why == Refused::Over(Over::Person) {
                 state.person_code = Some(code_of(&not.error));
@@ -453,7 +497,11 @@ impl Run {
                 one = heard.recv() => match one {
                     None => return std::future::pending().await,
                     Some(Heard::Opened) => {
-                        self.inner.lock().up = true;
+                        let mut state = self.inner.lock();
+                        state.up = true;
+                        state.session.start_goes_now();
+                        drop(state);
+                        self.inner.kick.notify_one();
                         read_at = Some(Instant::now());
                     }
                     Some(Heard::Lost) => {
@@ -467,10 +515,18 @@ impl Run {
                     }
                 },
                 () = self.inner.read.notified() => {
-                    // A server that fails is not asked sooner because someone types.
-                    let failed = std::mem::take(&mut self.inner.lock().read_failed);
-                    let soon = if failed { FIRST_WAIT } else { Duration::ZERO };
-                    read_at = Some(read_at.unwrap_or_else(|| Instant::now() + soon));
+                    let (failed, now) = {
+                        let mut state = self.inner.lock();
+                        (std::mem::take(&mut state.read_failed), std::mem::take(&mut state.reads_now))
+                    };
+                    if now {
+                        wait = FIRST_WAIT;
+                        read_at = Some(Instant::now());
+                    } else {
+                        // A server that fails is not asked sooner because someone types.
+                        let soon = if failed { FIRST_WAIT } else { Duration::ZERO };
+                        read_at = Some(read_at.unwrap_or_else(|| Instant::now() + soon));
+                    }
                 }
                 () = pin!(due) => {
                     self.inner.lock().wants_read = false;
@@ -526,8 +582,10 @@ impl Run {
             }
             // Nothing was left out, so it is about a snapshot, which has to be of the last mark.
             LiveNews::Moved { number: Some(number) } if number <= queued_to => {
-                self.inner.lock().session.snapshot_there(number);
-                false
+                let mut state = self.inner.lock();
+                let starts = state.session.owes_the_start();
+                state.session.snapshot_there(number);
+                starts
             }
             LiveNews::Moved { .. } => true,
             // The read says why, and the session stops with that. If it gets an answer all the same, it goes on reading.
@@ -570,14 +628,20 @@ impl Run {
             let (log, after, newest) = {
                 let state = self.inner.lock();
                 let rests = state.session.over().is_some() || state.next.is_some();
-                if rests || state.stopped.is_some_and(|(_, again)| !again) {
+                // `seal` asks again once the server has it.
+                if rests || state.session.owes_the_start() || state.stopped.is_some_and(|(_, again)| !again) {
                     return ReadOn::Rest;
                 }
                 (state.session.name().log, state.queued_to, state.session.newest())
             };
             let page = match self.page(log, Some(after)).await {
                 Ok(page) => page,
-                Err(why) => {
+                Err(NotRead { why, starts }) => {
+                    let now = self.inner.now();
+                    if starts && self.inner.lock().starts_again(now) {
+                        self.inner.kick.notify_one();
+                        return ReadOn::Rest;
+                    }
                     let wait = match why {
                         Refused::Later(wait) => wait,
                         Refused::Over(over) => {
@@ -711,6 +775,7 @@ pub(super) fn code_of(error: &TransportError) -> &'static str {
         TransportError::Server { code, .. } => match code.as_str() {
             "live_full" => "sync.live.full",
             "live_format" => "sync.live.format",
+            "live_starting" => "sync.live.starting",
             _ => error.code(),
         },
         _ => error.code(),

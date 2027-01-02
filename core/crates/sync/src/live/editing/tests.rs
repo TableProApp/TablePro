@@ -89,8 +89,13 @@ struct Server {
     hangs: Mutex<HashSet<u128>>,
     // What the next join says is the log's last number, as if the rest came right after it.
     joins_at: Mutex<Option<u64>>,
-    // A join waits for whoever holds it.
+    // A join waits for whoever holds it, and so does a snapshot.
     joins: tokio::sync::Mutex<()>,
+    snapshots: tokio::sync::Mutex<()>,
+    // How many more snapshots get no answer.
+    drops: Mutex<usize>,
+    // Whose next join comes at the same moment as another one that makes the log.
+    collides: Mutex<HashSet<u128>>,
     // How many batches a log has that doesn't end where it should.
     runs_on_to: Mutex<u64>,
 }
@@ -107,6 +112,9 @@ impl Server {
             hangs: Mutex::default(),
             joins_at: Mutex::default(),
             joins: tokio::sync::Mutex::default(),
+            snapshots: tokio::sync::Mutex::default(),
+            drops: Mutex::default(),
+            collides: Mutex::default(),
             runs_on_to: Mutex::default(),
         });
         server.new_key(1);
@@ -215,6 +223,18 @@ impl Server {
     }
 }
 
+fn starting() -> NotTaken {
+    NotTaken {
+        why: Refused::Later(None),
+        error: TransportError::Server {
+            status: 409,
+            code: "live_starting".to_owned(),
+            retry_after_ms: None,
+        },
+        format: None,
+    }
+}
+
 fn refused(why: Refused) -> NotTaken {
     NotTaken {
         why,
@@ -260,6 +280,9 @@ impl LiveTransport for Wire {
     async fn join_live(&self, _: &QueryPlace, join: JoinLive, _: &DpopKey) -> Result<Joined, NotTaken> {
         self.call("join")?;
         let _may = self.server.joins.lock().await;
+        if self.server.collides.lock().unwrap().remove(&self.id) {
+            return Err(starting());
+        }
         let mut held = self.server.log.lock().unwrap();
         let state = match held.as_ref() {
             None => LogState::New,
@@ -306,6 +329,9 @@ impl LiveTransport for Wire {
         self.call("read")?;
         let runs_on_to = *self.server.runs_on_to.lock().unwrap();
         self.with(log, None, |log| {
+            if log.snapshot.is_none() {
+                return Err(starting());
+            }
             if runs_on_to > 0 {
                 return Ok(long_page(log, after, runs_on_to));
             }
@@ -375,6 +401,14 @@ impl LiveTransport for Wire {
         _: &DpopKey,
     ) -> Result<(), NotTaken> {
         self.call("snapshot")?;
+        let _may = self.server.snapshots.lock().await;
+        {
+            let mut drops = self.server.drops.lock().unwrap();
+            if *drops > 0 {
+                *drops -= 1;
+                return Err(TransportError::Network { detail: String::new() }.into());
+            }
+        }
         self.with(log, Some(head.from.session), |log| {
             log.snapshot = Some((*head, sealed.clone()));
             let number = Some(log.batches.len() as u64);
@@ -437,6 +471,8 @@ fn long_page(log: &Log, after: Option<u64>, last: u64) -> LogPage {
 struct Keys {
     server: Arc<Server>,
     misses: Mutex<Option<Version>>,
+    // Nothing is sealed while someone holds it.
+    seals: tokio::sync::Mutex<()>,
 }
 
 #[async_trait]
@@ -456,6 +492,7 @@ impl TeamFlows for Keys {
     }
 
     async fn vault_sealing_key(&self, _: TeamId) -> Result<HeldVaultKey, SyncError> {
+        let _may = self.seals.lock().await;
         let misses = *self.misses.lock().unwrap();
         let keys: Vec<Version> = self.server.keys.lock().unwrap().keys().copied().collect();
         let held = keys.into_iter().rfind(|version| Some(*version) != misses).unwrap();
@@ -488,6 +525,7 @@ impl Device {
         let keys = Arc::new(Keys {
             server: Arc::clone(server),
             misses: Mutex::default(),
+            seals: tokio::sync::Mutex::default(),
         });
         let weak = Arc::downgrade(&keys);
         let feed = LiveFeed::new(weak.clone());
@@ -1329,4 +1367,178 @@ async fn starting_over_ends_the_log_and_everyone_goes_on_from_their_own_text() {
     theirs.type_at(0, "-- b\n");
     same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
     assert!(mine.take().mine.is_none() && theirs.take().mine.is_none());
+}
+
+// As the sign-in's one stream does: another query to follow takes a new stream, and every query hears the old one end.
+fn streams(device: &Device) {
+    let (feed, mut followed) = (device.feed.clone(), device.feed.followed());
+    tokio::spawn(async move {
+        while followed.changed().await.is_ok() {
+            let queries = followed.borrow_and_update().clone();
+            feed.lost();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            feed.opened(&queries);
+        }
+    });
+}
+
+async fn together(editor: &mut Editor) {
+    until(|| {
+        editor.take();
+        editor.phase() == LivePhase::Together
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_second_query_starts_although_the_stream_opens_anew_and_the_log_is_read_before() {
+    let world = World::new();
+    let ana = world.device(1);
+    streams(&ana);
+    let first = QueryPlace {
+        record_id: "another query".to_owned(),
+        ..place()
+    };
+    let _first = ana.feed.follow(&first);
+    let query = ana.editing.open(place(), texts(SAVED), Arc::new(Silent)).await.unwrap();
+    {
+        let _seals = ana.keys.seals.try_lock().unwrap();
+        // The old stream ends, the new one opens, and what reads the log does.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(query.state().phase, LivePhase::CatchingUp);
+        assert_eq!(world.server.count(&ana, "read"), 0);
+    }
+    let text = query.attach().encode_utf16().collect();
+    together(&mut Editor { query, text }).await;
+}
+
+#[tokio::test]
+async fn a_start_without_an_answer_goes_again_also_in_the_log_after_it() {
+    let world = World::new();
+    let ana = world.device(1);
+    *world.server.drops.lock().unwrap() = 1;
+    let mut mine = ana.open(&world.server, SAVED).await;
+    ana.feed.lost();
+    together(&mut mine).await;
+    assert_eq!(world.server.count(&ana, "snapshot"), 2);
+
+    *world.server.drops.lock().unwrap() = 1;
+    world.server.end_log();
+    until(|| {
+        mine.take();
+        ana.feed.lost();
+        world.server.count(&ana, "snapshot") > 2
+    })
+    .await;
+    together(&mut mine).await;
+    mine.type_at(8, ", 2");
+    until(|| world.server.batches() == 1).await;
+}
+
+#[tokio::test]
+async fn of_two_who_start_at_the_same_moment_one_waits_for_the_other() {
+    let world = World::new();
+    let (ana, bo) = (world.device(1), world.device(2));
+    world.server.collides.lock().unwrap().insert(2);
+    let starts = world.server.snapshots.lock().await;
+    let mut mine = ana.open(&world.server, SAVED).await;
+    ana.feed.lost();
+    let joins = async {
+        until(|| world.server.count(&bo, "join") == 2).await;
+        drop(starts);
+    };
+    let (mut theirs, ()) = tokio::join!(bo.open(&world.server, SAVED), joins);
+    mine.type_at(8, ", 2");
+    theirs.type_at(0, "-- b\n");
+    same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
+}
+
+#[tokio::test]
+async fn whoever_went_before_the_start_was_there_sends_it_when_they_are_back() {
+    let world = World::new();
+    let ana = world.device(1);
+    *world.server.drops.lock().unwrap() = usize::MAX;
+    let mut mine = ana.open(&world.server, SAVED).await;
+    mine.type_at(8, ", 2");
+    until(|| mine.query.inner.lock().session.is_stored()).await;
+    drop(mine);
+    drop(ana);
+
+    *world.server.drops.lock().unwrap() = 0;
+    let ana = world.device(1);
+    let mut mine = ana.open(&world.server, SAVED).await;
+    together(&mut mine).await;
+    until(|| world.server.batches() == 1).await;
+    assert_eq!(mine.text(), "SELECT 1, 2");
+}
+
+#[tokio::test]
+async fn a_start_nobody_sends_leaves_the_next_one_waiting_only_until_the_server_gives_up() {
+    let world = World::new();
+    let (ana, bo) = (world.device(1), world.device(2));
+    *world.server.drops.lock().unwrap() = usize::MAX;
+    drop(ana.open(&world.server, SAVED).await);
+    streams(&bo);
+    let gives_up = async {
+        until(|| world.server.count(&bo, "join") == 2).await;
+        *world.server.drops.lock().unwrap() = 0;
+        *world.server.log.lock().unwrap() = None;
+    };
+    let (mut theirs, ()) = tokio::join!(bo.open(&world.server, SAVED), gives_up);
+    together(&mut theirs).await;
+    assert!(world.server.log.lock().unwrap().as_ref().unwrap().snapshot.is_some());
+}
+
+#[tokio::test]
+async fn joining_that_takes_too_long_says_why_and_goes_on_when_the_person_tries_again() {
+    let world = World::new();
+    let ana = world.device(1);
+    let query = ana.editing.open(place(), texts(SAVED), Arc::new(Silent)).await.unwrap();
+    *world.server.refuses.lock().unwrap() = Some(NotTaken {
+        why: Refused::Later(Some(60_000)),
+        error: TransportError::Server {
+            status: 500,
+            code: "internal".to_owned(),
+            retry_after_ms: None,
+        },
+        format: None,
+    });
+    let text = query.attach().encode_utf16().collect();
+    let mut mine = Editor { query, text };
+    until(|| mine.query.state().phase != LivePhase::CatchingUp).await;
+    let late = LivePhase::Stopped {
+        code: "sync.server",
+        again: true,
+    };
+    assert_eq!(mine.phase(), late);
+
+    *world.server.refuses.lock().unwrap() = None;
+    mine.type_at(8, ", 2");
+    mine.query.join_again();
+    together(&mut mine).await;
+    until(|| world.server.batches() == 1).await;
+}
+
+#[tokio::test]
+async fn the_text_the_tab_showed_before_needs_nobody_to_confirm_it() {
+    let world = World::new();
+    let ana = world.device(1);
+    let mut mine = ana.open(&world.server, SAVED).await;
+    together(&mut mine).await;
+    mine.query.leave().await;
+    drop(mine);
+
+    for (tab, unconfirmed) in [(SAVED, false), ("SELECT 2", true)] {
+        let mut mine = ana.open(&world.server, tab).await;
+        together(&mut mine).await;
+        assert_eq!(mine.query.state().unconfirmed, unconfirmed, "{tab}");
+        mine.query.leave().await;
+    }
+
+    let mut mine = ana.open(&world.server, SAVED).await;
+    together(&mut mine).await;
+    let bo = world.device(2);
+    let mut theirs = bo.open(&world.server, SAVED).await;
+    theirs.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
 }

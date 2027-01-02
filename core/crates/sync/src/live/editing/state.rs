@@ -22,6 +22,11 @@ const AT_ONCE: Duration = Duration::from_millis(30);
 // From here on the editor gets the difference, not each batch.
 const AS_ONE: usize = 8;
 const UNCOMPARED: Millis = 3 * 60_000;
+// Somebody else has 30 seconds to start a log, and `join` waits a little longer than that.
+#[cfg(not(test))]
+const JOINS_WITHIN: Millis = 45_000;
+#[cfg(test)]
+const JOINS_WITHIN: Millis = 3_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LivePhase {
@@ -32,6 +37,7 @@ pub enum LivePhase {
     // This device has no key for what came.
     WaitingForKey,
     // With `again`, `join_again` goes on from the text as it is. Without it, the query has to be opened again.
+    // Catching up that takes too long is this too, with what the last call said, and still ends once one gets through.
     Stopped { code: &'static str, again: bool },
 }
 
@@ -56,7 +62,7 @@ pub struct LiveState {
     pub sending_stopped: bool,
     // The text came under an older key than the vault has now, so someone who is out of it can have made it.
     pub undecided: bool,
-    // This text is the log's word alone: nobody is here who has the same.
+    // This text is the log's word alone: nobody is here who has the same, and the tab showed another one before.
     pub unconfirmed: bool,
     pub conflict: bool,
     // The code of the last draft that could not be written.
@@ -135,6 +141,12 @@ pub(super) struct State {
     pub(super) person_code: Option<&'static str>,
     pub(super) asked_again: bool,
     pub(super) rejoined: Vec<Millis>,
+    // Since when it catches up, and whether that is too long.
+    joins_since: Option<Millis>,
+    joins_late: bool,
+    // What the last call was refused with.
+    pub(super) refused: Option<&'static str>,
+    pub(super) reads_now: bool,
     pub(super) people: People,
     pub(super) fixes: Vec<Vec<Edit>>,
     pub(super) mine: Option<String>,
@@ -145,6 +157,8 @@ pub(super) struct State {
     pub(super) typed_while_away: bool,
     pub(super) not_stored: Option<&'static str>,
     pub(super) started: bool,
+    // The text here is the one the tab showed before.
+    pub(super) seen: bool,
 }
 
 // What one pass over the inbox brought.
@@ -174,6 +188,10 @@ impl State {
             person_code: None,
             asked_again: false,
             rejoined: Vec::new(),
+            joins_since: None,
+            joins_late: false,
+            refused: None,
+            reads_now: false,
             people: People::default(),
             fixes: Vec::new(),
             mine: None,
@@ -184,6 +202,7 @@ impl State {
             typed_while_away: false,
             not_stored: None,
             started,
+            seen: false,
         }
     }
 
@@ -287,6 +306,7 @@ impl State {
                     let from = came.batch.head.from;
                     if from.session != self.session.id() {
                         self.people.wrote(from, now);
+                        self.seen = false;
                     }
                     brought.under_older_key |= under_older_key;
                     if !edits.is_empty() {
@@ -343,6 +363,7 @@ impl State {
             return Vec::new();
         };
         let before = self.session.text().text();
+        let known = self.started || self.seen || self.session.text().matched();
         let old = std::mem::replace(&mut self.session, next.session);
         let batches: Vec<Numbered> = next.batches.iter().map(|came| came.batch.clone()).collect();
         let goes_on = self.session.goes_on_from(now, &old, &batches);
@@ -378,7 +399,9 @@ impl State {
             self.keeps(mine, draft);
         }
         self.wants_read = true;
-        difference(&before, &self.session.text().text())
+        let edits = difference(&before, &self.session.text().text());
+        self.seen = known && edits.is_empty();
+        edits
     }
 
     pub(super) fn take(&mut self, now: Millis, word: Option<&RangeInclusive<u32>>) -> (LiveTaken, bool) {
@@ -433,6 +456,40 @@ impl State {
         !silent.is_empty()
     }
 
+    // When to look again, and whether the app has to hear that it takes too long.
+    pub(super) fn looks_at_joining(&mut self, now: Millis) -> (Option<Millis>, bool) {
+        if !self.catches_up() {
+            (self.joins_since, self.joins_late) = (None, false);
+            return (None, false);
+        }
+        let until = *self.joins_since.get_or_insert(now) + JOINS_WITHIN;
+        if now < until {
+            return (Some(until), false);
+        }
+        (None, !std::mem::replace(&mut self.joins_late, true))
+    }
+
+    // False when it is not this session that has to start the log.
+    pub(super) fn starts_again(&mut self, now: Millis) -> bool {
+        self.session.starts_again(now);
+        let owes = self.session.owes_the_start();
+        self.started |= owes;
+        owes
+    }
+
+    pub(super) fn joins_from_now(&mut self) {
+        (self.joins_since, self.joins_late) = (None, false);
+        self.session.start_goes_now();
+        (self.wants_read, self.reads_now) = (true, true);
+    }
+
+    fn catches_up(&self) -> bool {
+        let session = &self.session;
+        // Before the log's start is there nobody else can come.
+        let together = session.is_caught_up() && !session.owes_the_start() && session.over().is_none();
+        self.stopped.is_none() && !self.away && self.needs_key.is_none() && !together
+    }
+
     fn phase(&self) -> LivePhase {
         if let Some((code, again)) = self.stopped {
             LivePhase::Stopped { code, again }
@@ -440,8 +497,13 @@ impl State {
             LivePhase::Offline
         } else if self.needs_key.is_some() {
             LivePhase::WaitingForKey
-        } else if self.session.is_caught_up() && self.session.over().is_none() {
+        } else if !self.catches_up() {
             LivePhase::Together
+        } else if self.joins_late {
+            LivePhase::Stopped {
+                code: self.refused.unwrap_or("sync.live.behind"),
+                again: true,
+            }
         } else {
             LivePhase::CatchingUp
         }
@@ -476,7 +538,9 @@ impl State {
             too_long: self.session.is_too_long(),
             sending_stopped: text.delivery() == Delivery::Stopped,
             undecided: self.session.is_undecided(),
-            unconfirmed: !self.started && people.is_empty() && self.session.is_caught_up() && !text.matched(),
+            unconfirmed: !(self.started || self.seen || text.matched())
+                && people.is_empty()
+                && self.session.is_caught_up(),
             conflict: self.session.conflict().is_some(),
             not_stored: self.not_stored,
             can_undo: text.can_undo(),

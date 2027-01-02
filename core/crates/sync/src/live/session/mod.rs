@@ -363,11 +363,13 @@ impl LiveSession {
         self.older_keys_until.is_none() && self.over.is_none()
     }
 
-    // The stream broke or the device slept. It reads on from `text().position()` and sends nothing until `caught_up`.
+    // The stream broke or the device slept. It reads on from `text().position()`, and until `caught_up` it sends nothing
+    // but a start it still owes.
     pub fn lost_touch(&mut self) {
         self.caught_up = false;
         self.others = true;
         self.going.again();
+        self.start_goes_now();
     }
 
     // The log's newest number, as the read that had no more after it said, and `newest` from before it was asked for.

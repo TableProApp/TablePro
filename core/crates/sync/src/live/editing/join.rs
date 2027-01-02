@@ -79,10 +79,15 @@ impl Opening<'_> {
         let mut tries = 0;
         let joined = loop {
             let proof = self.proof().await?;
-            let joined = transport.join_live(place, join, &proof).await?;
+            let joined = transport.join_live(place, join, &proof).await;
             tries += 1;
-            if joined.state != LogState::Starting || tries == STARTING_TRIES {
-                break joined;
+            // Of two who come at once, one may hear it as an error.
+            let starting = match &joined {
+                Ok(joined) => joined.state == LogState::Starting,
+                Err(not) => not.is_starting(),
+            };
+            if !starting || tries == STARTING_TRIES {
+                break joined?;
             }
             tokio::time::sleep(STARTING_AGAIN).await;
         };
@@ -341,6 +346,7 @@ impl Run {
             let mut state = self.inner.lock();
             state.asked_again = true;
             state.away = code == "sync.network";
+            state.refused = Some(code);
             if code == "sync.live.needs_key" {
                 self.ask_for_a_pass();
             }
