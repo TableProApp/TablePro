@@ -37,7 +37,7 @@ internal final class LiveQueries: ObservableObject {
 
     // After `sessions` changed, for the editor.
     let sessionsChanged = PassthroughSubject<Void, Never>()
-    weak var tabs: (any LiveQueryTab)?
+    weak var tabs: (any LiveTabOwner)?
 
     private let engine: @MainActor () async throws -> any LiveEditingEngine
     private let peopleChanged: @MainActor (LiveQuerySession, [LivePersonInfo]) -> Void

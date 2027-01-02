@@ -24,7 +24,7 @@ internal protocol LiveEditorSurface: AnyObject {
 
 // The tab's own text, for the time another tab is in front. Typing in a large one reaches it late.
 @MainActor
-internal protocol LiveQueryTab: AnyObject {
+internal protocol LiveTabOwner: AnyObject {
     func liveTabText(_ tabId: UUID) -> String?
     func flushLiveTab(_ tabId: UUID)
     func setLiveTabText(_ text: String, moving shifts: [PositionShift], of tabId: UUID)
@@ -51,7 +51,7 @@ internal final class LiveQuerySession: ObservableObject {
     var onNotKept: (() -> Void)?
 
     private let handle: any LiveQueryHandle
-    private weak var tab: (any LiveQueryTab)?
+    private weak var tab: (any LiveTabOwner)?
     private weak var surface: (any LiveEditorSurface)?
     private let now: @MainActor () -> ContinuousClock.Instant
     private var touches: [(range: NSRange, at: ContinuousClock.Instant)] = []
@@ -66,7 +66,7 @@ internal final class LiveQuerySession: ObservableObject {
         tabId: UUID,
         vaultID: String,
         handle: any LiveQueryHandle,
-        tab: any LiveQueryTab,
+        tab: any LiveTabOwner,
         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }
     ) {
         self.tabId = tabId
@@ -242,7 +242,7 @@ internal final class LiveQuerySession: ObservableObject {
         if reading.isUnderOlderKey || state.undecided { return .olderKey }
         let fresh = now() - Self.freshFor
         touches.removeAll { $0.at < fresh }
-        return touches.contains { $0.range.location <= range.max && $0.range.max >= range.location } ? .justChanged : nil
+        return touches.contains { $0.range.location <= NSMaxRange(range) && NSMaxRange($0.range) >= range.location } ? .justChanged : nil
     }
 
     // MARK: - Keeping the two texts one

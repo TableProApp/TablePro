@@ -7,6 +7,7 @@ import AppKit
 import Combine
 import TableProFFI
 import TableProTextEngine
+import TableProTheme
 
 // Everyone else's caret and selection over the text. No toolkit has a control for it. The bars don't blink, so nobody
 // takes one for their own.

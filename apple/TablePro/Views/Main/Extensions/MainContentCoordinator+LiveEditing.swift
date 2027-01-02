@@ -4,11 +4,12 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 import TableProFFI
 import TableProTextEngine
 
-extension MainContentCoordinator: LiveQueryTab {
+extension MainContentCoordinator: LiveTabOwner {
     func liveTabText(_ tabId: UUID) -> String? {
         tabManager.tabs.first { $0.id == tabId }?.content.query
     }

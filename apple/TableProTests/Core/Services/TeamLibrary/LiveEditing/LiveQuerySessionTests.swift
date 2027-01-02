@@ -25,7 +25,7 @@ private final class Surface: LiveEditorSurface {
 
     // As the editor does, it drops what doesn't fit.
     func applyLive(_ edits: [TextReplacement]) {
-        guard edits.allSatisfy({ $0.range.max <= (liveText as NSString).length }) else { return }
+        guard edits.allSatisfy({ NSMaxRange($0.range) <= (liveText as NSString).length }) else { return }
         liveText = FakeLiveQuery.applying(edits.map { LiveEditInfo($0.range, $0.string) }, to: liveText)
     }
 
@@ -41,7 +41,7 @@ private final class Surface: LiveEditorSurface {
 }
 
 @MainActor
-private final class Tab: LiveQueryTab {
+private final class Tab: LiveTabOwner {
     var text: String?
     private(set) var moves = 0
     private(set) var loose: [String] = []
