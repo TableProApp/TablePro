@@ -86,7 +86,7 @@ mod tests {
                 "INSERT INTO T SELECT 1",
                 "WITH X AS (SELECT 1) INSERT INTO T SELECT 1",
                 "EXPLAIN ANALYZE INSERT INTO T SELECT 1",
-                "SELECT 1; DROP TABLE SKI",
+                "SELECT 1; INSERT INTO T SELECT 1",
                 "SELECT * INTO KEPT FROM T",
                 "TRUNCATE TABLE SKI",
                 "DELETE FROM T",

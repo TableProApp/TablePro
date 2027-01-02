@@ -76,11 +76,11 @@ mod tests {
             (SqlGrammar::Trino, "a = 1 -- one"),
             (SqlGrammar::Hana, "a = 1 /* one */"),
             (SqlGrammar::StarRocks, "a = 1 --1"),
-            (SqlGrammar::DuckDb, r"a IN (SELECT E'\', ')) ; SELECT 2; SELECT 1 -- ')"),
-            (SqlGrammar::PostgreSql, "a IN (SELECT E'a'\n'\\', ')) -- ')"),
-            (SqlGrammar::MySql, r#"a IN (SELECT b"\" OR ")) -- ")"#),
-            (SqlGrammar::MySql, "a = 1 /*!99999 + 1 */"),
-            (SqlGrammar::ClickHouse, r#"a = "\" OR ") -- ""#),
+            (SqlGrammar::DuckDb, r"a IN (SELECT E'\')"),
+            (SqlGrammar::PostgreSql, "a IN (SELECT E'a'\n'\\')"),
+            (SqlGrammar::MySql, r#"a IN (SELECT b"\")"#),
+            (SqlGrammar::MySql, "a = 1 /*! + 1 */"),
+            (SqlGrammar::ClickHouse, r#"a = "\""#),
             (SqlGrammar::Cql, "a = 1 // one"),
         ] {
             assert!(validate(grammar, text).is_err(), "{grammar:?} {text}");

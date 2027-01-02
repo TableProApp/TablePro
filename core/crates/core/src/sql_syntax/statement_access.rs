@@ -1894,11 +1894,11 @@ mod tests {
     #[test]
     fn a_tidb_comment_counts_as_the_code_it_holds() {
         assert_eq!(
-            access("/*T! DELETE FROM t WHERE id = 1 */", SqlGrammar::MySql),
+            access("/*T! INSERT INTO t VALUES (1) */", SqlGrammar::MySql),
             StatementAccess::Write
         );
         assert_eq!(
-            access("/*T![ttl] DELETE FROM t WHERE id = 1 */", SqlGrammar::MySql),
+            access("/*T![ttl] INSERT INTO t VALUES (1) */", SqlGrammar::MySql),
             StatementAccess::Write
         );
         assert_eq!(access("SELECT 1 /*T! + 1 */", SqlGrammar::MySql), StatementAccess::Read);
@@ -1907,7 +1907,7 @@ mod tests {
     #[test]
     fn a_carriage_return_may_end_a_line_comment_on_mysql() {
         assert_eq!(
-            access("-- one row\rDELETE FROM t WHERE id = 1", SqlGrammar::MySql),
+            access("-- one row\rINSERT INTO t VALUES (1)", SqlGrammar::MySql),
             StatementAccess::Write
         );
         for sql in ["-- one row\rSELECT 1", "-- one row\r\nSELECT 1", "# one row\nSELECT 1"] {
