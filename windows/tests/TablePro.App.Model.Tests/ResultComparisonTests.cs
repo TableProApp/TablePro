@@ -92,4 +92,15 @@ public sealed class ResultComparisonTests
 
         Assert.Equal(new ResultComparisonSummary(Same: 2, Changed: 0, OnlyLeft: 2, OnlyRight: 1), result.Summary);
     }
+
+    [Fact]
+    public void MultisetComparisonWithNoMatchedColumnsReportsAllRowsDisjoint()
+    {
+        var left = new FakeSource(["a"], [[T("1")], [T("2")]]);
+        var right = new FakeSource(["b"], [[T("1")]]);
+
+        var result = ResultComparisonEngine.Compare(left, right, [], TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ResultComparisonSummary(Same: 0, Changed: 0, OnlyLeft: 2, OnlyRight: 1), result.Summary);
+    }
 }

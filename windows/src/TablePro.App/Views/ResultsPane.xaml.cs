@@ -157,7 +157,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     // Query tabs opt in to keeping, pinning, closing, and comparing result sets across runs.
     internal bool SupportsResultTabs { get; set; }
 
-    internal bool IsShowingEarlierPinned => _picked is { IsPinned: true, FromCurrentRun: false };
+    internal bool IsShowingEarlierResult => _picked is { FromCurrentRun: false };
 
     public TransactionState Transaction { get; private set; } = TransactionState.Idle;
 
@@ -674,7 +674,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         finally
         {
             // A run read no further, as when its tab closed, never shows the sets it held back.
-            if (!ReferenceEquals(_held, incoming))
+            if (!adopted)
             {
                 DisposeSets(incoming, null);
             }
@@ -999,6 +999,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         if (line is { Kind: ScriptLineKind.Rows, Released: false, SetIndex: { } setIndex }
             && _scriptRun?.GetResultSet(setIndex) is { } set)
         {
+            ClearComparison();
             var columns = set.GetColumns();
             var result = ScriptLog.Result(line, columns);
             var label = LineSummary(line);
@@ -1018,6 +1019,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             ShowData(set, columns, GridSort.None);
             ShowResultViews();
             DisposeSets(previous.Where(entry => !pinned.Contains(entry)).ToList(), sorted);
+            SpillOffScreenPinned();
             ListAllInPicker();
             UpdateResultTabControls();
             ShownMayHaveChanged();
@@ -1026,16 +1028,17 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             return;
         }
 
+        ClearComparison();
         if (SupportsResultTabs && _held.Any(entry => entry.IsPinned))
         {
             ReleaseUnpinned();
+            Status(LineDetail(line));
         }
         else
         {
             Release();
+            Placeholder.Text = LineDetail(line);
         }
-
-        Placeholder.Text = LineDetail(line);
     }
 
     private ListViewItem LineItem(ScriptLine line)
@@ -1139,7 +1142,13 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         }
 
         var first = incoming[0];
-        _held = [.. pinned, .. incoming];
+        if (pinned.Count > 0)
+        {
+            // Mutate `incoming` in place so ReferenceEquals(_held, incoming) stays true for later events.
+            incoming.InsertRange(0, pinned);
+        }
+
+        _held = incoming;
         _picked = first;
         _leaving = null;
         _sorted = null;
@@ -1213,6 +1222,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             return;
         }
 
+        if (leaving.IsPinned)
+        {
+            _leaving = null;
+            return;
+        }
+
         _leaving = null;
         _held.Remove(leaving);
         RemoveFromPicker(leaving.Item);
@@ -1239,6 +1254,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     private void ReleaseUnpinned()
     {
+        ClearComparison();
         var pinned = _held.Where(entry => entry.IsPinned).ToList();
         var removed = _held.Where(entry => !entry.IsPinned).ToList();
         var sorted = _sorted;
@@ -1246,8 +1262,6 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         {
             return;
         }
-
-        ClearComparison();
         foreach (var keep in pinned)
         {
             keep.FromCurrentRun = false;
@@ -1452,6 +1466,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ClearComparison();
         var index = _held.IndexOf(picked);
         _held.RemoveAt(index);
+        if (ReferenceEquals(_leaving, picked))
+        {
+            _leaving = null;
+        }
+
         var next = _held[Math.Min(index, _held.Count - 1)];
         Pick(next);
         picked.Set.Dispose();
@@ -1475,6 +1494,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         _held.RemoveAll(entry => !entry.IsPinned && !ReferenceEquals(entry, picked));
         foreach (var entry in removed)
         {
+            if (ReferenceEquals(_leaving, entry))
+            {
+                _leaving = null;
+            }
+
             entry.Set.Dispose();
         }
 
@@ -1523,6 +1547,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         _showsComparison = false;
         _comparisonView.Clear();
         _comparisonView.Visibility = Visibility.Collapsed;
+        SpillOffScreenPinned();
     }
 
     private void SpillOffScreenPinned()
@@ -1533,45 +1558,68 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         }
 
         long totalHeld = 0;
+        var candidates = new List<(ResultSet Set, long Bytes)>();
         foreach (var entry in _held)
         {
             if (entry.IsPinned && !ReferenceEquals(entry, _picked))
             {
-                totalHeld += entry.Set.HeldBytes;
+                var bytes = entry.Set.HeldBytes;
+                totalHeld += bytes;
+                if (bytes > 0 && !entry.Set.IsSpilled)
+                {
+                    candidates.Add((entry.Set, bytes));
+                }
             }
         }
 
-        if (totalHeld <= PinnedSpillBudgetBytes)
+        if (totalHeld <= PinnedSpillBudgetBytes || candidates.Count == 0)
         {
             return;
         }
 
-        var cacheDir = Path.Combine(Path.GetTempPath(), "TablePro", "spill");
-        try
-        {
-            Directory.CreateDirectory(cacheDir);
-        }
-        catch (IOException)
-        {
-            return;
-        }
-
-        foreach (var entry in _held)
+        var toSpill = new List<ResultSet>();
+        foreach (var (set, bytes) in candidates)
         {
             if (totalHeld <= PinnedSpillBudgetBytes)
             {
                 break;
             }
 
-            if (entry.IsPinned && !ReferenceEquals(entry, _picked) && !entry.Set.IsSpilled)
+            toSpill.Add(set);
+            totalHeld = Math.Max(0, totalHeld - bytes);
+        }
+
+        if (toSpill.Count == 0)
+        {
+            return;
+        }
+
+        var cacheDir = Path.Combine(Path.GetTempPath(), "TablePro", "spill");
+        _ = Task.Run(() =>
+        {
+            try
             {
-                var before = entry.Set.HeldBytes;
-                if (entry.Set.Spill(cacheDir))
+                Directory.CreateDirectory(cacheDir);
+            }
+            catch (IOException)
+            {
+                return;
+            }
+
+            foreach (var set in toSpill)
+            {
+                try
                 {
-                    totalHeld = Math.Max(0, totalHeld - before);
+                    _ = set.Spill(cacheDir);
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                catch (TableProException)
+                {
                 }
             }
-        }
+        });
     }
 
     // A closed ComboBox shows the content its selected item had when it was selected.

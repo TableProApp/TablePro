@@ -62,6 +62,7 @@ internal sealed partial class ResultComparisonView : UserControl
             if (!_filling)
             {
                 _keyNames.Clear();
+                UpdateKeyButton();
                 QueueCompare();
             }
         };
@@ -70,6 +71,7 @@ internal sealed partial class ResultComparisonView : UserControl
             if (!_filling)
             {
                 _keyNames.Clear();
+                UpdateKeyButton();
                 QueueCompare();
             }
         };
@@ -122,6 +124,7 @@ internal sealed partial class ResultComparisonView : UserControl
         ArgumentNullException.ThrowIfNull(candidates);
         _candidates = candidates;
         _keyNames.Clear();
+        UpdateKeyButton();
         _filling = true;
         try
         {
@@ -163,6 +166,8 @@ internal sealed partial class ResultComparisonView : UserControl
     {
         _running?.Cancel();
         _running = null;
+        _ring.IsActive = false;
+        _ring.Visibility = Visibility.Collapsed;
     }
 
     private void QueueCompare()
@@ -388,12 +393,12 @@ internal sealed partial class ResultComparisonView : UserControl
             }
 
             displayed++;
-            var (glyph, brushKey) = row.Kind switch
+            var (glyph, color) = row.Kind switch
             {
-                ResultRowDiffKind.Changed => ("~", "SystemFillColorCautionBrush"),
-                ResultRowDiffKind.OnlyLeft => ("-", "SystemFillColorCriticalBrush"),
-                ResultRowDiffKind.OnlyRight => ("+", "SystemFillColorSuccessBrush"),
-                _ => ("=", "TextFillColorSecondaryBrush"),
+                ResultRowDiffKind.Changed => ("~", ThemeColor(changed: true)),
+                ResultRowDiffKind.OnlyLeft => ("-", ThemeColor(onlyLeft: true)),
+                ResultRowDiffKind.OnlyRight => ("+", ThemeColor(onlyRight: true)),
+                _ => ("=", ThemeColor()),
             };
 
             var line = new Grid { ColumnSpacing = 12, Padding = new Thickness(4, 2, 4, 2) };
@@ -406,7 +411,7 @@ internal sealed partial class ResultComparisonView : UserControl
                 Text = glyph,
                 FontFamily = mono,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = (Brush)Application.Current.Resources[brushKey],
+                Foreground = new SolidColorBrush(color),
             };
             var positions = new TextBlock
             {
@@ -428,6 +433,27 @@ internal sealed partial class ResultComparisonView : UserControl
             line.Children.Add(detail);
             _rows.Items.Add(new ListViewItem { Content = line });
         }
+    }
+
+    private Windows.UI.Color ThemeColor(bool changed = false, bool onlyLeft = false, bool onlyRight = false)
+    {
+        var dark = ActualTheme == ElementTheme.Dark;
+        if (changed)
+        {
+            return dark ? Windows.UI.Color.FromArgb(255, 252, 225, 0) : Windows.UI.Color.FromArgb(255, 157, 93, 0);
+        }
+
+        if (onlyLeft)
+        {
+            return dark ? Windows.UI.Color.FromArgb(255, 255, 153, 164) : Windows.UI.Color.FromArgb(255, 196, 43, 28);
+        }
+
+        if (onlyRight)
+        {
+            return dark ? Windows.UI.Color.FromArgb(255, 108, 203, 95) : Windows.UI.Color.FromArgb(255, 15, 123, 15);
+        }
+
+        return dark ? Windows.UI.Color.FromArgb(200, 255, 255, 255) : Windows.UI.Color.FromArgb(160, 0, 0, 0);
     }
 
     private static string FormatPositions(ResultComparisonRow row)
@@ -517,14 +543,32 @@ internal sealed partial class ResultComparisonView : UserControl
                 cancellationToken.ThrowIfCancellationRequested();
                 var count = Math.Min(batchSize, take - start);
                 var window = cursor.Fetch(start, count, 0, colCount, maxCharacters: 4096, keepLineBreaks: true, dateFormat: GridDateFormat.Iso);
-                for (var r = 0; r < count; r++)
+                var fetchedRows = window.RowCount;
+                var fetchedCols = Math.Min(colCount, window.ColumnCount);
+                for (var r = 0; r < fetchedRows; r++)
                 {
                     var cells = new ResultCellToken[colCount];
-                    for (var c = 0; c < colCount; c++)
+                    for (var c = 0; c < fetchedCols; c++)
                     {
-                        cells[c] = window.IsNull(r, c)
-                            ? ResultCellToken.Null
-                            : new ResultCellToken(MapKind(window.GetKind(r, c)), window.GetText(r, c) ?? string.Empty);
+                        if (window.IsNull(r, c))
+                        {
+                            cells[c] = ResultCellToken.Null;
+                        }
+                        else
+                        {
+                            var text = window.IsTruncated(r, c)
+                                ? set.GetCellText(start + r, c) ?? string.Empty
+                                : window.GetText(r, c) ?? string.Empty;
+                            var kind = window.GetKind(r, c);
+                            var mapped = MapKind(kind);
+                            // Tag distinct non-scalar kinds so Date, Time, Timestamp, Uuid, etc. never collide.
+                            if (mapped == ResultCellKind.Other)
+                            {
+                                text = $"{kind}:{text}";
+                            }
+
+                            cells[c] = new ResultCellToken(mapped, text);
+                        }
                     }
 
                     rows[start + r] = cells;

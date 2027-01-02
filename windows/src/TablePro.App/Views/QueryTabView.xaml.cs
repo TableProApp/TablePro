@@ -124,9 +124,28 @@ public sealed partial class QueryTabView
         };
         Results.SortRequested += async (_, sort) =>
         {
-            if (Results.IsShowingEarlierPinned)
+            if (Results.IsShowingEarlierResult)
             {
-                await Results.SortHeldRowsAsync(sort, CancellationToken.None).ConfigureAwait(true);
+                try
+                {
+                    if (await Results.SortHeldRowsAsync(sort, CancellationToken.None).ConfigureAwait(true) && !_closed)
+                    {
+                        StatusText.Text = Strings.Format("StatusSortedHeld", Results.ShownRowCount);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                catch (TableProException exception)
+                {
+                    if (!_closed)
+                    {
+                        Results.ShowError(exception.Error);
+                    }
+                }
             }
             else
             {

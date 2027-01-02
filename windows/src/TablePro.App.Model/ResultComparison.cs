@@ -222,6 +222,7 @@ public static class ResultComparisonEngine
 
         for (var rightRow = 0; rightRow < right.RowCount; rightRow++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!matchedRight.Contains(rightRow))
             {
                 output.Add(new ResultComparisonRow(ResultRowDiffKind.OnlyRight, null, rightRow, []));
@@ -242,6 +243,24 @@ public static class ResultComparisonEngine
             .Where(item => item.pair.IsMatched)
             .Select(item => item.index)
             .ToList();
+
+        if (matchedPairs.Count == 0)
+        {
+            var disjoint = new List<ResultComparisonRow>(left.RowCount + right.RowCount);
+            for (var leftRow = 0; leftRow < left.RowCount; leftRow++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                disjoint.Add(new ResultComparisonRow(ResultRowDiffKind.OnlyLeft, leftRow, null, []));
+            }
+
+            for (var rightRow = 0; rightRow < right.RowCount; rightRow++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                disjoint.Add(new ResultComparisonRow(ResultRowDiffKind.OnlyRight, null, rightRow, []));
+            }
+
+            return disjoint;
+        }
 
         var rightBuckets = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
         for (var row = 0; row < right.RowCount; row++)
@@ -277,6 +296,7 @@ public static class ResultComparisonEngine
 
         for (var rightRow = 0; rightRow < right.RowCount; rightRow++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!consumedRight.Contains(rightRow))
             {
                 output.Add(new ResultComparisonRow(ResultRowDiffKind.OnlyRight, null, rightRow, []));
