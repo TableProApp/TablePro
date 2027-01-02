@@ -67340,7 +67340,7 @@ internal record CellEdit {
     ) : CellEdit {}
     
     public record Stored (
-        string Value, 
+        string Value,
         StorageClass Storage
     ) : CellEdit {}
     
