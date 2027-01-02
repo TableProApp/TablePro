@@ -461,44 +461,44 @@ mod tests {
     }
 
     #[test]
-    fn starrocks_reads_a_raw_filter_with_both_comment_rules() {
+    fn starrocks_refuses_a_raw_filter_with_a_comment_or_an_unclean_end() {
         let starrocks = TestDialect::exact().parsing_as(SqlGrammar::StarRocks);
-        let refused = |raw: &str| {
+        let refused = |raw: &str, want: ExpressionSyntaxError| {
             let set = FilterSet {
                 extra_sql: Some(raw.to_owned()),
                 ..FilterSet::default()
             };
-            assert!(
-                matches!(
-                    build_with(&starrocks, &set).expect_err("a comment"),
-                    BuildFilterError::RawPredicate(ExpressionSyntaxError::Comment)
-                ),
-                "{raw:?}"
-            );
+            match build_with(&starrocks, &set).expect_err("refused") {
+                BuildFilterError::RawPredicate(error) => assert_eq!(error, want, "{raw:?}"),
+                other => panic!("{raw:?}: {other:?}"),
+            }
         };
+        let comment = |raw: &str| refused(raw, ExpressionSyntaxError::Comment);
+        let ends = |raw: &str| refused(raw, ExpressionSyntaxError::DoesNotEndCleanly);
+
         // `--` with no blank after it, which the sqlparser MySQL dialect misses.
         for raw in ["name = 1 --'", "name = 1 --\"", "name = 1 --`"] {
-            refused(raw);
+            comment(raw);
         }
-        // `#` and `-- ` with a blank, which the StarRocks lexer does not open as a `--` comment.
-        refused("name = 1 # dropped");
-        refused("name = 1 -- dropped");
-        refused("name = 1 /* dropped */");
-        // A `delimiter` line is a client directive that could hide a comment on it.
-        refused("delimiter $$ name = 1");
-        // A `b'...'` / `b"..."` reads as a closed byte string to sqlparser but as the name `b` and a string to the
-        // StarRocks lexer, so the two disagree on where the text ends; a filter is refused unless it ends where it
-        // should under every reading.
+        // `#` and `-- ` with a blank, and a block comment.
+        comment("name = 1 # dropped");
+        comment("name = 1 -- dropped");
+        comment("name = 1 /* dropped */");
+        // A `delimiter` line is a client directive, and a `b'...'`/`b"..."` reads as a closed byte string to
+        // sqlparser but as the name `b` and a string to the StarRocks lexer, so the text does not end where it should.
+        ends("delimiter $$ name = 1");
         for raw in ["name = b'\\'", "name = b\"\\\"", "flag = b'1' and name = b'\\'"] {
-            refused(raw);
+            ends(raw);
         }
 
-        // A plain predicate with no comment still reads.
-        let plain = FilterSet {
-            extra_sql: Some("name = 1".to_owned()),
-            ..FilterSet::default()
-        };
-        build_with(&starrocks, &plain).expect("a plain predicate");
+        // A plain predicate reads, and a quote doubled the SQL-standard way is one clean string.
+        for raw in ["name = 1", "name = 'O''Brien'"] {
+            let plain = FilterSet {
+                extra_sql: Some(raw.to_owned()),
+                ..FilterSet::default()
+            };
+            build_with(&starrocks, &plain).unwrap_or_else(|error| panic!("{raw:?}: {error:?}"));
+        }
     }
 
     #[test]

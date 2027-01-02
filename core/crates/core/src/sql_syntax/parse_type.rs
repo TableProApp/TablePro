@@ -55,8 +55,10 @@ pub fn parse_type(grammar: SqlGrammar, text: &str, max_len: usize) -> Result<Val
     let Some(dialect) = grammar.parser_dialect() else {
         return Err(TypeSyntaxError::Invalid);
     };
-    if contains_comment(grammar, text) {
-        return Err(TypeSyntaxError::Comment);
+    match raw_refusal(grammar, text) {
+        Some(RawRefusal::Comment) => return Err(TypeSyntaxError::Comment),
+        Some(RawRefusal::DoesNotEndCleanly) => return Err(TypeSyntaxError::DoesNotEndCleanly),
+        None => {}
     }
     if grammar == SqlGrammar::Oracle {
         return oracle_type::parse(text).ok_or(TypeSyntaxError::Invalid);
@@ -103,31 +105,41 @@ fn replace_datetime_time_zones(tokens: &mut [TokenWithSpan]) {
     }
 }
 
+/// Why a raw type or expression is refused before its own parser reads it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RawRefusal {
+    /// A comment, MySQL's `#` included, swallows every clause after it.
+    Comment,
+    /// The text runs on past where it should: a `;`, a directive, an
+    /// unterminated string, or an unbalanced parenthesis.
+    DoesNotEndCleanly,
+}
+
 /// A comment, MySQL's `#` included, swallows every clause after it.
 /// Text the tokenizer refuses is left to the parser's message unless it
 /// opens a comment, such as an unterminated `/*`.
-pub(crate) fn contains_comment(grammar: SqlGrammar, text: &str) -> bool {
+pub(crate) fn raw_refusal(grammar: SqlGrammar, text: &str) -> Option<RawRefusal> {
     if grammar == SqlGrammar::StarRocks {
-        return starrocks_contains_comment(text);
+        return starrocks_raw_refusal(text);
     }
     // Oracle opens a `--` comment with no blank after it, which the sqlparser dialect misses, so read its comments
     // from the script tokens.
     if grammar == SqlGrammar::Oracle {
-        return ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
+        let comment = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
             .tokens(0..text.len())
             .any(|token| {
                 let open = token.kind == ScriptTokenKind::Unterminated;
                 matches!(token.kind, ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment)
                     || (open && text.get(token.range).is_some_and(|text| text.starts_with("/*")))
             });
+        return comment.then_some(RawRefusal::Comment);
     }
-    let Some(dialect) = grammar.parser_dialect() else {
-        return false;
-    };
-    match Tokenizer::new(dialect, text).tokenize_with_location() {
+    let dialect = grammar.parser_dialect()?;
+    let comment = match Tokenizer::new(dialect, text).tokenize_with_location() {
         Ok(tokens) => tokens.iter().any(is_sqlparser_comment),
         Err(_) => text.contains("--") || text.contains("/*"),
-    }
+    };
+    comment.then_some(RawRefusal::Comment)
 }
 
 fn is_sqlparser_comment(token: &TokenWithSpan) -> bool {
@@ -138,10 +150,10 @@ fn is_sqlparser_comment(token: &TokenWithSpan) -> bool {
 }
 
 // A raw filter or type is one clean expression. sqlparser and the StarRocks lexer split some text differently, so
-// read it both ways and refuse unless every reading ends where it should: no comment (the `#` its lexer does not open,
-// the `--` with no blank the sqlparser dialect misses, or a block comment), no client directive such as `delimiter`,
-// no token that breaks off unterminated, nothing past a `;`, and every parenthesis opened and closed in order.
-fn starrocks_contains_comment(text: &str) -> bool {
+// read it both ways. A comment (the `#` its lexer does not open, the `--` with no blank the sqlparser dialect misses,
+// or a block comment) is refused as a comment. A client directive such as `delimiter`, a `;`, a token that breaks off
+// unterminated, or a parenthesis opened or closed out of order means the text does not end where it should.
+fn starrocks_raw_refusal(text: &str) -> Option<RawRefusal> {
     let grammar = SqlGrammar::StarRocks;
     let sqlparser_comment = grammar.parser_dialect().is_some_and(|dialect| {
         Tokenizer::new(dialect, text)
@@ -149,32 +161,43 @@ fn starrocks_contains_comment(text: &str) -> bool {
             .is_ok_and(|tokens| tokens.iter().any(is_sqlparser_comment))
     });
     if sqlparser_comment {
-        return true;
+        return Some(RawRefusal::Comment);
     }
-    let unclean = |plan: &ScriptPlan| {
+    let classify = |plan: &ScriptPlan| -> Option<RawRefusal> {
         let mut depth: i64 = 0;
         for token in plan.tokens(0..text.len()) {
             match token.kind {
-                ScriptTokenKind::LineComment
-                | ScriptTokenKind::BlockComment
-                | ScriptTokenKind::Directive
-                | ScriptTokenKind::Semicolon
-                | ScriptTokenKind::Unterminated => return true,
+                ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment => return Some(RawRefusal::Comment),
+                ScriptTokenKind::Directive | ScriptTokenKind::Semicolon | ScriptTokenKind::Unterminated => {
+                    return Some(RawRefusal::DoesNotEndCleanly);
+                }
                 ScriptTokenKind::OpenParen => depth += 1,
                 ScriptTokenKind::CloseParen => {
                     depth -= 1;
                     if depth < 0 {
-                        return true;
+                        return Some(RawRefusal::DoesNotEndCleanly);
                     }
                 }
                 _ => {}
             }
         }
-        depth != 0
+        (depth != 0).then_some(RawRefusal::DoesNotEndCleanly)
     };
-    match ScriptPlan::server_readings(text, grammar) {
-        Some(mut plans) => plans.any(|plan| unclean(&plan)),
-        None => unclean(&ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))),
+    let readings: Vec<Option<RawRefusal>> = match ScriptPlan::server_readings(text, grammar) {
+        Some(plans) => plans.map(|plan| classify(&plan)).collect(),
+        None => vec![classify(&ScriptPlan::build(
+            text,
+            grammar,
+            LexicalSettings::default_for(grammar),
+        ))],
+    };
+    // A comment in any reading is the clearest reason; otherwise any reading that does not end cleanly.
+    if readings.contains(&Some(RawRefusal::Comment)) {
+        Some(RawRefusal::Comment)
+    } else if readings.contains(&Some(RawRefusal::DoesNotEndCleanly)) {
+        Some(RawRefusal::DoesNotEndCleanly)
+    } else {
+        None
     }
 }
 

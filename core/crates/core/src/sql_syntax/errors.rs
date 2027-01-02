@@ -9,6 +9,11 @@ pub enum TypeSyntaxError {
     TooLong { max: usize },
     #[error("the type contains a comment")]
     Comment,
+    /// The server reads the text as more than one statement, or as one
+    /// that runs on past where it should: a `;`, a directive, an
+    /// unterminated string, or an unbalanced parenthesis.
+    #[error("the type does not end where it should")]
+    DoesNotEndCleanly,
     /// The engine's parser does not read the whole text as one type.
     /// sqlparser's own message is English only, so none is kept.
     #[error("the type is not valid for this engine")]
@@ -28,6 +33,11 @@ pub enum ExpressionSyntaxError {
     TooLong { max: usize },
     #[error("the expression contains a comment")]
     Comment,
+    /// The server reads the text as more than one statement, or as one
+    /// that runs on past where it should: a `;`, a directive, an
+    /// unterminated string, or an unbalanced parenthesis.
+    #[error("the expression does not end where it should")]
+    DoesNotEndCleanly,
     /// The engine's parser does not read the whole text as one
     /// expression.
     #[error("the expression is not valid for this engine")]
