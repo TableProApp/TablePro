@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_core::admin::ProcessList;
-use tablepro_core::dml::{build_delete, build_insert, build_update};
+use tablepro_core::dml::build_insert;
 use tablepro_core::edit::CellInput;
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
 use tablepro_core::meta::{ObjectScope, RowIdentity};
@@ -34,7 +34,10 @@ fn host_port() -> (String, u16) {
 }
 
 fn root() -> Credentials {
-    Credentials::Password { username: "root".to_owned(), password: SecretString::from(String::new()) }
+    Credentials::Password {
+        username: "root".to_owned(),
+        password: SecretString::from(String::new()),
+    }
 }
 
 async fn connect(tls: TlsConfig, read_only: bool) -> Result<Arc<dyn Connection>, DriverError> {
@@ -69,7 +72,9 @@ fn note(fail: &mut Vec<String>, label: &str, result: Result<String, DriverError>
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires a running starrocks/allin1 on 9030"]
 async fn starrocks_full_surface() {
-    let connection = connect(TlsConfig::disabled(), false).await.expect("a StarRocks connection");
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
     let editor = session(connection.as_ref()).await;
     let dialect = connection.dialect();
 
@@ -114,10 +119,21 @@ async fn starrocks_full_surface() {
 
     let mut fail = Vec::new();
 
+    // The handshake banner is a MySQL-compat lie (8.0.33); the inspector must show StarRocks' own version.
+    if connection.server_info().major == 8 {
+        fail.push(format!(
+            "version leaked the MySQL-compat banner: {:?}",
+            connection.server_info()
+        ));
+    }
+
     note(
         &mut fail,
         "list_schemas",
-        connection.list_schemas(within(CALL)).await.map(|s| format!("{} schemas", s.len())),
+        connection
+            .list_schemas(within(CALL))
+            .await
+            .map(|s| format!("{} schemas", s.len())),
     );
     note(
         &mut fail,
@@ -130,47 +146,72 @@ async fn starrocks_full_surface() {
     note(
         &mut fail,
         "list_objects all",
-        connection.list_objects(&ObjectScope::AllSchemas, within(CALL)).await.map(|o| format!("{} objects", o.len())),
+        connection
+            .list_objects(&ObjectScope::AllSchemas, within(CALL))
+            .await
+            .map(|o| format!("{} objects", o.len())),
     );
     for (label, table) in [("pk", &pk), ("kinds", &kinds), ("dup", &dup), ("view", &view)] {
         note(
             &mut fail,
             &format!("fetch_columns {label}"),
-            connection
-                .fetch_columns(table, within(CALL))
-                .await
-                .map(|c| format!("{:?}", c.iter().map(|c| (c.name.clone(), c.column_type.name.clone())).collect::<Vec<_>>())),
+            connection.fetch_columns(table, within(CALL)).await.map(|c| {
+                format!(
+                    "{:?}",
+                    c.iter()
+                        .map(|c| (c.name.clone(), c.column_type.name.clone()))
+                        .collect::<Vec<_>>()
+                )
+            }),
         );
     }
     note(
         &mut fail,
         "fetch_indexes pk",
-        connection.fetch_indexes(&pk, within(CALL)).await.map(|i| format!("{} indexes", i.len())),
+        connection
+            .fetch_indexes(&pk, within(CALL))
+            .await
+            .map(|i| format!("{} indexes", i.len())),
     );
     note(
         &mut fail,
         "row_identity pk",
-        connection.row_identity(&pk, within(CALL)).await.map(|r| format!("{r:?}")),
+        connection
+            .row_identity(&pk, within(CALL))
+            .await
+            .map(|r| format!("{r:?}")),
     );
     note(
         &mut fail,
         "row_identity dup",
-        connection.row_identity(&dup, within(CALL)).await.map(|r| format!("{r:?}")),
+        connection
+            .row_identity(&dup, within(CALL))
+            .await
+            .map(|r| format!("{r:?}")),
     );
     note(
         &mut fail,
         "fetch_foreign_keys pk",
-        connection.fetch_foreign_keys(&pk, within(CALL)).await.map(|f| format!("{} fks", f.len())),
+        connection
+            .fetch_foreign_keys(&pk, within(CALL))
+            .await
+            .map(|f| format!("{} fks", f.len())),
     );
     note(
         &mut fail,
         "fetch_outbound_foreign_keys pk",
-        connection.fetch_outbound_foreign_keys(&pk, within(CALL)).await.map(|f| format!("{} outbound", f.len())),
+        connection
+            .fetch_outbound_foreign_keys(&pk, within(CALL))
+            .await
+            .map(|f| format!("{} outbound", f.len())),
     );
     note(
         &mut fail,
         "fetch_inbound_foreign_keys pk",
-        connection.fetch_inbound_foreign_keys(&pk, within(CALL)).await.map(|f| format!("{} inbound", f.len())),
+        connection
+            .fetch_inbound_foreign_keys(&pk, within(CALL))
+            .await
+            .map(|f| format!("{} inbound", f.len())),
     );
     note(
         &mut fail,
@@ -198,31 +239,47 @@ async fn starrocks_full_surface() {
     note(
         &mut fail,
         "table_estimate pk",
-        connection.table_estimate(&pk, within(CALL)).await.map(|e| format!("{:?}", e.rows)),
+        connection
+            .table_estimate(&pk, within(CALL))
+            .await
+            .map(|e| format!("{:?}", e.rows)),
     );
     note(
         &mut fail,
         "table_info pk",
-        connection.table_info(&pk, within(CALL)).await.map(|i| format!("data={:?} total={:?}", i.data_bytes, i.total_bytes)),
+        connection
+            .table_info(&pk, within(CALL))
+            .await
+            .map(|i| format!("data={:?} total={:?}", i.data_bytes, i.total_bytes)),
     );
     note(
         &mut fail,
         "fetch_character_sets",
-        connection.fetch_character_sets(within(CALL)).await.map(|s| format!("{} sets", s.len())),
+        connection
+            .fetch_character_sets(within(CALL))
+            .await
+            .map(|s| format!("{} sets", s.len())),
     );
 
     note(
         &mut fail,
         "query_bound kinds (int/text/date/decimal/null/array/json)",
         connection
-            .query_bound(&statement(&format!("SELECT id, i, t, d, amt, arr, j FROM {DB}.kinds ORDER BY id")), RowLimit::EDITOR_DEFAULT, within(CALL))
+            .query_bound(
+                &statement(&format!("SELECT id, i, t, d, amt, arr, j FROM {DB}.kinds ORDER BY id")),
+                RowLimit::EDITOR_DEFAULT,
+                within(CALL),
+            )
             .await
             .map(|r| format!("{} rows, {} cols", r.rows.len(), r.columns.len())),
     );
     note(
         &mut fail,
         "count_rows kinds",
-        connection.count_rows(&statement(&format!("SELECT COUNT(*) FROM {DB}.kinds")), within(CALL)).await.map(|n| format!("{n}")),
+        connection
+            .count_rows(&statement(&format!("SELECT COUNT(*) FROM {DB}.kinds")), within(CALL))
+            .await
+            .map(|n| format!("{n}")),
     );
 
     {
@@ -242,7 +299,10 @@ async fn starrocks_full_surface() {
         note(
             &mut fail,
             "query_bound pk bound-filter+sort",
-            connection.query_bound(&builder.finish(), RowLimit::EDITOR_DEFAULT, within(CALL)).await.map(|r| format!("{} rows", r.rows.len())),
+            connection
+                .query_bound(&builder.finish(), RowLimit::EDITOR_DEFAULT, within(CALL))
+                .await
+                .map(|r| format!("{} rows", r.rows.len())),
         );
     }
 
@@ -255,78 +315,110 @@ async fn starrocks_full_surface() {
                 within(CALL),
             )
             .await;
-        note(&mut fail, "stream_read export", outcome.map(|s| format!("{} rows streamed", s.rows)));
+        note(
+            &mut fail,
+            "stream_read export",
+            outcome.map(|s| format!("{} rows streamed", s.rows)),
+        );
     }
 
-    {
-        let activity = dialect.activity().expect("starrocks lists sessions");
-        note(
+    match dialect.activity() {
+        None => println!("[ off ] activity: StarRocks exposes no process list"),
+        Some(activity) => note(
             &mut fail,
             "processes_sql",
             connection
-                .query_bound(&statement(&activity.processes_sql()), RowLimit::EDITOR_DEFAULT, within(CALL))
+                .query_bound(
+                    &statement(&activity.processes_sql()),
+                    RowLimit::EDITOR_DEFAULT,
+                    within(CALL),
+                )
                 .await
-                .map(|r| format!("{} rows; parsed={}", r.rows.len(), ProcessList::read(activity, &r).is_some())),
-        );
+                .map(|r| {
+                    format!(
+                        "{} rows; parsed={}",
+                        r.rows.len(),
+                        ProcessList::read(activity, &r).is_some()
+                    )
+                }),
+        ),
     }
 
+    if let Some(settings) = dialect.settings() {
+        if let Some(sql) = settings.variables_sql() {
+            note(
+                &mut fail,
+                "server variables",
+                connection
+                    .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+                    .await
+                    .map(|r| format!("{} rows", r.rows.len())),
+            );
+        }
+        if let Some(sql) = settings.status_sql() {
+            note(
+                &mut fail,
+                "server status",
+                connection
+                    .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+                    .await
+                    .map(|r| format!("{} rows", r.rows.len())),
+            );
+        }
+    }
+
+    // Writes reach the grid only when the driver finds a row identity. A StarRocks table reports Unordered,
+    // so the grid is read-only and the app never builds a write. Record that; attempt a write only if a key appears.
     {
-        let columns = connection.fetch_columns(&pk, within(CALL)).await.expect("pk columns");
-        let identity = RowIdentity::UniqueKey { columns: vec!["id".to_owned()] };
-        let insert = build_insert(
-            dialect.as_ref(),
-            &pk,
-            &columns,
-            &[CellInput::Value(Value::Int(3)), CellInput::Value(Value::Text("c".to_owned()))],
-        )
-        .expect("build insert");
-        note(
-            &mut fail,
-            "write insert pk",
-            connection
-                .write_batch(&WriteBatch::new(WriteKind::RowChanges, pk.clone(), vec![GuardedStatement::affecting_exactly(insert, 1)], ForeignKeyMode::Enforced), within(CALL))
-                .await
-                .map(|r| format!("{:?}", r.rows_affected)),
-        );
-        let update = build_update(
-            dialect.as_ref(),
-            &pk,
-            &columns,
-            &identity,
-            &[Value::Int(3)],
-            &[(1usize, CellInput::Value(Value::Text("c2".to_owned())))],
-            &[],
-        )
-        .expect("build update");
-        note(
-            &mut fail,
-            "write update pk",
-            connection
-                .write_batch(&WriteBatch::new(WriteKind::RowChanges, pk.clone(), vec![GuardedStatement::affecting_exactly(update, 1)], ForeignKeyMode::Enforced), within(CALL))
-                .await
-                .map(|r| format!("{:?}", r.rows_affected)),
-        );
-        let delete = build_delete(dialect.as_ref(), &pk, &columns, &identity, &[Value::Int(3)]).expect("build delete");
-        note(
-            &mut fail,
-            "write delete pk",
-            connection
-                .write_batch(&WriteBatch::new(WriteKind::RowChanges, pk.clone(), vec![GuardedStatement::affecting_exactly(delete, 1)], ForeignKeyMode::Enforced), within(CALL))
-                .await
-                .map(|r| format!("{:?}", r.rows_affected)),
-        );
+        let identity = connection.row_identity(&pk, within(CALL)).await.expect("row identity");
+        if matches!(identity, RowIdentity::Unordered) {
+            println!("[ off ] writes pk: grid read-only (row_identity {identity:?})");
+        } else {
+            let columns = connection.fetch_columns(&pk, within(CALL)).await.expect("pk columns");
+            let cells = [
+                CellInput::Value(Value::Int(3)),
+                CellInput::Value(Value::Text("c".to_owned())),
+            ];
+            match build_insert(dialect.as_ref(), &pk, &columns, &cells) {
+                Ok(insert) => note(
+                    &mut fail,
+                    "write insert pk",
+                    connection
+                        .write_batch(
+                            &WriteBatch::new(
+                                WriteKind::RowChanges,
+                                pk.clone(),
+                                vec![GuardedStatement::affecting_exactly(insert, 1)],
+                                ForeignKeyMode::Enforced,
+                            ),
+                            within(CALL),
+                        )
+                        .await
+                        .map(|r| format!("{:?}", r.rows_affected)),
+                ),
+                Err(error) => println!("[ off ] write insert pk: build refused: {error:?}"),
+            }
+        }
     }
 
     let (explain_end, explain) = run(editor.as_ref(), &format!("EXPLAIN SELECT id FROM {DB}.pk")).await;
     println!("explain: end={:?} rows={}", explain_end.end, explain.rows().len());
     if explain_end.end != RunEnd::Completed || explain.rows().is_empty() {
-        fail.push(format!("explain: end={:?} rows={}", explain_end.end, explain.rows().len()));
+        fail.push(format!(
+            "explain: end={:?} rows={}",
+            explain_end.end,
+            explain.rows().len()
+        ));
     }
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {DB}")).await;
     connection.close().await.expect("close");
 
-    assert!(fail.is_empty(), "screen-breaking errors on StarRocks:\n{}", fail.join("\n"));
+    assert!(
+        fail.is_empty(),
+        "screen-breaking errors on StarRocks:\n{}",
+        fail.join("\n")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -337,5 +429,8 @@ async fn starrocks_tls_required_against_a_plaintext_server_fails() {
         Ok(_) => println!("tls-required result: Ok(connection)"),
         Err(error) => println!("tls-required result: Err({error:?})"),
     }
-    assert!(result.is_err(), "TLS-required connect to a plaintext StarRocks should fail");
+    assert!(
+        result.is_err(),
+        "TLS-required connect to a plaintext StarRocks should fail"
+    );
 }

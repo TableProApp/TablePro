@@ -31,10 +31,14 @@ pub(crate) async fn stream(
         }
         ReadStatement::Generated(_) => Vec::new(),
     };
-    connection
-        .execute("START TRANSACTION READ ONLY")
-        .await
-        .map_err(|error| map_error(&error, flavour))?;
+    // StarRocks rejects the READ ONLY modifier and gives no read snapshot over a stream; refuse_writes still guards writes.
+    let snapshot = !flavour.is_starrocks();
+    if snapshot {
+        connection
+            .execute("START TRANSACTION READ ONLY")
+            .await
+            .map_err(|error| map_error(&error, flavour))?;
+    }
     let mut emitter = ReadEmitter::new(sink);
     let streamed = match read {
         ReadStatement::Generated(statement) => {
@@ -68,11 +72,14 @@ pub(crate) async fn stream(
             }
         }
     };
-    let committed = connection
-        .execute("COMMIT")
-        .await
-        .map(|_| ())
-        .map_err(|error| map_error(&error, flavour));
+    let committed = match snapshot {
+        true => connection
+            .execute("COMMIT")
+            .await
+            .map(|_| ())
+            .map_err(|error| map_error(&error, flavour)),
+        false => Ok(()),
+    };
     streamed?;
     committed?;
     Ok(StreamSummary::new(emitter.rows()))

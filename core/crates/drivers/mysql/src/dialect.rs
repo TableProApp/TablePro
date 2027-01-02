@@ -252,7 +252,11 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn activity(&self) -> Option<&dyn ActivityDialect> {
-        Some(self)
+        // StarRocks has no information_schema.PROCESSLIST to read sessions from.
+        match self.flavour().is_starrocks() {
+            true => None,
+            false => Some(self),
+        }
     }
 
     fn settings(&self) -> Option<&dyn ServerSettingsDialect> {

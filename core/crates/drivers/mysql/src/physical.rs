@@ -237,6 +237,13 @@ impl MysqlEndpoint {
         };
         let (connection_id, version) = identify(&mut connection, self.service(), database).await?;
         let flavour = self.expected_flavour.unwrap_or_else(|| MySqlFlavour::detect(&version));
+        // StarRocks' handshake reports a MySQL-compat version (8.0.33); its own comes from current_version().
+        let version = match flavour.is_starrocks() {
+            true => starrocks_version(&mut connection, self.service(), database)
+                .await
+                .unwrap_or(version),
+            false => version,
+        };
         let mut statements = match kind {
             SessionKind::Control => Vec::new(),
             SessionKind::Workspace | SessionKind::Editor => for_session(flavour, limits),
@@ -363,6 +370,22 @@ async fn identify(
         .parse::<u64>()
         .map_err(|_| DriverError::Protocol(format!("CONNECTION_ID() returned {id:?}")))?;
     Ok((connection_id, text(1)?))
+}
+
+async fn starrocks_version(
+    connection: &mut MySqlConnection,
+    endpoint: &NetworkEndpoint,
+    database: Option<&str>,
+) -> Result<String, DriverError> {
+    let row = sqlx::raw_sql("SELECT current_version()")
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| map_connect_error(&error, endpoint, database))?;
+    let bytes: &[u8] = row.try_get_unchecked(0).map_err(|error| DriverError::Decode {
+        column: "0".to_owned(),
+        detail: error.to_string(),
+    })?;
+    Ok(String::from_utf8_lossy(bytes).into_owned())
 }
 
 #[cfg(test)]
