@@ -1,6 +1,8 @@
 use super::{BuildDdlError, DdlOperation, DdlPrecondition, TableChanges, TableRebuild};
+use crate::app_sql::ends_in_line_comment;
 use crate::foreign_key_mode::ForeignKeyMode;
 use crate::meta::TableRef;
+use crate::sql_syntax::SqlGrammar;
 use crate::statement::{GuardedStatement, RowGuard, Statement, StatementBuilder};
 use crate::write_batch::{WriteBatch, WriteKind};
 
@@ -83,7 +85,14 @@ impl DdlPlan {
 
     /// The plan as the user reads it before Save.
     pub fn preview(&self) -> String {
-        script(self.sql())
+        script(self.script_statements().iter().map(String::as_str))
+    }
+
+    /// The statements of `preview`. Save runs `statements` instead: a
+    /// rebuild that is copied and run elsewhere has to bring the
+    /// transaction the app gives it.
+    pub fn script_statements(&self) -> Vec<String> {
+        super::script_statements(self)
     }
 
     /// Schema statements have no row count to prove. The precondition
@@ -112,13 +121,24 @@ impl DdlPlan {
 pub(crate) fn script<'a>(statements: impl IntoIterator<Item = &'a str>) -> String {
     statements
         .into_iter()
-        .map(|statement| match statement.ends_with(';') {
-            // A PL/SQL block ends with its own semicolon, and only a line with a slash ends it in a script.
-            true => format!("{statement}\n/"),
-            false => format!("{statement};"),
+        .map(|statement| match statement.lines().all(|line| line.starts_with("--")) {
+            true => statement.to_owned(),
+            false => ended(statement),
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+pub(super) fn ended(statement: &str) -> String {
+    // The text of a view as SQLite stored it can end in a comment, which would swallow the semicolon.
+    if ends_in_line_comment(statement, SqlGrammar::Sqlite) {
+        return format!("{statement}\n;");
+    }
+    match statement.ends_with(';') {
+        // A PL/SQL block ends with its own semicolon, and only a line with a slash ends it in a script.
+        true => format!("{statement}\n/"),
+        false => format!("{statement};"),
+    }
 }
 
 #[cfg(test)]
@@ -136,6 +156,21 @@ mod tests {
         assert!(batch.foreign_keys.is_enforced());
         assert!(batch.steps.iter().all(|step| step.statement.params().is_empty()));
         assert_eq!(batch.steps[1].statement.sql(), "DROP INDEX i");
+    }
+
+    #[test]
+    fn a_comment_at_the_end_does_not_swallow_the_semicolon() {
+        let read = script(["CREATE VIEW v AS SELECT 1 -- one", "DROP INDEX i", "-- DROP TABLE t;"]);
+
+        assert_eq!(
+            read,
+            "CREATE VIEW v AS SELECT 1 -- one\n;\n\nDROP INDEX i;\n\n-- DROP TABLE t;"
+        );
+        assert_eq!(
+            ended("CREATE VIEW v AS SELECT 1 -- x;"),
+            "CREATE VIEW v AS SELECT 1 -- x;\n;"
+        );
+        assert_eq!(ended("BEGIN p('a--b'); END;"), "BEGIN p('a--b'); END;\n/");
     }
 
     #[test]

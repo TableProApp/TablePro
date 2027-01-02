@@ -93,6 +93,9 @@ fn body(review: &ChangeReview, engine: &EngineProfile, asks_first: Option<&str>)
 
 fn destructive_text(change: &DestructiveChange) -> String {
     match change {
+        DestructiveChange::DropTable { table } => {
+            crate::i18n::gettext_f("Drops table “{table}” and its rows.", &[("table", table)])
+        }
         DestructiveChange::RebuildTable(rebuild) => rebuild_text(rebuild),
         DestructiveChange::DropColumn { column } => {
             crate::i18n::gettext_f("Drops column “{column}” and the data in it.", &[("column", column)])
@@ -327,6 +330,7 @@ mod tests {
             ],
             renumbers_rowids: true,
             numbered_column: None,
+            ..TableRebuild::default()
         });
 
         assert_eq!(
@@ -342,6 +346,7 @@ mod tests {
             recreated: Vec::new(),
             renumbers_rowids: true,
             numbered_column: Some("code".to_owned()),
+            ..TableRebuild::default()
         });
 
         assert_eq!(

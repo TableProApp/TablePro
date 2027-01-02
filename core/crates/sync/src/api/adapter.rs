@@ -53,6 +53,13 @@ pub trait RecordAdapter: Send + Sync {
         Ok(local)
     }
 
+    // Which of the deletions the next `apply` writes the provider named as made on another device, until `records` is
+    // read again. Any other, as a record a full fetch no longer listed or one that leaves with the account, proves no
+    // deletion, so a store keeps what the device alone holds for it.
+    fn deleted_elsewhere(&self, record_ids: &[String]) {
+        let _ = record_ids;
+    }
+
     // Writes what a pull of `scope` settled, in one store write, and answers the identity after it.
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError>;
 

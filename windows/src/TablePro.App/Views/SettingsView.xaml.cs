@@ -891,10 +891,14 @@ public sealed partial class SettingsView : UserControl
             }
 
             await RunAccountAsync(account => account.SignOutAsync());
-            if (_workbench.SignInSession != session && await flow.AfterSignOutAsync() is { } failure)
+            if (_workbench.SignInSession != session)
             {
-                CrashLog.Note("team library delete", failure.Code);
-                _accountError ??= failure;
+                _workbench.TableMemories.ForgetTeams();
+                if (await flow.AfterSignOutAsync() is { } failure)
+                {
+                    CrashLog.Note("team library delete", failure.Code);
+                    _accountError ??= failure;
+                }
             }
 
             if (flow.Deleted is not null && leaving is not null)

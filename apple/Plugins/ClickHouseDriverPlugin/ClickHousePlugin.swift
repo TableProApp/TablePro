@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProHTTP
 import TableProNumberFormatting
 import TableProPluginKit
 import TableProSQLQuoting
@@ -225,6 +226,8 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     let lock = NSLock()
     var session: URLSession?
     var currentTask: URLSessionDataTask?
+    // Each runs on a session of its own, which `disconnect` does not reach through `session`.
+    private let exports = PluginURLSessionTaskRegistry()
     var _currentDatabase: String
     var _lastQueryId: String?
     let _queryTimeout = HttpQueryTimeoutBox()
@@ -384,6 +387,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         session?.invalidateAndCancel()
         session = nil
         lock.unlock()
+        exports.cancelAll()
     }
 
     func ping() async throws {
@@ -787,6 +791,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     private func streamTabSeparatedRows(
         request: URLRequest,
         session: URLSession,
+        held: HeldBackSession? = nil,
         rowLimit: Int,
         boundedOutputCut: OSAllocatedUnfairLock<Bool>? = nil,
         byteLimit: Int? = nil,
@@ -830,7 +835,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             return false
         }
 
-        let chunks = ClickHouseHTTPChunks(session: session, request: request, requestBox: requestBox)
+        let chunks = ClickHouseHTTPChunks(session: session, request: request, held: held, requestBox: requestBox)
         do {
             try await chunks.forEachChunk { chunk in
                 try Task.checkCancellation()
@@ -950,7 +955,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         spill: PluginRowSpill
     ) async throws {
         let queryId = UUID().uuidString
-        let (session, database, executionTimeLimit) = try streamingContext(queryId: queryId)
+        let (_, database, executionTimeLimit) = try streamingContext(queryId: queryId)
         var request = try buildRequest(
             query: query,
             database: database,
@@ -960,12 +965,22 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             readOnly: readOnly != nil
         )
         request.timeoutInterval = _queryTimeout.requestTimeoutInterval
+        let requestBox = PluginURLSessionTaskBox()
+        exports.add(requestBox)
+        defer { exports.remove(requestBox) }
+        // Made under the lock `disconnect` invalidates with: an invalidated session has no delegate left to lend.
+        let held = try lock.withLock { () throws -> HeldBackSession in
+            guard let session = self.session else { throw ClickHouseError.notConnected }
+            return HeldBackSession(like: session)
+        }
         try await killingOnCancel(queryId: queryId) {
             do {
                 try await streamTabSeparatedRows(
                     request: request,
-                    session: session,
+                    session: held.urlSession,
+                    held: held,
                     rowLimit: PluginRowBatcher.defaultRowLimit,
+                    requestBox: requestBox,
                     sink: .spill(spill)
                 )
             } catch {

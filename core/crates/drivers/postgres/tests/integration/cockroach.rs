@@ -941,3 +941,50 @@ async fn the_reading_session_and_the_one_behind_a_cursor_are_not_listed() {
         .collect();
     assert_eq!(running, [id.as_str()]);
 }
+
+/// A compare drops no table on the word of a login that misses some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    setup(
+        owner.as_ref(),
+        &[
+            "CREATE TABLE hidden (id int PRIMARY KEY)",
+            "CREATE TABLE seen (id int PRIMARY KEY, state int DEFAULT 1)",
+            "CREATE TABLE pointing (id int PRIMARY KEY REFERENCES hidden)",
+            "CREATE USER partly",
+            "GRANT SELECT ON seen, pointing TO partly",
+        ],
+    )
+    .await;
+    let login = Credentials::Password {
+        username: "partly".to_owned(),
+        password: String::new().into(),
+    };
+    let transport = direct(fixture.host(), fixture.port(), &test_liveness());
+    let partly = connect_as(&fixture, login, transport, false).await;
+    let scope = ObjectScope::Schema("public".to_owned());
+    let complete = async |connection: &dyn Connection| {
+        connection
+            .lists_every_table(&scope, within(CALL))
+            .await
+            .expect("an answer")
+    };
+
+    assert!(complete(owner.as_ref()).await);
+    assert!(!complete(partly.as_ref()).await);
+    // What it does show is whole, a key to a table it can't see among it.
+    for name in ["seen", "pointing"] {
+        let read = async |connection: &dyn Connection| {
+            let definition = connection.fetch_table_definition(&public(name), within(CALL)).await;
+            let definition = definition.expect("the definition");
+            (definition.columns, definition.foreign_keys)
+        };
+        assert_eq!(read(partly.as_ref()).await, read(owner.as_ref()).await, "{name}");
+    }
+
+    setup(owner.as_ref(), &["GRANT admin TO partly"]).await;
+    assert!(complete(partly.as_ref()).await);
+}

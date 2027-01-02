@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use tablepro_core::meta::{ObjectScope, TableRef};
 use tablepro_core::value::{SqlDecimal, UndecodableReason, UndecodedValue};
 use tablepro_core::{
     CallOptions, ConnectOptions, Connection, DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, ServerCode,
@@ -13,8 +14,8 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    apply, connect, connect_with, count, direct, options_over, password, quoted, rows, run, run_ok, run_with, session,
-    setup, start, statement, unique,
+    CALL, apply, connect, connect_with, count, direct, options_over, password, quoted, rows, run, run_ok, run_with,
+    session, setup, start, statement, unique, within,
 };
 
 fn options_for(
@@ -246,4 +247,46 @@ async fn a_login_whose_profile_holds_mutations_sync_at_0_is_refused_a_mutation_r
     );
     writer.close().await.expect("a close");
     owner.close().await.expect("a close");
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    let (database, login) = (unique("partly"), unique("login"));
+    setup(
+        owner.as_ref(),
+        &[
+            &format!("CREATE DATABASE {database}"),
+            &format!("CREATE TABLE {database}.seen (id Int32, state Int32 DEFAULT 7) ENGINE = MergeTree ORDER BY id"),
+            &format!("CREATE TABLE {database}.narrow (id Int32, secret Int32) ENGINE = MergeTree ORDER BY id"),
+            &format!("CREATE TABLE {database}.hidden (id Int32) ENGINE = MergeTree ORDER BY id"),
+            &format!("CREATE USER {login} IDENTIFIED BY 'partly'"),
+            &format!("GRANT SELECT ON {database}.seen TO {login}"),
+            &format!("GRANT SELECT(id) ON {database}.narrow TO {login}"),
+        ],
+    )
+    .await;
+    let credentials = FixtureCredentials {
+        username: login.clone(),
+        password: "partly".to_owned(),
+    };
+    let partly = connect_with(options_for(&fixture, &credentials, WorkspaceSettings::workspace(false))).await;
+    let scope = ObjectScope::Schema(database.clone());
+    let complete = async |connection: &dyn Connection| {
+        let answer = connection.lists_every_table(&scope, within(CALL)).await;
+        answer.expect("an answer")
+    };
+    let definition = async |name: &str| {
+        let table = TableRef::new(Some(database.clone()), name);
+        partly.fetch_table_definition(&table, within(CALL)).await
+    };
+
+    assert!(complete(owner.as_ref()).await);
+    assert!(!complete(partly.as_ref()).await);
+    assert!(definition("narrow").await.is_err());
+
+    setup(owner.as_ref(), &[&format!("GRANT SELECT ON {database}.* TO {login}")]).await;
+    assert!(complete(partly.as_ref()).await);
 }

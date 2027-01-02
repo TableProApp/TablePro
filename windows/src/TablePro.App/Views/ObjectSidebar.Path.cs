@@ -13,7 +13,57 @@ public sealed partial class ObjectSidebar
     internal void Follow(ShownObject? shown)
     {
         _followed = shown;
+        _picked = null;
         SelectFollowed();
+    }
+
+    // After a refresh the row picked before it goes first, as long as the tree still shows it.
+    private bool SelectPicked()
+    {
+        if (_picked is not { } key || RowOf(key, Objects) is not { } node)
+        {
+            return false;
+        }
+
+        if (ObjectTree.SelectedItem is ObjectNode now && now.RowKey != key)
+        {
+            // The user went elsewhere in the meantime.
+            _picked = null;
+            return false;
+        }
+
+        // A row can have no container until the rows above it have settled, so OpenRows selects it once more then.
+        if (_treeRebuilds == 0)
+        {
+            _picked = null;
+        }
+
+        if (Followed is { } shown && !(node is { Kind: ObjectNodeKind.Item, Entry: { } entry } && shown.Is(entry)))
+        {
+            _followed = null;
+        }
+
+        Select(node);
+        ShowPath(PathOf(node));
+        return true;
+    }
+
+    private ObjectNode? RowOf(string key, IEnumerable<ObjectNode> rows)
+    {
+        foreach (var row in rows)
+        {
+            if (row.RowKey == key)
+            {
+                return row;
+            }
+
+            if (_openRows.Contains(row.RowKey) && RowOf(key, row.Children) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private ShownObject? Followed => _followed is { } shown
@@ -42,6 +92,11 @@ public sealed partial class ObjectSidebar
     private void SelectFollowed()
     {
         SelectFollowedInList();
+        if (SelectPicked())
+        {
+            return;
+        }
+
         if (Followed is not { } shown)
         {
             ObjectTree.SelectedItem = null;
@@ -82,6 +137,11 @@ public sealed partial class ObjectSidebar
     // Only for what just opened, or opening one schema would jump to the shown tab's object in another.
     private void SelectFollowedIn(ObjectNode opened)
     {
+        if (SelectPicked())
+        {
+            return;
+        }
+
         if (Followed is { } shown && FolderOf(shown) is { } folder
             && (ReferenceEquals(folder, opened) || opened.Children.Contains(folder)))
         {
@@ -101,9 +161,9 @@ public sealed partial class ObjectSidebar
     {
         var folders = SingleSchema
             ? Objects
-            : SchemasOf(shown).Where(schema => _openRows.Contains(RowKey(schema))).SelectMany(schema => schema.Children);
+            : SchemasOf(shown).Where(schema => _openRows.Contains(schema.RowKey)).SelectMany(schema => schema.Children);
         return folders
-            .Where(folder => _openRows.Contains(RowKey(folder)))
+            .Where(folder => _openRows.Contains(folder.RowKey))
             .SelectMany(folder => folder.Children)
             .FirstOrDefault(node => node is { Kind: ObjectNodeKind.Item, Entry: { } entry } && shown.Is(entry));
     }
@@ -195,6 +255,7 @@ public sealed partial class ObjectSidebar
                 ObjectFilter.Text = string.Empty;
                 ShowTree();
                 _followed = null;
+                _picked = null;
                 if (Objects.FirstOrDefault(schema => schema.Children.Contains(row)) is { } parent
                     && ObjectTree.ContainerFromItem(parent) is TreeViewItem { IsExpanded: false } closed)
                 {

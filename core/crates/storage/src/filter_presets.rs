@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::document::VersionedDocument;
 use crate::name_rules::{free_name, shown};
+use crate::table_scopes;
 
 // A scope is the app's own key for a connection and database; a table with no schema sits under the empty schema.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,6 +220,15 @@ impl FilterPresetsDocument {
         }
         entry.default_filter = normalized;
         true
+    }
+
+    pub fn scopes(&self) -> Vec<String> {
+        table_scopes::scopes(&self.connections)
+    }
+
+    // For a connection that goes on under another key.
+    pub fn carry_scopes(&mut self, from: &str, to: &str, keep: bool) -> bool {
+        table_scopes::carry(&mut self.connections, from, to, keep)
     }
 
     pub fn forget_scopes(&mut self, gone: impl Fn(&str) -> bool) -> bool {

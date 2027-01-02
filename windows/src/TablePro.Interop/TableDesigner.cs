@@ -77,6 +77,9 @@ public abstract record DestructiveChange
     {
     }
 
+    // Only a schema compare's script drops a table.
+    public sealed record DropTable(string Table) : DestructiveChange;
+
     // Recreated names the objects made again; RenumbersRowids says the rebuilt table renumbers unkeyed rows.
     public sealed record RebuildTable(IReadOnlyList<string> Recreated, bool RenumbersRowids) : DestructiveChange;
 
@@ -554,8 +557,9 @@ internal static class Designer
         _ => ReferentialAction.NoAction,
     };
 
-    private static DestructiveChange Destructive(Native.DestructiveChangeTag change) => change switch
+    internal static DestructiveChange Destructive(Native.DestructiveChangeTag change) => change switch
     {
+        Native.DestructiveChangeTag.DropTable drop => new DestructiveChange.DropTable(drop.Table),
         Native.DestructiveChangeTag.RebuildTable rebuild =>
             new DestructiveChange.RebuildTable([.. rebuild.Recreated], rebuild.RenumbersRowids),
         Native.DestructiveChangeTag.DropColumn drop => new DestructiveChange.DropColumn(drop.Column),
@@ -570,7 +574,7 @@ internal static class Designer
         _ => throw new InvalidOperationException("The core sent a destructive change this build does not know."),
     };
 
-    private static SaveBlocker Blocker(Native.SaveBlockerTag blocker) => blocker switch
+    internal static SaveBlocker Blocker(Native.SaveBlockerTag blocker) => blocker switch
     {
         Native.SaveBlockerTag.Draft draft => new SaveBlocker.Draft(draft.Code, draft.Subject, [.. draft.UsedBy]),
         Native.SaveBlockerTag.UnparsedDefault unparsed => new SaveBlocker.UnparsedDefault(unparsed.Column),

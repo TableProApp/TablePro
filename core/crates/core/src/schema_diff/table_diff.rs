@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::compare::{compare, left_out};
 use super::pair::pair;
@@ -18,6 +18,11 @@ pub enum TableDiffStatus {
     Identical,
     /// Nothing is known of the table, so nothing is done to it.
     Unreadable(UnreadableSide),
+    /// A table on one side, and on the other something else by that name,
+    /// such as a view. Nothing is done to either.
+    OtherKind {
+        in_source: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,6 +74,11 @@ pub struct SchemaDiff {
     /// A foreign key may need one that was left out of `tables`, or that
     /// could not be read.
     pub(super) behind: Vec<(TableRef, Option<TableChanges>)>,
+    /// Whether a table only the target has is known to be missing from
+    /// the source, rather than hidden from its login.
+    pub(super) source_complete: bool,
+    /// The same for a table only the source has.
+    pub(super) target_complete: bool,
 }
 
 impl SchemaDiff {
@@ -120,12 +130,27 @@ pub fn diff_schemas(
         },
     };
 
+    let other_kinds = |side: &SchemaSide<'_>, listed: Option<&str>| -> HashSet<TableKey> {
+        let keys = side.other_kinds.iter().map(|object| TableKey::of(object, listed));
+        keys.map(|key| fold.map_or_else(|| key.clone(), |fold| fold(&key)))
+            .collect()
+    };
+    let (source_others, target_others) = (other_kinds(&source, source_schema), other_kinds(&target, target_schema));
+    let taken = |others: &HashSet<TableKey>, key: &TableKey| {
+        others.contains(&fold.map_or_else(|| key.clone(), |fold| fold(key)))
+    };
+
     let mut tables: Vec<(TableKey, TableDiff)> = Vec::with_capacity(from.len().max(to.len()));
     let mut behind = Vec::new();
     for (entry, pair) in from.iter().zip(&pairs) {
         let target = pair.map(|at| &to[at]);
         let key = target.map_or(&entry.key, |target| &target.key).clone();
-        let diff = table_diff(entry, target, options, &restatement);
+        let mut diff = table_diff(entry, target, options, &restatement);
+        if target.is_none() && taken(&target_others, &entry.key) {
+            diff.status = TableDiffStatus::OtherKind { in_source: false };
+            diff.wanted = None;
+            diff.notes.clear();
+        }
         if target.is_none() || diff.changes.is_some() {
             behind.push((restatement.target_names(entry.table).table, diff.changes.clone()));
         }
@@ -133,13 +158,19 @@ pub fn diff_schemas(
     }
     for (at, entry) in to.iter().enumerate() {
         if !pairs.contains(&Some(at)) {
-            tables.push((entry.key.clone(), only_in_target(entry)));
+            let mut diff = only_in_target(entry);
+            if diff.status == TableDiffStatus::OnlyInTarget && taken(&source_others, &entry.key) {
+                diff.status = TableDiffStatus::OtherKind { in_source: true };
+            }
+            tables.push((entry.key.clone(), diff));
         }
     }
     tables.sort_by(|(left, _), (right, _)| left.cmp(right));
     SchemaDiff {
         tables: tables.into_iter().map(|(_, table)| table).collect(),
         behind,
+        source_complete: source.complete,
+        target_complete: target.complete,
     }
 }
 
@@ -154,7 +185,7 @@ struct Entry<'a> {
 /// the latter.
 fn entries<'a>(side: &SchemaSide<'a>, listed: Option<&str>) -> Vec<Entry<'a>> {
     let mut entries: Vec<Entry<'a>> = Vec::with_capacity(side.tables.len() + side.unreadable.len());
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let unreadable = side.unreadable.iter().map(|table| (table, None));
     let read = side.tables.iter().map(|table| (&table.table, Some(table)));
     for (table, definition) in unreadable.chain(read) {

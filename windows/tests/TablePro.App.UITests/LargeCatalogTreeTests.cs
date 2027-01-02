@@ -38,10 +38,7 @@ public sealed partial class ShellTests
             value => value.StartsWith($"{ExtraTableCount} statements ran", StringComparison.Ordinal));
         Assert.StartsWith($"{ExtraTableCount} statements ran", ran, StringComparison.Ordinal);
 
-        app.Chord(
-            () => tree.FindFirstDescendant(condition => condition.ByName($"Tables, {LargeTableCount}")) is not null,
-            VirtualKeyShort.F5);
-        app.FindByName($"Tables, {LargeTableCount}", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        app.FindByName($"Tables, {LargeTableCount}", tree);
         app.FindByName("Album", tree);
 
         app.Front();

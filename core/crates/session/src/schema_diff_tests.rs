@@ -5,7 +5,7 @@ use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{ColumnAttributes, ColumnDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectInfo, ObjectKind};
-use tablepro_core::schema_diff::{SyncAction, TableDiffStatus, UnreadableSide};
+use tablepro_core::schema_diff::{SyncAction, SyncRefusal, TableDiffStatus, UnreadableSide};
 use tablepro_core::{
     ColumnInfo, LivenessPolicy, LossPhase, SafeModeLevel, ServerCode, ServerDiagnostics, ServerInfo, TimeoutPhase,
     UnsupportedFeature, WorkspaceSettings,
@@ -267,7 +267,8 @@ async fn a_read_only_target_gets_a_plan() {
     );
     let actions: Vec<SyncAction> = compared.plan.steps.iter().map(|step| step.action).collect();
     assert_eq!(actions, [SyncAction::Drop, SyncAction::Alter, SyncAction::Create]);
-    assert!(!compared.plan.script().contains("staging"));
+    assert_eq!(compared.step_scripts.join("\n\n"), compared.script);
+    assert!(!compared.script.contains("staging"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -284,6 +285,73 @@ async fn a_table_the_source_could_not_read_is_not_dropped_from_the_target() {
         [("secret", TableDiffStatus::Unreadable(UnreadableSide::Source))]
     );
     assert!(compared.plan.steps.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_a_login_sees_in_part_is_left_as_it_is_on_either_side() {
+    for (complete, hides) in [
+        (Ok(false), Ok(true)),
+        (Ok(false), Err(reported("42501"))),
+        (Err(reported("42501")), Ok(true)),
+    ] {
+        for side in [UnreadableSide::Source, UnreadableSide::Target] {
+            let (mut source, mut target) = (
+                holding("staging", &[("orders", &["id"])]),
+                holding("live", &[("orders", &["id", "total"])]),
+            );
+            let partly = match side {
+                UnreadableSide::Source => &mut source,
+                _ => &mut target,
+            };
+            partly.lists_every_table = complete.clone();
+            partly.hides_parts = hides.clone();
+            let ((source, _), (target, _)) = (start(source), start(target));
+
+            let compared = compare(&source, &target).await.unwrap();
+
+            assert_eq!(statuses(&compared), [("orders", TableDiffStatus::Unreadable(side))]);
+            assert!(compared.plan.steps.is_empty());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_the_target_may_hide_is_not_created() {
+    let (source, _) = start(holding("staging", &[("orders", &["id"])]));
+    for answer in [Ok(false), Err(reported("42501"))] {
+        let mut target = listing("live", &[]);
+        target.lists_every_table = answer;
+        let (target, _) = start(target);
+
+        let compared = compare(&source, &target).await.unwrap();
+
+        assert!(compared.plan.steps.is_empty());
+        assert_eq!(compared.plan.refused[0].refusal, SyncRefusal::MayExist);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_the_source_may_hide_or_holds_as_a_view_is_not_dropped_from_the_target() {
+    let mut hiding = listing("staging", &[]);
+    hiding.lists_every_table = Ok(false);
+    let mut with_view = server("PostgreSQL");
+    let view = ObjectInfo::new(Some("staging".to_owned()), "orders", ObjectKind::View);
+    with_view.list_objects.always(FakeReply::ok(vec![view]));
+    let (target, _) = start(holding("live", &[("orders", &["id"])]));
+
+    for (source, status, refused) in [
+        (hiding, TableDiffStatus::OnlyInTarget, vec![SyncRefusal::MayBeHidden]),
+        (with_view, TableDiffStatus::OtherKind { in_source: true }, vec![]),
+    ] {
+        let (source, _) = start(source);
+
+        let compared = compare(&source, &target).await.unwrap();
+
+        assert_eq!(statuses(&compared), [("orders", status)]);
+        assert!(compared.plan.steps.is_empty());
+        let reasons: Vec<SyncRefusal> = compared.plan.refused.into_iter().map(|table| table.refusal).collect();
+        assert_eq!(reasons, refused);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -310,4 +378,24 @@ async fn servers_that_cannot_be_compared_are_refused_before_any_read() {
         Err(SchemaDiffError::Operation(OperationError::Closed))
     );
     assert_eq!(CallCounters::get(&postgres_connection.counters().list_objects), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_read_says_which_side_it_was() {
+    let refusing = || {
+        let mut script = server("PostgreSQL");
+        script.list_objects.always(FakeReply::err(reported("42501")));
+        start(script).0
+    };
+    let fine = || start(listing("sales", &[])).0;
+    let refused = || OperationError::Driver(reported("42501"));
+
+    assert_eq!(
+        compare(&refusing(), &fine()).await.unwrap_err(),
+        SchemaDiffError::Source(refused())
+    );
+    assert_eq!(
+        compare(&fine(), &refusing()).await.unwrap_err(),
+        SchemaDiffError::Target(refused())
+    );
 }

@@ -13,6 +13,7 @@ use tablepro_sync_host::team_library::TeamLibraryHost;
 use tablepro_sync_host::{HostAccount, HostConfig, Platform, SyncHost};
 
 use super::cloudkit::{CloudKitBridge, CloudKitTransport};
+use super::deleted_secrets::DeletedSecrets;
 use super::events::{Signals, forward};
 use super::host::{HostDeviceStore, HostDeviceStoreBridge, HostSettings, HostSettingsBridge};
 use super::legacy::{HostLegacyMirror, LegacyMirrorBridge};
@@ -53,6 +54,8 @@ pub(crate) struct OpenParts {
     pub(crate) secrets: Option<Arc<dyn DeviceSecrets>>,
     // Where the Core keeps the profiles' secrets itself, which then hands a pulled profile deletion over (0111).
     pub(crate) handover: Option<ProfileHandover>,
+    // None on a Core opened without storage.
+    pub(crate) deleted_secrets: Option<DeletedSecrets>,
 }
 
 #[uniffi::export]
@@ -117,6 +120,12 @@ impl Core {
             )),
             _ => None,
         };
+        let deleted_secrets = self.store.clone().map(|store| DeletedSecrets {
+            store,
+            writes: self.writes(),
+            deleter: self.deleter(),
+            tasks: tasks.clone(),
+        });
         let synced_secrets = chosen_synced_secrets(synced_secrets, self.synced_secrets());
         let secrets = self.store.clone().map(|store| {
             Arc::new(core_secrets(
@@ -150,6 +159,7 @@ impl Core {
             team_library,
             secrets,
             handover,
+            deleted_secrets,
         };
         let opener = tasks.clone();
         on_runtime(&opener, async move {
@@ -246,6 +256,7 @@ impl SyncService {
         let forwarding = forward(Arc::clone(&signals), parts.listener, &tasks);
         // The store keeps the profile deletions from before the engines start.
         let handing_over = parts.handover.map(ProfileHandover::start);
+        let deleting = parts.deleted_secrets.map(DeletedSecrets::start);
         let host = SyncHost::open(
             tasks.clone(),
             tablepro_sync_host::OpenParts {
@@ -266,7 +277,7 @@ impl SyncService {
                 events: signals,
                 team_library: parts.team_library,
                 secrets: parts.secrets,
-                kept: Some(Box::new((forwarding, handing_over))),
+                kept: Some(Box::new((forwarding, handing_over, deleting))),
             },
         )
         .await;

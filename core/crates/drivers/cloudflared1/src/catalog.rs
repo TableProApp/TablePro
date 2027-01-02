@@ -35,6 +35,10 @@ impl CatalogReader for D1Catalog {
         }
         Ok(())
     }
+
+    fn is_d1(&self) -> bool {
+        true
+    }
 }
 
 struct NamedRow<'a> {
@@ -74,5 +78,42 @@ fn unexpected(column: &str, detail: &str) -> DriverError {
     DriverError::Decode {
         column: column.to_owned(),
         detail: detail.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::meta::{ObjectScope, TableRef, TableStorage};
+    use tablepro_sqlite_dialect::metadata;
+
+    use super::*;
+
+    /// Answers no rows, and refuses what D1 does.
+    struct RefusesAsD1;
+
+    #[async_trait]
+    impl CatalogReader for RefusesAsD1 {
+        async fn read(&mut self, query: CatalogQuery, _visit: RowVisitor<'_>) -> Result<(), DriverError> {
+            match query.sql.contains("pragma_database_list") {
+                true => Err(DriverError::Protocol("not authorized: SQLITE_AUTH".to_owned())),
+                false => Ok(()),
+            }
+        }
+
+        fn is_d1(&self) -> bool {
+            true
+        }
+    }
+
+    #[tokio::test]
+    async fn no_read_asks_for_the_list_of_databases() {
+        let schemas = metadata::list_schemas(&mut RefusesAsD1).await.unwrap();
+        let objects = metadata::list_objects(&mut RefusesAsD1, &ObjectScope::AllSchemas).await;
+        let storage = metadata::table_storage(&mut RefusesAsD1, &TableRef::unqualified("t")).await;
+
+        assert_eq!(schemas.len(), 1);
+        assert!(schemas[0].is_default);
+        assert_eq!(objects, Ok(Vec::new()));
+        assert_eq!(storage, Ok(TableStorage::default()));
     }
 }

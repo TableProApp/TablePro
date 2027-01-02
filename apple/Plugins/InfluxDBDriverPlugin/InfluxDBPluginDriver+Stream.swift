@@ -187,7 +187,7 @@ extension InfluxDBPluginDriver {
                 }
             }
         }
-        try await connection.stream(request) { chunk in
+        try await connection.stream(request, holdsBack: true) { chunk in
             guard !abort.isAborted else { throw CancellationError() }
             let batches = try decoder.consume(chunk)
             await send(batches)

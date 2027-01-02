@@ -40,7 +40,9 @@ internal sealed partial class QueryPlanView
     private QueryPlanContext? _compareContext;
     private DatabaseSession? _compareSession;
     private QueryHistory? _compareHistory;
-    private bool _pinning;
+
+    // What is being saved, null with nothing on its way.
+    private bool? _pinning;
     private IReadOnlyList<PlanSnapshotSummary> _baselines = [];
     private string? _selectedBaselineId;
     private CancellationTokenSource? _compareCancel;
@@ -292,11 +294,17 @@ internal sealed partial class QueryPlanView
             return;
         }
 
-        // One at a time, so two quick clicks are saved in their order.
+        // One at a time, so two quick clicks are saved in their order. The button stays enabled: disabled, it would
+        // lose the keyboard's focus.
+        if (_pinning is not null)
+        {
+            UpdatePinButton();
+            return;
+        }
+
         var context = _compareContext;
         var pin = _pinButton.IsChecked == true;
-        _pinning = true;
-        UpdatePinButton();
+        _pinning = pin;
         try
         {
             await history.SetPlanSnapshotPinnedAsync(baselineId, pin).ConfigureAwait(true);
@@ -321,7 +329,7 @@ internal sealed partial class QueryPlanView
         }
         finally
         {
-            _pinning = false;
+            _pinning = null;
             UpdatePinButton();
         }
     }
@@ -368,11 +376,7 @@ internal sealed partial class QueryPlanView
     private void UpdatePinButton()
     {
         var chosen = _selectedBaselineId is { } id ? _baselines.FirstOrDefault(b => b.Id == id) : null;
-        _pinButton.IsEnabled = !_pinning;
-        if (!_pinning)
-        {
-            _pinButton.IsChecked = chosen?.IsPinned == true;
-        }
+        _pinButton.IsChecked = _pinning ?? chosen?.IsPinned == true;
     }
 
     private void UpdateCompareChrome()
@@ -436,7 +440,7 @@ internal sealed partial class QueryPlanView
     // Each row is a grid of its own with the same shares, so the columns line up and Narrator reads a row as one.
     private static StackPanel Summary(IReadOnlyList<PlanFieldChange> changes)
     {
-        var rows = new StackPanel { Spacing = 4, MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Left };
+        var rows = new StackPanel { Spacing = 4 };
         rows.Children.Add(SummaryRow(
             [
                 Strings.Get("PlanCompareSummaryMetric"),
@@ -468,7 +472,12 @@ internal sealed partial class QueryPlanView
         var row = new Grid { ColumnSpacing = 16 };
         for (var column = 0; column < cells.Length; column++)
         {
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
+            row.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star),
+                MinWidth = 120,
+                MaxWidth = 168,
+            });
             var cell = new TextBlock
             {
                 Text = cells[column],
@@ -542,6 +551,8 @@ internal sealed partial class QueryPlanView
         });
         var text = new TextBox
         {
+            // First, or the box cuts the text at its first line break.
+            AcceptsReturn = true,
             Text = string.Join('\n', lines.Select(line => (line.Kind switch
             {
                 PlanDiffLineKind.Added => "+ ",
@@ -549,7 +560,6 @@ internal sealed partial class QueryPlanView
                 _ => "  ",
             }) + line.Text)),
             IsReadOnly = true,
-            AcceptsReturn = true,
             IsSpellCheckEnabled = false,
             TextWrapping = TextWrapping.NoWrap,
             FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),

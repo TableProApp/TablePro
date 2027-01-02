@@ -18,8 +18,10 @@ pub(crate) use dictionary::dictionary_sql;
 #[cfg(test)]
 pub(crate) use indexes::tests as index_rows;
 pub(crate) use indexes::{TableIndex, indexes, table_indexes};
-pub(crate) use keys::{foreign_keys, inbound_foreign_keys, schema_foreign_keys};
-pub(crate) use objects::{SEQUENCE_COLUMNS, object_definition, objects, schemas, sequence_statement, without_padding};
+pub(crate) use keys::{foreign_keys, hides_parts_of, inbound_foreign_keys, schema_foreign_keys};
+pub(crate) use objects::{
+    SEQUENCE_COLUMNS, lists_every_table, object_definition, objects, schemas, sequence_statement, without_padding,
+};
 pub(crate) use tables::{row_identity, table_definition, table_estimate, table_info};
 
 use crate::encode::text;

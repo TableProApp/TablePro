@@ -313,6 +313,8 @@ public sealed partial class TeamLibraryModel
 
     public IReadOnlyList<TeamScopeStatus> Statuses { get; private set; } = [];
 
+    public IReadOnlyList<string> Scopes { get; private set; } = [];
+
     // Edits the teams have not taken yet: pending, in conflict, refused or waiting for a first pull.
     public IReadOnlyList<UnsentTeamEdit> Unsent { get; private set; } = [];
 
@@ -419,6 +421,7 @@ public sealed partial class TeamLibraryModel
             _owner = owner;
             ShowTeams(TeamItems.Views(teams, statuses, _planEnded()));
             Statuses = statuses;
+            Scopes = calls.Scopes;
             Unsent = unsent;
             _moves = moves;
             _histories = histories;
@@ -648,6 +651,7 @@ public sealed partial class TeamLibraryModel
         _epoch++;
         Teams = [];
         Statuses = [];
+        Scopes = [];
         Unsent = [];
         Conflicts = [];
         _moves = [];

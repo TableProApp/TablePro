@@ -201,6 +201,9 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
     // The block came from recovered changes, so the notice that says so goes with it.
     private bool _recoveredBlock;
 
+    // The notice says nothing but that changes are pending again, so it ends with them.
+    private bool _tellsPending;
+
     // Changes the app ended holding without a close that no page has taken yet; each page read tries them again.
     private SavedEdits? _recovered;
 
@@ -1531,6 +1534,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         }
 
         _view.ShowRecovered(restored, waiting?.Changes ?? 0, uncertain);
+        _tellsPending = restored > 0 && waiting is null && !uncertain && RowsLeftOut == 0;
         if (restored > 0)
         {
             OnEditsChanged(this, EventArgs.Empty);
@@ -1579,6 +1583,12 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
     private void OnEditsChanged(object? sender, EventArgs e)
     {
         _view.ShowEdits();
+        if (_tellsPending && Edits is not { HasChanges: true })
+        {
+            _tellsPending = false;
+            _view.ShowRecovered(0, 0, saveBlocked: false);
+        }
+
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

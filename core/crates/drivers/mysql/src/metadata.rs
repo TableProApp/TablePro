@@ -27,8 +27,8 @@ use crate::catalog::{
     ColumnCheck, FULL_COLLATION_NAMES_SQL, FULL_COLLATIONS_SQL, INBOUND_FOREIGN_KEYS_SQL, ListedOptions, ListedSrid,
     MARIADB_COLUMN_CHECKS_SQL, MARIADB_GEOMETRY_SRIDS_SQL, MySqlColumnRow, TableComparisons, character_sets,
     column_checks, column_comparisons, column_definition, column_info, columns_sql, compares_alike, geometry_srids,
-    has_mode, hides_index_options, inbound_foreign_keys, index_statement, place_column_checks, printed_partitioning,
-    quoted_default, table_options, without_backslash_escapes,
+    has_mode, hides_index_options, inbound_foreign_keys, index_statement, place_column_checks, printed_columns,
+    printed_partitioning, quoted_default, state_foreign_key_rules, table_options, without_backslash_escapes,
 };
 use crate::decode::decode_row;
 use crate::dialect::MySqlDialect;
@@ -170,6 +170,67 @@ pub(crate) async fn list_objects(
         });
     }
     Ok(objects)
+}
+
+/// `information_schema` leaves out a table the login has no privilege
+/// on, so only a grant on the whole schema shows that none is missing. The
+/// rights of an active role are in the answer. What a partial revoke
+/// takes back is not, so that counts as not knowing.
+pub(crate) async fn lists_every_table(
+    connection: &mut MySqlConnection,
+    flavour: MySqlFlavour,
+    scope: &ObjectScope,
+) -> Result<bool, DriverError> {
+    let schema = match scope {
+        ObjectScope::DefaultSchema => catalog_rows(connection, flavour, "SELECT DATABASE()", "DATABASE", &[])
+            .await?
+            .first()
+            .map(|row| row.text(0))
+            .transpose()?
+            .flatten(),
+        ObjectScope::Schema(name) => Some(name.clone()),
+        ObjectScope::AllSchemas => None,
+    };
+    let rows = connection
+        .fetch_all(sqlx::raw_sql("SHOW GRANTS"))
+        .await
+        .map_err(|error| map_error(&error, flavour))?;
+    let grants = rows
+        .iter()
+        .map(|row| {
+            let cells = decode_row(row, MySqlWireFormat::Text, MySqlTimestampMode::WorkspaceUtc);
+            CatalogCells::new("GRANTS", cells).required_text(0)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(shows_every_table(&grants, schema.as_deref()))
+}
+
+/// `information_schema` lists only the columns a login holds a grant on,
+/// where SHOW CREATE TABLE prints them all or is refused.
+pub(crate) async fn hides_parts_of(
+    connection: &mut MySqlConnection,
+    dialect: &MySqlDialect,
+    table: &TableRef,
+) -> Result<bool, DriverError> {
+    let printed = printed_columns(&show_create(connection, dialect, table).await?);
+    let listed = fetch_columns(connection, dialect.flavour(), table).await?.len();
+    Ok(listed < printed)
+}
+
+fn shows_every_table(grants: &[String], schema: Option<&str>) -> bool {
+    let schema = schema.map(|name| format!("`{}`.* TO ", name.replace('`', "``")));
+    let covers = |grant: &String| {
+        let Some((privileges, object)) = grant.strip_prefix("GRANT ").and_then(|grant| grant.split_once(" ON ")) else {
+            return false;
+        };
+        // A `_` or `%` of a name is a wildcard in a grant unless it is escaped.
+        let object = object.replace("\\_", "_").replace("\\%", "%");
+        let reads = privileges
+            .split(", ")
+            .any(|privilege| matches!(privilege, "SELECT" | "ALL PRIVILEGES" | "ALL"));
+        reads && (object.starts_with("*.* TO ") || schema.as_ref().is_some_and(|schema| object.starts_with(schema)))
+    };
+    !grants.iter().any(|grant| grant.starts_with("REVOKE ")) && grants.iter().any(covers)
 }
 
 /// What the server answers `SHOW CREATE` for an object that is not
@@ -375,17 +436,37 @@ pub(crate) async fn fetch_indexes(
     Ok(indexes)
 }
 
+// MariaDB shows a login that may only read no row of REFERENTIAL_CONSTRAINTS, yet the key itself.
 const FOREIGN_KEYS_SQL: &str = "\
 SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME,
        k.REFERENCED_COLUMN_NAME, r.DELETE_RULE, r.UPDATE_RULE
 FROM information_schema.KEY_COLUMN_USAGE k
-JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS r
   ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
  AND r.TABLE_NAME = k.TABLE_NAME
 WHERE k.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL
 ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION";
 
 pub(crate) async fn fetch_foreign_keys(
+    connection: &mut MySqlConnection,
+    dialect: &MySqlDialect,
+    table: &TableRef,
+) -> Result<Vec<ForeignKeyInfo>, DriverError> {
+    let mut keys = listed_foreign_keys(connection, dialect.flavour(), table).await?;
+    if keys
+        .iter()
+        .any(|key| key.on_delete.is_none() && key.on_update.is_none())
+    {
+        let create_statement = match show_create(connection, dialect, table).await {
+            Err(DriverError::Server(_)) => String::new(),
+            shown => shown?,
+        };
+        state_foreign_key_rules(&create_statement, &mut keys);
+    }
+    Ok(keys)
+}
+
+async fn listed_foreign_keys(
     connection: &mut MySqlConnection,
     flavour: MySqlFlavour,
     table: &TableRef,
@@ -427,7 +508,7 @@ pub(crate) async fn fetch_outbound_foreign_keys(
     flavour: MySqlFlavour,
     table: &TableRef,
 ) -> Result<Vec<OutboundForeignKey>, DriverError> {
-    let keys = fetch_foreign_keys(connection, flavour, table).await?;
+    let keys = listed_foreign_keys(connection, flavour, table).await?;
     let mut tables = KeyTables::default();
     let mut outbound = Vec::with_capacity(keys.len());
     for key in keys {
@@ -678,7 +759,8 @@ pub(crate) async fn fetch_table_definition(
             name: Some(index.name.clone()),
             columns: index.key_columns(),
         });
-    let foreign_keys = fetch_foreign_keys(connection, flavour, table).await?;
+    let mut foreign_keys = listed_foreign_keys(connection, flavour, table).await?;
+    state_foreign_key_rules(&create_statement, &mut foreign_keys);
     let inbound_foreign_keys = fetch_inbound_foreign_keys(connection, flavour, table).await?;
     let partitioning = printed_partitioning(&create_statement);
     let options = definition_options(&engine, flavour, &create_statement, &columns);
@@ -935,6 +1017,35 @@ mod tests {
     use tablepro_core::column::{ColumnDefault, ColumnType};
 
     use super::*;
+
+    #[test]
+    fn only_a_grant_on_the_whole_schema_shows_every_table() {
+        let shows = |grants: &[&str]| {
+            let grants: Vec<String> = grants.iter().map(|grant| (*grant).to_owned()).collect();
+            shows_every_table(&grants, Some("my_shop"))
+        };
+        for grant in [
+            "GRANT ALL PRIVILEGES ON *.* TO `root`@`%` WITH GRANT OPTION",
+            "GRANT INSERT, SELECT ON *.* TO `ann`@`%`",
+            "GRANT SELECT ON `my\\_shop`.* TO `ann`@`%`",
+            "GRANT SELECT, UPDATE ON `my_shop`.* TO `ann`@`%`",
+        ] {
+            assert!(shows(&["GRANT USAGE ON *.* TO `ann`@`%`", grant]), "{grant}");
+        }
+        for grants in [
+            &["GRANT USAGE ON *.* TO `ann`@`%`", "GRANT `reader`@`%` TO `ann`@`%`"][..],
+            &["GRANT SELECT ON `my_shop`.`orders` TO `ann`@`%`"],
+            &["GRANT SELECT (`id`) ON `my_shop`.`orders` TO `ann`@`%`"],
+            &["GRANT SELECT ON `other`.* TO `ann`@`%`"],
+            &["GRANT INSERT ON *.* TO `ann`@`%`"],
+            &[
+                "GRANT SELECT ON *.* TO `ann`@`%`",
+                "REVOKE SELECT ON `my_shop`.* FROM `ann`@`%`",
+            ],
+        ] {
+            assert!(!shows(grants), "{grants:?}");
+        }
+    }
 
     #[test]
     fn a_converted_default_keeps_the_digits_the_column_declares() {

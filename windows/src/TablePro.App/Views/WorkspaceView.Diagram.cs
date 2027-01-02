@@ -21,6 +21,12 @@ public sealed partial class WorkspaceView
         AddDiagram(schema, null);
     }
 
+    private void OnDiagramOpenTable(object? sender, TableName table) => OpenTable(EntryOf(table));
+
+    private void OnDiagramShowStructure(object? sender, TableName table) => OpenTable(EntryOf(table))?.ShowStructure();
+
+    private static ObjectEntry EntryOf(TableName table) => new(table.Schema, table.Name, ObjectKind.Table, null);
+
     private void AddDiagram(string? schema, IReadOnlyDictionary<string, DiagramPoint>? places, int? index = null)
     {
         if (_share is not { } share)

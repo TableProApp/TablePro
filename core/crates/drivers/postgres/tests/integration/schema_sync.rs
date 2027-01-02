@@ -1,15 +1,18 @@
 //! One schema made like another by the plan of a schema sync, run
 //! against a real server.
 
-use tablepro_core::Connection;
 use tablepro_core::ddl::TableDefinition;
 use tablepro_core::meta::TableRef;
 use tablepro_core::schema_diff::{
     SchemaDiff, SchemaDiffOptions, SchemaSide, SyncRefusal, SyncStep, TableDiffStatus, diff_schemas, plan_schema_sync,
 };
-use tablepro_test_fixtures::{PostgresVersion, ServerVersion};
+use tablepro_core::{Connection, TlsConfig, WorkspaceSettings};
+use tablepro_test_fixtures::{FixtureCredentials, PostgresVersion, ServerVersion};
+use tablepro_test_support::conformance::test_liveness;
 
-use crate::support::{CALL, connect, rows, scalar, setup, start, text, within};
+use crate::support::{
+    CALL, connect, connect_with, direct, options_over, password, rows, scalar, setup, start, text, within,
+};
 
 async fn read(connection: &dyn Connection, schema: &str) -> Vec<TableDefinition> {
     let listed = rows(
@@ -31,6 +34,8 @@ fn compared(source: &[TableDefinition], target: &[TableDefinition], connection: 
         schema: Some(schema),
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     };
     let dialect = connection.dialect();
     let ddl = dialect.ddl().expect("PostgreSQL plans its DDL");
@@ -48,9 +53,10 @@ async fn synced(connection: &dyn Connection) -> Vec<SyncStep> {
     let source = read(connection, "staging").await;
     let diff = compared(&source, &read(connection, "live").await, connection);
     let dialect = connection.dialect();
-    let plan = plan_schema_sync(&diff, dialect.ddl().expect("PostgreSQL plans its DDL"));
+    let ddl = dialect.ddl().expect("PostgreSQL plans its DDL");
+    let plan = plan_schema_sync(&diff, ddl);
     assert_eq!(plan.refused, []);
-    let script = plan.script();
+    let script = plan.script(ddl);
     assert!(!script.contains("staging"), "the plan names the source: {script}");
     for step in plan.steps.clone() {
         let sql = step.plan.preview();
@@ -278,4 +284,45 @@ async fn partitioned_tables_are_refused() {
         .iter()
         .filter(|table| table.status == TableDiffStatus::Identical);
     assert_eq!(same.count(), 2);
+}
+
+/// A grant on one column still shows the whole of every table.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_may_read_one_column_sees_the_whole_table() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    setup(
+        owner.as_ref(),
+        &[
+            "CREATE SCHEMA staging",
+            "CREATE TABLE staging.parents (id int PRIMARY KEY)",
+            "CREATE TABLE staging.narrow (id int PRIMARY KEY, secret int DEFAULT 7 NOT NULL REFERENCES staging.parents, \
+             twice int GENERATED ALWAYS AS (secret * 2) STORED, CHECK (secret > 0))",
+            "CREATE INDEX few ON staging.narrow (secret) WHERE secret > 1",
+            "CREATE ROLE partly LOGIN PASSWORD 'partly'",
+            "GRANT USAGE ON SCHEMA staging TO partly",
+            "GRANT SELECT (id) ON staging.narrow TO partly",
+        ],
+    )
+    .await;
+    let liveness = test_liveness();
+    let credentials = FixtureCredentials {
+        username: "partly".to_owned(),
+        password: "partly".to_owned(),
+    };
+    let partly = connect_with(options_over(
+        direct(fixture.host(), fixture.port(), &liveness),
+        password(&credentials),
+        fixture.database(),
+        TlsConfig::disabled(),
+        WorkspaceSettings::workspace(false),
+        liveness,
+    ))
+    .await;
+
+    assert_eq!(
+        read(partly.as_ref(), "staging").await,
+        read(owner.as_ref(), "staging").await
+    );
 }

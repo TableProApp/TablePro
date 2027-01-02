@@ -146,6 +146,12 @@ pub(crate) trait Identified {
     fn id(&self) -> Uuid;
 }
 
+impl Identified for Uuid {
+    fn id(&self) -> Uuid {
+        *self
+    }
+}
+
 fn entry_id(entry: &Value) -> Option<Uuid> {
     entry
         .get("id")

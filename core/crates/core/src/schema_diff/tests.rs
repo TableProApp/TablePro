@@ -378,6 +378,8 @@ fn side<'a>(schema: &'a str, tables: &'a [TableDefinition]) -> SchemaSide<'a> {
         schema: Some(schema),
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     }
 }
 
@@ -517,7 +519,7 @@ fn matching_schemas_produce_no_difference_and_an_empty_plan() {
     assert_eq!(diff.tables[0].notes, []);
     let plan = planned(&diff);
     assert_eq!(plan, SchemaSyncPlan::default());
-    assert_eq!(plan.script(), "");
+    assert_eq!(plan.script(&StubDdlDialect::pg_like()), "");
     assert!(!plan.requires_confirmation(WriteAtomicity::StatementByStatement));
 }
 
@@ -1089,6 +1091,80 @@ fn an_unreadable_table_is_neither_created_nor_dropped() {
 }
 
 #[test]
+fn a_table_is_neither_dropped_nor_created_where_the_other_side_has_something_else_by_its_name() {
+    let one = |schema: &str, name: &str| [table(Some(schema), name, vec![id_column()], Vec::new(), Vec::new())];
+    let (source, target) = (one("staging", "orders"), one("live", "Report"));
+
+    let diff = diff_schemas(
+        SchemaSide {
+            other_kinds: &[TableRef::new(Some("staging".to_owned()), "report")],
+            ..side("staging", &source)
+        },
+        SchemaSide {
+            other_kinds: &[TableRef::new(Some("live".to_owned()), "orders")],
+            ..side("live", &target)
+        },
+        &SchemaDiffOptions::default(),
+        &StubDdlDialect::pg_like(),
+    );
+
+    assert_eq!(
+        diff.tables.iter().map(|table| table.status).collect::<Vec<_>>(),
+        [
+            TableDiffStatus::OtherKind { in_source: true },
+            TableDiffStatus::OtherKind { in_source: false },
+        ]
+    );
+    assert!(!diff.has_changes());
+    assert_eq!(planned(&diff), SchemaSyncPlan::default());
+}
+
+#[test]
+fn a_table_the_source_may_hide_is_not_dropped_and_the_rest_is_still_synced() {
+    let one = |name: &str| table(Some("public"), name, vec![id_column()], Vec::new(), Vec::new());
+    let (source, target) = ([one("added")], [one("gone")]);
+
+    let diff = diff_schemas(
+        SchemaSide {
+            complete: false,
+            ..side("public", &source)
+        },
+        side("public", &target),
+        &SchemaDiffOptions::default(),
+        &StubDdlDialect::pg_like(),
+    );
+    let plan = planned(&diff);
+
+    assert_eq!(steps(&plan), [(SyncAction::Create, "added")]);
+    assert_eq!(refusals(&plan), [("gone", &SyncRefusal::MayBeHidden)]);
+}
+
+#[test]
+fn a_table_the_target_may_hide_is_not_created_and_the_rest_is_still_synced() {
+    let (source, target) = (
+        [plain("added"), child_of("orders", "added", int_type())],
+        [table(Some("public"), "gone", vec![id_column()], Vec::new(), Vec::new())],
+    );
+
+    let diff = diff_schemas(
+        side("public", &source),
+        SchemaSide {
+            complete: false,
+            ..side("public", &target)
+        },
+        &SchemaDiffOptions::default(),
+        &StubDdlDialect::pg_like(),
+    );
+    let plan = planned(&diff);
+
+    assert_eq!(steps(&plan), [(SyncAction::Drop, "gone")]);
+    assert_eq!(
+        refusals(&plan),
+        [("added", &SyncRefusal::MayExist), ("orders", &SyncRefusal::MayExist)]
+    );
+}
+
+#[test]
 fn a_refused_table_gets_no_step_and_the_others_keep_theirs() {
     let ddl = StubDdlDialect::sqlite_like();
     let notes = |column_type: ColumnType| {
@@ -1106,6 +1182,8 @@ fn a_refused_table_gets_no_step_and_the_others_keep_theirs() {
         schema: None,
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     };
 
     let diff = diff_schemas(side(&source), side(&target), &SchemaDiffOptions::default(), &ddl);
@@ -1144,11 +1222,28 @@ fn a_table_that_needs_a_refused_one_is_refused_with_it() {
 }
 
 #[test]
-fn two_statements_need_agreement_where_the_first_cannot_be_undone() {
-    let plan = planned(&diffed(&[plain("a"), plain("b")], &[]));
+fn two_steps_need_agreement_on_every_engine_since_each_is_a_write_of_its_own() {
+    let one = planned(&diffed(&[plain("a")], &[]));
+    let two = planned(&diffed(&[plain("a"), plain("b")], &[]));
 
-    assert!(!plan.requires_confirmation(WriteAtomicity::Transactional));
-    assert!(plan.requires_confirmation(WriteAtomicity::StatementByStatement));
+    for writes in [WriteAtomicity::Transactional, WriteAtomicity::StatementByStatement] {
+        assert!(!one.requires_confirmation(writes));
+        assert!(two.requires_confirmation(writes));
+    }
+}
+
+#[test]
+fn a_dropped_table_is_named_among_what_is_lost() {
+    let plan = planned(&diffed(&[], &[plain("old")]));
+
+    assert_eq!(steps(&plan), [(SyncAction::Drop, "old")]);
+    assert_eq!(
+        destructive(&plan),
+        [DestructiveChange::DropTable {
+            table: "old".to_owned()
+        }]
+    );
+    assert!(plan.requires_confirmation(WriteAtomicity::Transactional));
 }
 
 fn public(name: &str) -> TableRef {
@@ -1383,6 +1478,27 @@ fn a_key_that_cannot_be_written_again_is_not_dropped() {
         refusals(&around),
         [("customers", &SyncRefusal::ReferencedBy(vec!["orders_fk".to_owned()]))]
     );
+}
+
+#[test]
+fn a_key_whose_rules_are_unknown_on_one_side_is_left_as_it_is() {
+    let unknown = ForeignKeyDetails {
+        unmodeled: Some("ON DELETE, ON UPDATE".to_owned()),
+        ..ForeignKeyDetails::NONE
+    };
+    let mut known = detailed(ForeignKeyDetails::NONE);
+    known.foreign_keys[0].on_delete = Some(ReferentialAction::Restrict);
+    let refusal = SyncRefusal::ForeignKeyClause {
+        key: "orders_fk".to_owned(),
+        clause: "ON DELETE, ON UPDATE".to_owned(),
+    };
+
+    for (source, target) in [(detailed(unknown.clone()), known.clone()), (known, detailed(unknown))] {
+        let plan = planned(&diffed(&[plain("customers"), source], &[plain("customers"), target]));
+
+        assert_eq!(plan.steps, []);
+        assert_eq!(refusals(&plan), [("orders", &refusal)]);
+    }
 }
 
 #[test]

@@ -18,7 +18,7 @@ use tablepro_core::{
     WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
 };
 use tablepro_net::http::HttpCall;
-use tablepro_sqlite_dialect::{SqliteDialect, SqliteVersion, metadata, read_dump_catalog};
+use tablepro_sqlite_dialect::{SQLITE_MIN_VERSION, SqliteDialect, metadata, read_dump_catalog};
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
@@ -60,21 +60,14 @@ impl EngineStop for RequestStop {
 }
 
 impl D1Connection {
-    pub(crate) fn new(endpoint: Arc<D1Endpoint>, settings: WorkspaceSettings, version: SqliteVersion) -> Self {
+    pub(crate) fn new(endpoint: Arc<D1Endpoint>, settings: WorkspaceSettings) -> Self {
         Self {
             calls: OwnedCalls::new(endpoint.liveness().cancel_grace),
             endpoint,
             settings,
-            server: ServerInfo::new(
-                "Cloudflare D1",
-                version.to_string(),
-                version.major,
-                version.minor,
-                version.patch,
-            ),
-            // D1 refuses VACUUM, ANALYZE and ATTACH as a libSQL server does,
-            // so it takes that host's dialect for now.
-            dialect: Arc::new(SqliteDialect::libsql_server(version)),
+            server: ServerInfo::new("Cloudflare D1", "", 0, 0, 0),
+            // D1 doesn't say which SQLite it runs.
+            dialect: Arc::new(SqliteDialect::d1(SQLITE_MIN_VERSION)),
             link: LinkWatch::new(),
             closed: AtomicBool::new(false),
         }
@@ -221,6 +214,10 @@ impl Connection for D1Connection {
             metadata::list_objects(&mut catalog, &scope).await
         })
         .await
+    }
+
+    async fn lists_every_table(&self, _scope: &ObjectScope, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(true)
     }
 
     async fn fetch_object_definition(
