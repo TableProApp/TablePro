@@ -222,10 +222,11 @@ public sealed class ConnectionDraft
     }
 
     // A new connection with what the URL names, the way the engine chooser's From connection URL fills one.
-    public static ConnectionDraft FromUrl(ParsedConnectionUrl url, DatabaseEngine engine)
+    public static ConnectionDraft FromUrl(ParsedConnectionUrl url, DatabaseEngine engine, string? rawUrl = null)
     {
         var draft = New(engine);
         draft.Apply(url, engine);
+        draft.RecordedType = EngineCatalog.RecordedTypeForUrl(rawUrl) ?? draft.RecordedType;
         return draft;
     }
 
@@ -451,7 +452,8 @@ public sealed class ConnectionDraft
 
         var host = Host.Trim();
         var database = Database.Trim();
-        return database.Length > 0 && host.Length > 0 ? $"{database}@{host}" : host.Length > 0 ? host : EngineId;
+        var fallback = EngineCatalog.DisplayId(EngineId, RecordedType);
+        return database.Length > 0 && host.Length > 0 ? $"{database}@{host}" : host.Length > 0 ? host : fallback;
     }
 
     // Call after Validate found nothing.

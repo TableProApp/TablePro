@@ -84,5 +84,41 @@ public sealed class EngineCatalogTests
         var different = ConnectionDraft.From(saved, mysql);
         different.RecordedType = null;
         Assert.False(draft.HoldsTheSameAs(different));
+        Assert.Equal("MariaDB", EngineCatalog.RecordedTypeForUrl("mariadb://localhost/app"));
+        Assert.Equal("MariaDB", EngineCatalog.RecordedTypeForUrl("  MARIADB://localhost/app"));
+        Assert.Null(EngineCatalog.RecordedTypeForUrl("mysql://localhost/app"));
+
+        var blank = ConnectionDraft.New(mysql);
+        blank.Host = string.Empty;
+        blank.Database = string.Empty;
+        blank.RecordedType = EngineCatalog.MariaDbRecordedType;
+        Assert.Equal("mariadb", blank.SuggestedName());
+    }
+
+    [Fact]
+    public void LibraryTreeSearchMatchesMariaDbByRecordedType()
+    {
+        var maria = new SavedConnection(
+            Guid.NewGuid(),
+            "Local",
+            "mysql",
+            "localhost",
+            3306,
+            "app",
+            "root",
+            TlsSettings.Disabled)
+        {
+            RecordedType = EngineCatalog.MariaDbRecordedType,
+        };
+        var snapshot = new LibrarySnapshot([maria], [], [], []);
+
+        var roots = LibraryTree.Build(
+            snapshot,
+            "mariadb",
+            (id, recorded) => EngineCatalog.DisplayName(id, recorded) ?? id);
+
+        var section = Assert.Single(roots);
+        var node = Assert.Single(section.Children);
+        Assert.Equal(maria.Id, node.Id);
     }
 }

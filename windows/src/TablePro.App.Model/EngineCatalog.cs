@@ -46,6 +46,11 @@ public static class EngineCatalog
     public static string? RecordedTypeFor(string displayEngineId) =>
         string.Equals(displayEngineId, MariaDbId, StringComparison.OrdinalIgnoreCase) ? MariaDbRecordedType : null;
 
+    public static string? RecordedTypeForUrl(string? url) =>
+        url is not null && url.TrimStart().StartsWith("mariadb://", StringComparison.OrdinalIgnoreCase)
+            ? MariaDbRecordedType
+            : null;
+
     public static IReadOnlyList<EngineSection> Sections(IEnumerable<DatabaseEngine> engines, string? query)
     {
         ArgumentNullException.ThrowIfNull(engines);

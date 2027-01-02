@@ -104,7 +104,7 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
             return;
         }
 
-        _life.SetEngine(engineId);
+        _life.SetEngine(engineId, recordedType);
         Color = color;
         RecordedType = recordedType;
         RailItem.Icon = EngineIcons.Mark(EngineCatalog.DisplayId(engineId, recordedType), color);

@@ -82,6 +82,18 @@ public static class LibraryTree
         IReadOnlyList<TeamNoticeRow>? notices = null,
         IReadOnlyList<TeamVaultRow>? vaults = null)
     {
+        ArgumentNullException.ThrowIfNull(engineName);
+        return Build(snapshot, query, (id, _) => engineName(id), team, notices, vaults);
+    }
+
+    public static IReadOnlyList<LibraryNode> Build(
+        LibrarySnapshot snapshot,
+        string? query,
+        Func<string, string?, string> engineName,
+        IReadOnlyList<TeamConnectionRow>? team = null,
+        IReadOnlyList<TeamNoticeRow>? notices = null,
+        IReadOnlyList<TeamVaultRow>? vaults = null)
+    {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(engineName);
         var words = ConnectionSearch.Words(query);
@@ -94,7 +106,7 @@ public static class LibraryTree
     private static List<LibraryNode> Build(
         LibrarySnapshot snapshot,
         IReadOnlyList<string> words,
-        Func<string, string> engineName,
+        Func<string, string?, string> engineName,
         IReadOnlyList<TeamConnectionRow>? team,
         IReadOnlyList<TeamNoticeRow>? notices,
         IReadOnlyList<TeamVaultRow>? vaults,
@@ -110,7 +122,7 @@ public static class LibraryTree
             ConnectionSearch.Matches(
                 connection,
                 GroupPath(connection.GroupId, groups),
-                engineName(connection.EngineId),
+                engineName(connection.EngineId, connection.RecordedType),
                 words,
                 TagsOf(connection).Select(tag => tag.Name),
                 abbreviated);
@@ -167,7 +179,7 @@ public static class LibraryTree
                 .Where(row => (vault is null || row.Team == vault) && ConnectionSearch.Matches(
                     row.Connection,
                     null,
-                    engineName(row.Connection.EngineId),
+                    engineName(row.Connection.EngineId, row.Connection.RecordedType),
                     words,
                     abbreviated: abbreviated))
                 .Select(row => new LibraryNode(LibraryNodeKind.TeamConnection, TeamSection, null, row.Name)
@@ -199,6 +211,18 @@ public static class LibraryTree
         IEnumerable<string> collapsed,
         IReadOnlyCollection<Guid> ids,
         Func<string, string> engineName,
+        IReadOnlyList<TeamConnectionRow>? team = null)
+    {
+        ArgumentNullException.ThrowIfNull(engineName);
+        return Reveal(snapshot, query, collapsed, ids, (id, _) => engineName(id), team);
+    }
+
+    public static LibraryReveal Reveal(
+        LibrarySnapshot snapshot,
+        string? query,
+        IEnumerable<string> collapsed,
+        IReadOnlyCollection<Guid> ids,
+        Func<string, string?, string> engineName,
         IReadOnlyList<TeamConnectionRow>? team = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);

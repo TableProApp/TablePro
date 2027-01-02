@@ -176,7 +176,8 @@ public sealed class ConnectionLife<TSession>
             opened with { ConnectionId = id, FilePath = null, TeamRow = null, Name = name };
     }
 
-    public void SetEngine(string engineId) => Origin = Origin with { EngineId = engineId };
+    public void SetEngine(string engineId, string? recordedType = null) =>
+        Origin = Origin with { EngineId = engineId, RecordedType = recordedType };
 
     // ByPerson: the person asked for this connect, so a team row may ask before it uses this computer's credentials.
     public async Task ConnectAsync(bool byPerson = false)

@@ -979,12 +979,7 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
             }
 
             UrlFlyout.Hide();
-            var draft = ConnectionDraft.FromUrl(parsed, engine);
-            if (UrlBox.Text.TrimStart().StartsWith("mariadb://", StringComparison.OrdinalIgnoreCase))
-            {
-                draft.RecordedType = EngineCatalog.MariaDbRecordedType;
-            }
-            ShowDetails(engine, draft);
+            ShowDetails(engine, ConnectionDraft.FromUrl(parsed, engine, UrlBox.Text));
         }
         catch (TableProException exception)
         {

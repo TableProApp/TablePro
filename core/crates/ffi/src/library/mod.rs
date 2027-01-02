@@ -1691,6 +1691,10 @@ mod tests {
         save("postgres", None, &mut stored).unwrap();
         assert_eq!(stored.device.recorded_type, None);
 
+        // The driver's own canonical name leaves recorded_type unset.
+        save("mysql", Some("MySQL"), &mut stored).unwrap();
+        assert_eq!(stored.device.recorded_type, None);
+
         // An explicit empty string clears it.
         save("mysql", Some("MariaDB"), &mut stored).unwrap();
         save("mysql", Some(""), &mut stored).unwrap();

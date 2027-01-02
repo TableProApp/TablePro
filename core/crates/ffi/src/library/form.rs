@@ -125,7 +125,8 @@ pub(crate) fn apply(
         Some(recorded) => {
             let trimmed = recorded.trim();
             saved.device.recorded_type = (!trimmed.is_empty()
-                && tablepro_storage::core_driver(trimmed) == record.driver_id)
+                && tablepro_storage::core_driver(trimmed) == record.driver_id
+                && tablepro_storage::wire_type(&record.driver_id) != trimmed)
                 .then(|| trimmed.to_owned());
         }
         None if !same_driver => saved.device.recorded_type = None,
