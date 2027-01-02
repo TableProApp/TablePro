@@ -434,3 +434,119 @@ async fn starrocks_tls_required_against_a_plaintext_server_fails() {
         "TLS-required connect to a plaintext StarRocks should fail"
     );
 }
+
+fn hex_upper(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02X}"));
+    }
+    out
+}
+
+// The escaping StarRocksLiteral.swift uses: backslash-mode sensitive.
+fn swift_literal(text: &str) -> String {
+    let mut out = String::from("'");
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("''"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            '\u{08}' => out.push_str("\\b"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// Discovery only (removed before the final push): which literal encoding StarRocks round-trips
+/// byte-for-byte, and whether NO_BACKSLASH_ESCAPES changes how it reads a backslash.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_literal_discovery() {
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+
+    let (_, mode) = run(editor.as_ref(), "SELECT @@sql_mode").await;
+    println!("default sql_mode: {:?}", mode.rows());
+
+    run_ok(editor.as_ref(), "DROP DATABASE IF EXISTS tablepro_lit").await;
+    run_ok(editor.as_ref(), "CREATE DATABASE tablepro_lit").await;
+    run_ok(
+        editor.as_ref(),
+        "CREATE TABLE tablepro_lit.lit (id INT, t VARCHAR(200)) \
+         DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")",
+    )
+    .await;
+
+    let values = [
+        "ends-with-backslash\\",
+        "quote ' doubled ''",
+        "newline\nhere",
+        "sub\u{1a}char",
+        "emoji\u{1f600}4byte",
+        "formfeed\u{0c}here",
+        "sqlish '); DROP TABLE tablepro_lit.lit; --",
+        "bsthensql \\'); DROP TABLE tablepro_lit.lit; --",
+    ];
+    for (i, value) in values.iter().enumerate() {
+        let expected = hex_upper(value.as_bytes());
+        let encodings = [
+            ("swift", swift_literal(value)),
+            ("hexintro", format!("_utf8mb4 X'{}'", hex_upper(value.as_bytes()))),
+            ("hexplain", format!("X'{}'", hex_upper(value.as_bytes()))),
+        ];
+        for (j, (name, literal)) in encodings.iter().enumerate() {
+            let id = i * 10 + j;
+            let (insert, _) = run(
+                editor.as_ref(),
+                &format!("INSERT INTO tablepro_lit.lit VALUES ({id}, {literal})"),
+            )
+            .await;
+            let (_, back) = run(
+                editor.as_ref(),
+                &format!("SELECT hex(t) FROM tablepro_lit.lit WHERE id = {id}"),
+            )
+            .await;
+            println!(
+                "val#{i} {name}: insert={:?} stored={:?} expected={expected}",
+                insert.end,
+                back.rows()
+            );
+        }
+    }
+
+    let (set_end, _) = run(editor.as_ref(), "SET sql_mode = 'NO_BACKSLASH_ESCAPES'").await;
+    let (_, mode2) = run(editor.as_ref(), "SELECT @@sql_mode").await;
+    println!(
+        "after SET NO_BACKSLASH_ESCAPES: end={:?} sql_mode={:?}",
+        set_end.end,
+        mode2.rows()
+    );
+    let expected = hex_upper("tail\\".as_bytes());
+    for (name, literal) in [
+        ("swift", swift_literal("tail\\")),
+        ("hexintro", format!("_utf8mb4 X'{}'", hex_upper("tail\\".as_bytes()))),
+    ] {
+        let (insert, _) = run(
+            editor.as_ref(),
+            &format!("INSERT INTO tablepro_lit.lit VALUES (999, {literal})"),
+        )
+        .await;
+        let (_, back) = run(editor.as_ref(), "SELECT hex(t) FROM tablepro_lit.lit WHERE id = 999").await;
+        println!(
+            "nobslash {name}: insert={:?} stored={:?} expected={expected}",
+            insert.end,
+            back.rows()
+        );
+        run(editor.as_ref(), "DELETE FROM tablepro_lit.lit WHERE id = 999").await;
+    }
+
+    run_ok(editor.as_ref(), "DROP DATABASE tablepro_lit").await;
+    connection.close().await.expect("close");
+}

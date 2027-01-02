@@ -260,7 +260,11 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
-        Some(self)
+        // StarRocks refuses SHOW over the prepared protocol and has no Server Dashboard in the apps.
+        match self.flavour().is_starrocks() {
+            true => None,
+            false => Some(self),
+        }
     }
 
     fn dump(&self) -> Option<&dyn DumpDialect> {
