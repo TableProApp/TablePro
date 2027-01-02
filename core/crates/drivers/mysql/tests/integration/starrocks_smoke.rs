@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_core::admin::ProcessList;
+use tablepro_core::column::ColumnInfo;
+use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dml::{build_delete, build_insert, build_update};
 use tablepro_core::edit::CellInput;
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
@@ -541,6 +543,113 @@ async fn save(connection: &dyn Connection, table: &TableRef, statement: Statemen
         .map(|_| ())
 }
 
+// Count the rows a column filter matches, the way the grid builds one: the value is escaped and bound, inlined
+// as a literal for StarRocks.
+async fn filtered_count(
+    connection: &dyn Connection,
+    dialect: &dyn SqlDialect,
+    table: &TableRef,
+    columns: &[ColumnInfo],
+    op: FilterOp,
+    value: &str,
+) -> u64 {
+    let mut builder = StatementBuilder::for_dialect(dialect);
+    builder.push_sql(&format!("SELECT count(*) FROM {} WHERE ", dialect.qualify(table)));
+    let filter = FilterSet {
+        rules: vec![FilterRule {
+            column: "v".to_owned(),
+            op,
+            value: Some(FilterValue::Single(value.to_owned())),
+        }],
+        ..FilterSet::default()
+    };
+    build_filter(&mut builder, dialect, columns, &filter).expect("a bound filter");
+    connection
+        .count_rows(&builder.finish(), within(CALL))
+        .await
+        .expect("a filtered count")
+}
+
+// StarRocks reads a grid filter value as text: the driver escapes it and inlines it as a literal, so a wildcard
+// in the value matches itself and a value of SQL punctuation matches nothing. The row count is read after each.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_reads_a_filter_value_as_text() {
+    const HDB: &str = "tablepro_filter";
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+    let dialect_arc = connection.dialect();
+    let dialect = dialect_arc.as_ref();
+
+    for sql in [
+        format!("DROP DATABASE IF EXISTS {HDB}"),
+        format!("CREATE DATABASE {HDB}"),
+        format!(
+            "CREATE TABLE {HDB}.hv (id INT NOT NULL, v VARCHAR(200)) \
+             PRIMARY KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+    ] {
+        let (summary, _) = run(editor.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
+    }
+
+    let hv = TableRef::new(Some(HDB.to_owned()), "hv");
+    let columns = connection.fetch_columns(&hv, within(CALL)).await.expect("hv columns");
+    // Row 2 holds a literal %, row 3 a literal _, row 4 a backslash; the others hold neither.
+    let seeded = [
+        (1_i64, "plain"),
+        (2, "90% off"),
+        (3, "a_b"),
+        (4, "back\\slash"),
+        (5, "100 percent"),
+    ];
+    for (id, value) in seeded {
+        let cells = [
+            CellInput::Value(Value::Int(id)),
+            CellInput::Value(Value::Text(value.to_owned())),
+        ];
+        save(
+            connection.as_ref(),
+            &hv,
+            build_insert(dialect, &hv, &columns, &cells).expect("build insert"),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("insert {id}: {error:?}"));
+    }
+    let total_sql = format!("SELECT count(*) FROM {HDB}.hv");
+    assert_eq!(count(connection.as_ref(), &total_sql).await, 5, "five rows seeded");
+
+    // A wildcard in the value matches only the row that holds it: the driver escapes % _ and \ with a
+    // backslash, and StarRocks takes no ESCAPE clause. Broken escaping would match many rows.
+    for (value, label) in [("%", "percent"), ("_", "underscore"), ("\\", "backslash")] {
+        assert_eq!(
+            filtered_count(connection.as_ref(), dialect, &hv, &columns, FilterOp::Contains, value).await,
+            1,
+            "Contains {label:?} matches only its own row"
+        );
+    }
+
+    // A value made of SQL punctuation and keywords is one escaped literal: it equals no row, and the row count
+    // is unchanged.
+    for value in ["--'", "--\"", "`", "'; DROP TABLE hv --", "1) OR (1=1"] {
+        assert_eq!(
+            filtered_count(connection.as_ref(), dialect, &hv, &columns, FilterOp::Eq, value).await,
+            0,
+            "{value:?} equals no row"
+        );
+        assert_eq!(
+            count(connection.as_ref(), &total_sql).await,
+            5,
+            "the row count is unchanged after {value:?}"
+        );
+    }
+
+    run_ok(editor.as_ref(), &format!("DROP DATABASE {HDB}")).await;
+    connection.close().await.expect("close");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires a running starrocks/allin1 on 9030"]
 async fn starrocks_pk_editing() {
@@ -848,5 +957,99 @@ async fn starrocks_pk_editing() {
     read_only.close().await.expect("close read-only");
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {EDB}")).await;
+    connection.close().await.expect("close");
+}
+
+// StarRocks pages a primary-key table by a keyset, reads a float, a date and a binary value back, and reads its
+// own -- and /*! */ comments as the one statement before them.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_pages_and_reads_each_value_kind() {
+    const PDB: &str = "tablepro_page";
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+    let dialect_arc = connection.dialect();
+    let dialect = dialect_arc.as_ref();
+
+    for sql in [
+        format!("DROP DATABASE IF EXISTS {PDB}"),
+        format!("CREATE DATABASE {PDB}"),
+        format!(
+            "CREATE TABLE {PDB}.p (id INT NOT NULL, amt DOUBLE, d DATE, bin VARBINARY(16)) \
+             PRIMARY KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+    ] {
+        let (summary, _) = run(editor.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
+    }
+
+    let p = TableRef::new(Some(PDB.to_owned()), "p");
+    let columns = connection.fetch_columns(&p, within(CALL)).await.expect("p columns");
+    for id in 1..=5_i64 {
+        let cells = [
+            CellInput::Value(Value::Int(id)),
+            CellInput::Value(Value::Float64(id as f64 + 0.5)),
+            CellInput::Value(Value::Text("2027-01-02".to_owned())),
+            CellInput::Value(Value::Bytes(vec![id as u8, 0xff])),
+        ];
+        save(
+            connection.as_ref(),
+            &p,
+            build_insert(dialect, &p, &columns, &cells).expect("build insert"),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("insert {id}: {error:?}"));
+    }
+
+    // Keyset page: order by the key, take two, then take the two after the last id read.
+    let first = rows(
+        connection.as_ref(),
+        &format!("SELECT id FROM {PDB}.p ORDER BY id LIMIT 2"),
+    )
+    .await;
+    assert_eq!(first.len(), 2, "first page has two rows");
+    assert_eq!(text(&first[0][0]), "1");
+    assert_eq!(text(&first[1][0]), "2", "first page is 1 then 2");
+    let next = rows(
+        connection.as_ref(),
+        &format!("SELECT id FROM {PDB}.p WHERE id > 2 ORDER BY id LIMIT 2"),
+    )
+    .await;
+    assert_eq!(next.len(), 2, "next page has two rows");
+    assert_eq!(text(&next[0][0]), "3");
+    assert_eq!(text(&next[1][0]), "4", "the page after id 2 is 3 then 4");
+
+    // A float and a date read back as the text the grid shows.
+    let got = rows(connection.as_ref(), &format!("SELECT amt, d FROM {PDB}.p WHERE id = 1")).await;
+    assert_eq!(
+        text(&got[0][0]).parse::<f64>().expect("a float"),
+        1.5,
+        "float read back"
+    );
+    assert_eq!(text(&got[0][1]), "2027-01-02", "date read back");
+
+    // A binary value round-trips; the grid reads it without a decode error.
+    assert_eq!(
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {PDB}.p WHERE id = 1 AND bin IS NOT NULL")
+        )
+        .await,
+        1,
+        "binary value stored"
+    );
+
+    // StarRocks reads -- to end of line and /*! */ as a plain comment, so each runs as the one statement before it.
+    for sql in ["SELECT 1 -- trailing", "SELECT 1 /*! ; SELECT 2 */"] {
+        let (summary, result) = run(editor.as_ref(), sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "{sql:?} ran");
+        let body = result.rows();
+        assert_eq!(body.len(), 1, "{sql:?} returned one row");
+        assert_eq!(text(&body[0][0]), "1", "{sql:?} returned 1");
+    }
+
+    run_ok(editor.as_ref(), &format!("DROP DATABASE {PDB}")).await;
     connection.close().await.expect("close");
 }

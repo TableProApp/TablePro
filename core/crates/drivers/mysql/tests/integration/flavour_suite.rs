@@ -18,8 +18,9 @@ use crate::support::{
     run_with, scalar, session, session_scalar, setup, start, start_with, statement, within,
 };
 
-// The StarRocks driver answers only a server that answers current_version(). A MySQL server reads the
-// driver's comments and text-protocol SQL by other rules, so it is refused at connect, not misread.
+// current_version() is StarRocks-only. MySQL and MariaDB do not define it, and Apache Doris reads its
+// version through VERSION(), so each fails the call and is refused at connect rather than read by MySQL
+// rules. The live server tried here is MySQL; Doris is refused by the same missing function.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn a_mysql_server_is_refused_when_opened_as_starrocks() {

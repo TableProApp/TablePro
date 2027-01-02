@@ -319,7 +319,7 @@ mod tests {
     // MySQL runs a /*! */ comment, so a ; inside it ends the statement; StarRocks reads it as plain text.
     #[test]
     fn a_bang_comment_is_run_on_mysql_and_plain_on_starrocks() {
-        let sql = "a = 1 /*! ; DROP TABLE t */";
+        let sql = "a = 1 /*! ; SELECT 2 */";
         assert_eq!(
             condition(SqlGrammar::MySql, &[sql]),
             Err(AppSqlError::ConditionEndsStatement)

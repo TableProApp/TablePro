@@ -65,7 +65,7 @@ The row-limit rule is MySQL's: `SET SESSION sql_select_limit` caps a workspace r
 
 ## Verified against a live server
 
-A smoke test (`tests/integration/starrocks_smoke.rs`) runs the driver against `starrocks/allin1-ubuntu`, and the nightly CI boots the same image. It walks every catalogue read, the grid read/filter/count, a bulk export, writes on a primary-key table, and EXPLAIN, and fails if a supported operation raises a server or protocol error. `starrocks_pk_editing` covers the edit path: insert, update and delete on single and composite keys with escaping-heavy and JSON values, read back byte for byte.
+A smoke test (`tests/integration/starrocks_smoke.rs`) runs the driver against `starrocks/allin1-ubuntu`, and the nightly CI boots the same image. It walks every catalogue read, the grid read/filter/count, a bulk export, writes on a primary-key table, and EXPLAIN, and fails if a supported operation raises a server or protocol error. `starrocks_pk_editing` covers the edit path: insert, update and delete on single and composite keys with escaping-heavy and JSON values, read back byte for byte. `starrocks_reads_a_filter_value_as_text` reads a grid filter value as an escaped literal, so a wildcard in the value matches itself and a value of SQL punctuation matches nothing. `starrocks_pages_and_reads_each_value_kind` pages a primary-key table by a keyset and reads a float, a date, a binary value and the driver's own `--` and `/*! */` comments.
 
 What the walk found:
 

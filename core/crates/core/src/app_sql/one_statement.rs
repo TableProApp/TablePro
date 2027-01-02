@@ -127,6 +127,17 @@ mod tests {
         }
     }
 
+    // StarRocks reads /*! */ and -- as comments, so a ; inside one does not split the read; a plain ; does.
+    #[test]
+    fn starrocks_splits_only_on_a_plain_semicolon() {
+        assert!(refused("SELECT 1; SELECT 2", SqlGrammar::StarRocks));
+        assert_eq!(
+            one_statement("SELECT 1 /*! ; SELECT 2 */", SqlGrammar::StarRocks),
+            Ok(())
+        );
+        assert_eq!(one_statement("SELECT 1 -- ; SELECT 2\n", SqlGrammar::StarRocks), Ok(()));
+    }
+
     // The mysql client's split is not the server's here, so the driver sends the text whole and the server splits it.
     #[test]
     fn mysql_text_only_the_server_splits_is_one_only_where_it_has_a_body() {
