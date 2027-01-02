@@ -26,21 +26,22 @@ pub enum SqlGrammar {
     Influx,
     /// Typesense's REST-console requests.
     Typesense,
-    /// MySQL wire, but reads comments its own way (see rules_for). Listed
-    /// last so the FFI grammar codes, which go by declaration order, stay put.
+    // Each of these borrows the grammar `lexes_like` names and reads comments or quotes its own way. A new one goes last,
+    // so the FFI's grammar codes stay put.
     StarRocks,
-    // Each of these borrows the grammar `lexes_like` names and reads comments or quotes its own way.
     CockroachDb,
     KingbaseEs,
     Trino,
     Snowflake,
     BigQuery,
     Hana,
+    /// Cloudflare's R2 SQL, now Basin SQL.
+    CloudflareR2Sql,
 }
 
 impl SqlGrammar {
     /// The grammars that are SQL.
-    pub const SQL: [SqlGrammar; 15] = [
+    pub const SQL: [SqlGrammar; 16] = [
         SqlGrammar::PostgreSql,
         SqlGrammar::MySql,
         SqlGrammar::Sqlite,
@@ -56,6 +57,7 @@ impl SqlGrammar {
         SqlGrammar::Snowflake,
         SqlGrammar::BigQuery,
         SqlGrammar::Hana,
+        SqlGrammar::CloudflareR2Sql,
     ];
 }
 
@@ -83,7 +85,12 @@ impl SqlGrammar {
         static GENERIC: GenericDialect = GenericDialect {};
 
         match self {
-            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => Some(&POSTGRES),
+            Self::PostgreSql
+            | Self::CockroachDb
+            | Self::KingbaseEs
+            | Self::Trino
+            | Self::Snowflake
+            | Self::CloudflareR2Sql => Some(&POSTGRES),
             Self::MySql | Self::StarRocks | Self::BigQuery => Some(&MYSQL),
             Self::Sqlite => Some(&SQLITE),
             Self::MsSql | Self::Hana => Some(&MSSQL),
@@ -111,7 +118,9 @@ impl SqlGrammar {
     /// the two apart, by how they read comments and quotes.
     pub const fn lexes_like(self) -> SqlGrammar {
         match self {
-            Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => Self::PostgreSql,
+            Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake | Self::CloudflareR2Sql => {
+                Self::PostgreSql
+            }
             Self::StarRocks | Self::BigQuery => Self::MySql,
             Self::Hana => Self::MsSql,
             other => other,
@@ -133,6 +142,7 @@ mod tests {
         assert_eq!(SqlGrammar::StarRocks.lexes_like(), SqlGrammar::MySql);
         assert_eq!(SqlGrammar::BigQuery.lexes_like(), SqlGrammar::MySql);
         assert_eq!(SqlGrammar::CockroachDb.lexes_like(), SqlGrammar::PostgreSql);
+        assert_eq!(SqlGrammar::CloudflareR2Sql.lexes_like(), SqlGrammar::PostgreSql);
         assert_eq!(SqlGrammar::Hana.lexes_like(), SqlGrammar::MsSql);
         assert_eq!(SqlGrammar::Oracle.lexes_like(), SqlGrammar::Oracle);
         assert!(SqlGrammar::StarRocks.is_sql());

@@ -185,7 +185,8 @@ pub fn builtin_snippets(grammar: SqlGrammar) -> &'static [BuiltinSnippet] {
         | SqlGrammar::CockroachDb
         | SqlGrammar::KingbaseEs
         | SqlGrammar::Trino
-        | SqlGrammar::Snowflake => &POSTGRESQL,
+        | SqlGrammar::Snowflake
+        | SqlGrammar::CloudflareR2Sql => &POSTGRESQL,
         SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::BigQuery => &MYSQL,
         SqlGrammar::Sqlite => &SQLITE,
         SqlGrammar::MsSql | SqlGrammar::Hana => &MSSQL,

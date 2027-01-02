@@ -46,7 +46,8 @@ pub fn session_state_after(sql: &str, grammar: SqlGrammar, held: &Held, complete
                 | SqlGrammar::CockroachDb
                 | SqlGrammar::KingbaseEs
                 | SqlGrammar::Trino
-                | SqlGrammar::Snowflake => postgres(statement, completed, &mut held),
+                | SqlGrammar::Snowflake
+                | SqlGrammar::CloudflareR2Sql => postgres(statement, completed, &mut held),
                 SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::BigQuery => {
                     mysql(statement, &mut held);
                     // MySQL gets one statement at a time, so what follows is a routine's body.

@@ -301,9 +301,12 @@ impl SqlGrammar {
     /// Redis and MongoDB have none: their words are not SQL keywords.
     pub fn keywords(self) -> impl Iterator<Item = &'static str> {
         let (common, own): (&[&str], &[&str]) = match self {
-            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => {
-                (COMMON, POSTGRESQL)
-            }
+            Self::PostgreSql
+            | Self::CockroachDb
+            | Self::KingbaseEs
+            | Self::Trino
+            | Self::Snowflake
+            | Self::CloudflareR2Sql => (COMMON, POSTGRESQL),
             Self::MySql | Self::StarRocks | Self::BigQuery => (COMMON, MYSQL),
             Self::Sqlite => (COMMON, SQLITE),
             Self::MsSql | Self::Hana => (COMMON, MSSQL),

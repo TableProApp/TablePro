@@ -214,7 +214,12 @@ impl SqlGrammar {
 
     pub(crate) fn reserved_words(self) -> &'static str {
         match self {
-            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => POSTGRESQL,
+            Self::PostgreSql
+            | Self::CockroachDb
+            | Self::KingbaseEs
+            | Self::Trino
+            | Self::Snowflake
+            | Self::CloudflareR2Sql => POSTGRESQL,
             Self::MySql | Self::StarRocks | Self::BigQuery => MYSQL,
             Self::Sqlite => SQLITE,
             Self::MsSql | Self::Hana => MSSQL,

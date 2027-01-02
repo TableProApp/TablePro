@@ -5,7 +5,7 @@ use crate::window_abi::{TpStatementSpan, TpSyntaxToken};
 
 // Indexed by the grammar codes of `tablepro_syntax_tokens`, in `SqlGrammar`'s declaration order.
 // Etcd keeps its slot though no driver links it yet, so the codes past it stay put.
-const GRAMMARS: [SqlGrammar; 23] = [
+const GRAMMARS: [SqlGrammar; 24] = [
     SqlGrammar::PostgreSql,
     SqlGrammar::MySql,
     SqlGrammar::Sqlite,
@@ -29,6 +29,7 @@ const GRAMMARS: [SqlGrammar; 23] = [
     SqlGrammar::Snowflake,
     SqlGrammar::BigQuery,
     SqlGrammar::Hana,
+    SqlGrammar::CloudflareR2Sql,
 ];
 
 // How an editor reads its text, for the calls that take no session; in `SqlGrammar`'s declaration order.
@@ -57,6 +58,7 @@ pub enum SqlGrammarTag {
     Snowflake,
     BigQuery,
     Hana,
+    CloudflareR2Sql,
 }
 
 impl From<SqlGrammarTag> for SqlGrammar {
@@ -85,6 +87,7 @@ impl From<SqlGrammarTag> for SqlGrammar {
             SqlGrammarTag::Snowflake => Self::Snowflake,
             SqlGrammarTag::BigQuery => Self::BigQuery,
             SqlGrammarTag::Hana => Self::Hana,
+            SqlGrammarTag::CloudflareR2Sql => Self::CloudflareR2Sql,
         }
     }
 }
@@ -115,6 +118,7 @@ impl From<SqlGrammar> for SqlGrammarTag {
             SqlGrammar::Snowflake => Self::Snowflake,
             SqlGrammar::BigQuery => Self::BigQuery,
             SqlGrammar::Hana => Self::Hana,
+            SqlGrammar::CloudflareR2Sql => Self::CloudflareR2Sql,
         }
     }
 }

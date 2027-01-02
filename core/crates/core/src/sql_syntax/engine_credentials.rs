@@ -43,7 +43,12 @@ impl SqlGrammar {
     // (`classify_for_history` dispatches to it), so the rules here are never consulted for them.
     const fn credential_rules(self) -> &'static CredentialRules {
         match self {
-            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => &POSTGRESQL,
+            Self::PostgreSql
+            | Self::CockroachDb
+            | Self::KingbaseEs
+            | Self::Trino
+            | Self::Snowflake
+            | Self::CloudflareR2Sql => &POSTGRESQL,
             Self::MySql | Self::BigQuery => &MYSQL,
             Self::StarRocks => &STARROCKS,
             Self::Sqlite => &SQLITE,

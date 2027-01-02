@@ -160,6 +160,7 @@ pub(crate) struct Either {
     pub nested_block_comments: bool,
     pub alternative_quotes: bool,
     pub pipe_chains: bool,
+    pub executable_comments: bool,
 }
 
 impl Either {
@@ -168,6 +169,7 @@ impl Either {
         nested_block_comments: false,
         alternative_quotes: false,
         pipe_chains: false,
+        executable_comments: false,
     };
 }
 
@@ -181,8 +183,9 @@ impl ScriptRules {
             nested_block_comments,
             alternative_quotes,
             pipe_chains,
+            executable_comments,
         } = self.either;
-        let flips: [(bool, Flip); 4] = [
+        let flips: [(bool, Flip); 5] = [
             (line_comment_ends_at_cr && holds_lone_carriage_return(text), |syntax| {
                 syntax.line_comment_ends_at_cr ^= true;
             }),
@@ -196,6 +199,9 @@ impl ScriptRules {
                 },
             ),
             (pipe_chains && text.contains("->>"), |syntax| syntax.pipe_chains ^= true),
+            (executable_comments && holds_gated_comment(text), |syntax| {
+                syntax.executable_comments ^= true;
+            }),
         ];
         let mut ways = vec![*self];
         for (_, flip) in flips.into_iter().filter(|(turns_on, _)| *turns_on) {
@@ -213,6 +219,14 @@ fn holds_lone_carriage_return(text: &str) -> bool {
     text.as_bytes()
         .windows(2)
         .any(|pair| pair[0] == b'\r' && pair[1] != b'\n')
+}
+
+// A comment only some servers run: MariaDB's `/*M! */`, or one that names a version.
+fn holds_gated_comment(text: &str) -> bool {
+    text.contains("/*M!")
+        || text
+            .match_indices("/*!")
+            .any(|(at, marker)| text.as_bytes().get(at + marker.len()).is_some_and(u8::is_ascii_digit))
 }
 
 const fn quote(kind: QuoteKind, backslash: BackslashPolicy) -> QuoteRule {
@@ -626,6 +640,23 @@ const SNOWFLAKE: ScriptRules = ScriptRules {
     ..POSTGRESQL
 };
 
+// Basin SQL, measured: `/*! */` runs, a carriage return doesn't end a line comment, block comments nest and a backslash
+// escapes in `E'...'` only. `/*M! */` and `/*!50000 */` were not measured.
+const CLOUDFLARE_R2_SQL: ScriptRules = ScriptRules {
+    syntax: ScriptSyntax {
+        single_quote: quote(QuoteKind::StringLiteral, BackslashPolicy::Never),
+        escape_string_continues: false,
+        line_comment_ends_at_cr: false,
+        executable_comments: true,
+        ..POSTGRESQL.syntax
+    },
+    either: Either {
+        executable_comments: true,
+        ..Either::NOTHING
+    },
+    ..POSTGRESQL
+};
+
 // From GoogleSQL's reference: `--` needs no blank after it, `/*! */` is a plain comment and there is no DELIMITER line.
 const BIGQUERY: ScriptRules = ScriptRules {
     boundary: Boundary::Semicolon,
@@ -662,6 +693,7 @@ pub(crate) fn rules_for(grammar: SqlGrammar) -> Option<&'static ScriptRules> {
         SqlGrammar::KingbaseEs => Some(&KINGBASEES),
         SqlGrammar::Trino => Some(&TRINO),
         SqlGrammar::Snowflake => Some(&SNOWFLAKE),
+        SqlGrammar::CloudflareR2Sql => Some(&CLOUDFLARE_R2_SQL),
         SqlGrammar::BigQuery => Some(&BIGQUERY),
         SqlGrammar::Hana => Some(&HANA),
         SqlGrammar::Sqlite => Some(&SQLITE),

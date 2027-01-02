@@ -15,6 +15,7 @@ impl LexicalSettings {
             | SqlGrammar::KingbaseEs
             | SqlGrammar::Trino
             | SqlGrammar::Snowflake
+            | SqlGrammar::CloudflareR2Sql
             | SqlGrammar::Sqlite
             | SqlGrammar::MsSql
             | SqlGrammar::Hana

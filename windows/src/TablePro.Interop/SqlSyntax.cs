@@ -30,6 +30,7 @@ public enum SqlGrammar
     Snowflake,
     BigQuery,
     Hana,
+    CloudflareR2Sql,
 }
 
 public enum SyntaxKind : byte

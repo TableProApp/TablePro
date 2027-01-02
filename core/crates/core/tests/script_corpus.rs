@@ -1741,7 +1741,8 @@ fn sqlparser_semicolons(grammar: SqlGrammar, text: &str) -> Result<Vec<usize>, T
         | SqlGrammar::CockroachDb
         | SqlGrammar::KingbaseEs
         | SqlGrammar::Trino
-        | SqlGrammar::Snowflake => &PostgreSqlDialect {},
+        | SqlGrammar::Snowflake
+        | SqlGrammar::CloudflareR2Sql => &PostgreSqlDialect {},
         SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::BigQuery => &MySqlDialect {},
         SqlGrammar::Sqlite => &SQLiteDialect {},
         SqlGrammar::MsSql | SqlGrammar::Hana => &MsSqlDialect {},

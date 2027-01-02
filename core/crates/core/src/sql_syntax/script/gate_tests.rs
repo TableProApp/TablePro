@@ -289,6 +289,18 @@ fn snowflake_reads_double_slashes_as_a_comment_and_an_arrow_as_a_chain() {
 }
 
 #[test]
+fn basin_sql_runs_a_marked_comment_and_nests_the_others() {
+    let read = |sql| read_as(sql, SqlGrammar::CloudflareR2Sql);
+    assert_eq!(read("SELECT 1 /*! + 1 */"), ["SELECT 1 /*! + 1 */"]);
+    assert_eq!(read("SELECT 1 /* /* */ + 2 -- */"), ["SELECT 1"]);
+    assert_eq!(read("SELECT 1 -- one\r+ 2"), ["SELECT 1"]);
+    assert_eq!(read(r"SELECT 'it\', E'it\'s', 1"), [r"SELECT 'it\' , E'it\'s' , 1"]);
+    for gated in ["SELECT 1 /*M! + 1 */", "SELECT 1 /*!50000 + 1 */"] {
+        assert_eq!(read(gated), ["SELECT 1", gated]);
+    }
+}
+
+#[test]
 fn cockroachdb_escapes_in_a_bytes_literal_and_not_in_a_string() {
     let read = |sql| read_as(sql, SqlGrammar::CockroachDb);
     assert_eq!(read(r"SELECT b'\'', '\', 1"), [r"SELECT b'\'' , '\' , 1"]);

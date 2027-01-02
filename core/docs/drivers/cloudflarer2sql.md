@@ -73,7 +73,16 @@ None. `WriteAtomicity::StatementByStatement` is set because the trait needs a va
 
 ## Dialect
 
-R2 SQL's grammar is Apache DataFusion's, close to PostgreSQL: double-quoted identifiers, `TRUE`/`FALSE`, `LIKE ... ESCAPE` with a backslash, and `LIMIT`/`OFFSET` paging. There is no DataFusion grammar variant in the core yet, so the dialect reuses `SqlGrammar::PostgreSql` for lexing and history. The API binds no parameters, so every value is written inline as a literal: numbers bare, text and temporal values quoted, bytes as `X'..'`. `EXPLAIN` prepends `EXPLAIN`; the plan comes back as text and shows as-is (`PLAIN_TEXT`, never parsed into a structured plan), so an unexpected shape still displays.
+R2 SQL's grammar is Apache DataFusion's, close to PostgreSQL: double-quoted identifiers, `TRUE`/`FALSE`, `LIKE ... ESCAPE` with a backslash, and `LIMIT`/`OFFSET` paging. The core's grammar for it is `SqlGrammar::CloudflareR2Sql`: PostgreSQL's words, and comments and quotes as listed below. The API binds no parameters, so every value is written inline as a literal: numbers bare, text and temporal values quoted, bytes as `X'..'`. `EXPLAIN` prepends `EXPLAIN`; the plan comes back as text and shows as-is (`PLAIN_TEXT`, never parsed into a structured plan), so an unexpected shape still displays.
+
+Comments and quotes, as the live API read them on 2 January 2027:
+
+- `/*! ... */` is code. Block comments nest.
+- A line comment ends at a line feed. A carriage return doesn't end it.
+- A backslash escapes a quote in `E'...'` only.
+- Each request takes one statement.
+
+`/*M! ... */` and a comment that names a version, such as `/*!50000 ... */`, were not measured, so Safe Mode reads a text that holds one both as code and as a comment.
 
 ## Tests
 

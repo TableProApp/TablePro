@@ -40,7 +40,7 @@ impl SqlDialect for CloudflareR2SqlDialect {
     }
 
     fn grammar(&self) -> SqlGrammar {
-        SqlGrammar::PostgreSql
+        SqlGrammar::CloudflareR2Sql
     }
 
     fn quote_identifier(&self, name: &str) -> String {
@@ -132,19 +132,19 @@ impl SqlDialect for CloudflareR2SqlDialect {
     }
 
     fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
-        let parsed = parse_type(SqlGrammar::PostgreSql, text, MAX_TYPE_LEN)?;
+        let parsed = parse_type(SqlGrammar::CloudflareR2Sql, text, MAX_TYPE_LEN)?;
         Ok(value_map::column_type(&parsed.text))
     }
 
     fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
-        let parsed = parse_expression(SqlGrammar::PostgreSql, text, MAX_EXPRESSION_LEN)?;
+        let parsed = parse_expression(SqlGrammar::CloudflareR2Sql, text, MAX_EXPRESSION_LEN)?;
         Ok(SqlExpression::from_catalog_text(parsed.text))
     }
 
     fn history_recording(&self, sql: &str) -> HistoryRecording {
         // The token travels in the HTTP header, never in SQL, so nothing a
         // user types carries a secret; the grammar's rules still hold.
-        SqlGrammar::PostgreSql.history_recording(sql)
+        SqlGrammar::CloudflareR2Sql.history_recording(sql)
     }
 }
 

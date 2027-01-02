@@ -310,6 +310,7 @@ fn column_action(name: &Lexeme<'_>, head: &[Lexeme<'_>], grammar: SqlGrammar, li
         | SqlGrammar::KingbaseEs
         | SqlGrammar::Trino
         | SqlGrammar::Snowflake
+        | SqlGrammar::CloudflareR2Sql
         | SqlGrammar::DuckDb
         | SqlGrammar::Sqlite => add && !listed,
         SqlGrammar::MySql | SqlGrammar::StarRocks | SqlGrammar::BigQuery => add || (modify && !listed),

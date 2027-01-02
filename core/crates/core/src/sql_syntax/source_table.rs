@@ -301,6 +301,7 @@ pub fn same_name(left: &str, right: &str, grammar: SqlGrammar) -> bool {
         | SqlGrammar::KingbaseEs
         | SqlGrammar::Trino
         | SqlGrammar::Snowflake
+        | SqlGrammar::CloudflareR2Sql
         | SqlGrammar::ClickHouse
         | SqlGrammar::Cql
         | SqlGrammar::Oracle
@@ -484,6 +485,7 @@ mod tests {
             (SqlGrammar::CockroachDb, "users"),
             (SqlGrammar::KingbaseEs, "users"),
             (SqlGrammar::Trino, "users"),
+            (SqlGrammar::CloudflareR2Sql, "users"),
             (SqlGrammar::Snowflake, "USERS"),
             (SqlGrammar::Hana, "USERS"),
             (SqlGrammar::Oracle, "USERS"),

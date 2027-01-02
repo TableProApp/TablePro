@@ -277,7 +277,12 @@ impl SqlGrammar {
     // One token each; an engine with types of its own, as SAP HANA, gives them through `SqlDialect::data_types`.
     pub fn data_types(self) -> &'static [&'static str] {
         match self {
-            Self::PostgreSql | Self::CockroachDb | Self::KingbaseEs | Self::Trino | Self::Snowflake => POSTGRESQL,
+            Self::PostgreSql
+            | Self::CockroachDb
+            | Self::KingbaseEs
+            | Self::Trino
+            | Self::Snowflake
+            | Self::CloudflareR2Sql => POSTGRESQL,
             Self::MySql | Self::StarRocks | Self::BigQuery => MYSQL,
             Self::Sqlite => SQLITE,
             Self::MsSql | Self::Hana => MSSQL,

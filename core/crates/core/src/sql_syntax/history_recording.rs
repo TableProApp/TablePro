@@ -113,7 +113,7 @@ fn carries_credentials(
 fn runs_text_as_sql(grammar: SqlGrammar, statements: &[Vec<StatementToken<'_>>]) -> bool {
     let runners: &[&str] = match grammar.lexes_like() {
         SqlGrammar::MsSql => &["EXEC", "EXECUTE", "sp_executesql"],
-        SqlGrammar::MySql | SqlGrammar::StarRocks => &["PREPARE", "EXECUTE"],
+        SqlGrammar::MySql => &["PREPARE", "EXECUTE"],
         SqlGrammar::PostgreSql => &["EXECUTE"],
         // Any routine a block or a CALL names may hand its argument to EXECUTE IMMEDIATE.
         SqlGrammar::Oracle => &["BEGIN", "CALL", "EXEC", "EXECUTE"],
@@ -132,19 +132,22 @@ fn runs_text_as_sql(grammar: SqlGrammar, statements: &[Vec<StatementToken<'_>>])
 /// later. MySQL names a user variable with a word, a number, a quoted
 /// name or a string.
 fn names_a_variable(grammar: SqlGrammar, tokens: &[StatementToken<'_>]) -> bool {
-    tokens.iter().enumerate().any(|(at, token)| match (grammar, token) {
-        (SqlGrammar::MsSql, StatementToken::Word(word)) => word.starts_with('@') && !word.starts_with("@@"),
-        (SqlGrammar::MySql | SqlGrammar::StarRocks, StatementToken::Word(word)) => word.starts_with('@'),
-        (SqlGrammar::MySql | SqlGrammar::StarRocks, StatementToken::Punct('@')) => {
-            let system = |index: Option<usize>| {
-                index
-                    .and_then(|index| tokens.get(index))
-                    .is_some_and(|token| token.is_punct('@'))
-            };
-            !system(at.checked_sub(1)) && !system(Some(at + 1))
-        }
-        _ => false,
-    })
+    tokens
+        .iter()
+        .enumerate()
+        .any(|(at, token)| match (grammar.lexes_like(), token) {
+            (SqlGrammar::MsSql, StatementToken::Word(word)) => word.starts_with('@') && !word.starts_with("@@"),
+            (SqlGrammar::MySql, StatementToken::Word(word)) => word.starts_with('@'),
+            (SqlGrammar::MySql, StatementToken::Punct('@')) => {
+                let system = |index: Option<usize>| {
+                    index
+                        .and_then(|index| tokens.get(index))
+                        .is_some_and(|token| token.is_punct('@'))
+                };
+                !system(at.checked_sub(1)) && !system(Some(at + 1))
+            }
+            _ => false,
+        })
 }
 
 /// PostgreSQL also takes a DO block or a function body as a plain
