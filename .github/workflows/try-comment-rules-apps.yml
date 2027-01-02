@@ -1,0 +1,465 @@
+name: Try comment rules in the apps
+
+on:
+  push:
+    branches: ['try/comment-rules-apps']
+
+permissions:
+  contents: read
+
+env:
+  UNIFFI_BINDGEN_CS_TAG: v0.12.1+v0.32.2
+  # Line tables still give a backtrace its files and lines. Full debug info made each Rust cache about 45% larger,
+  # and with core.yml's and windows.yml's they share the repository's 10 GB, which evicted those.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_ABOUT_VERSION: 0.9.2
+  CARGO_DENY_VERSION: 0.20.2
+  # The Flatpak Devel manifest pins the same release.
+  CARGO_NEXTEST_VERSION: 0.9.144
+  CARGO_SHEAR_VERSION: 1.13.4
+  LYCHEE_VERSION: 0.24.2
+  LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+  # The fixtures' Docker Hub images, as the job images below (.claude/rules/ci.md, Writing a workflow).
+  TABLEPRO_TEST_DOCKER_HUB_MIRROR: mirror.gcr.io
+
+jobs:
+  fast:
+    name: Fast checks
+    if: ${{ true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    # The host runner ships GLib 2.80, below the GNOME 50 floor.
+    # ubuntu:26.04 gives GLib 2.88 plus the meson, appstream and
+    # desktop-file-utils packages the data suite validates with.
+    container:
+      image: mirror.gcr.io/library/ubuntu:26.04
+      env:
+        DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      # Before the checkout, not after: actions/checkout falls back to
+      # downloading a tarball when git is missing, which leaves no .git
+      # for make-dist.sh to archive. The workspace is owned by the host's
+      # runner user and every step here runs as root, so git also needs
+      # to be told the checkout is not a stranger's.
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system dependencies
+        # ubuntu:26.04 is minimal: curl for rust-toolchain's rustup
+        # install, then the meson toolchain, the -dev packages the
+        # workspace links, the runtime pieces the test suites need (xvfb,
+        # dbus, gnome-keyring for the Secret Service step, openssh-client
+        # for the SSH transport, glycin-loaders for a value's picture,
+        # flatpak for the session helper the terminal's host spawn is
+        # tested against), and xz for the source tarball.
+        run: |
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            curl \
+            pkgconf \
+            meson \
+            ninja-build \
+            gettext \
+            desktop-file-utils \
+            appstream \
+            libglib2.0-bin \
+            libxml2-utils \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            libgtksourceview-5-dev \
+            libkrb5-dev \
+            liblcms2-dev \
+            libseccomp-dev \
+            clang \
+            libclang-dev \
+            adwaita-icon-theme \
+            glycin-loaders \
+            locales \
+            gnome-keyring \
+            openssh-client \
+            xvfb \
+            xauth \
+            dbus-daemon \
+            flatpak \
+            xz-utils
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          components: rustfmt, clippy
+      # Meson points Cargo at _build/cargo-home and _build/cargo-target,
+      # so those are what the cache keeps. The workspace is the top of the
+      # repository.
+      # Saved from main only: a pull request's cache serves that pull request alone and pushes main's out.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: . -> linux/_build/cargo-target
+          cache-directories: linux/_build/cargo-home
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # rust-cache restores DuckDB's unpacked sources as empty folders, which its build script cannot unpack over.
+      - name: Drop the emptied DuckDB sources
+        run: rm -rf _build/cargo-target/duckdb-sources
+      # The workspace's clippy runs build ghostty-vt-sys, and each links this one build of the library.
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
+      - name: Generate the en_US.UTF-8 locale
+        # glibc loads no catalogue under C or C.UTF-8, so the i18n
+        # catalogue test needs a real locale on the machine.
+        run: localedef -i en_US -f UTF-8 en_US.UTF-8
+      - name: Configure
+        run: meson setup _build -Dprofile=development
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: No thread-local state in app services
+        # Trackers belong to a workspace; a thread_local! registry shares
+        # one window's unsaved edits with every other window.
+        run: |
+          if grep -rn 'thread_local!' crates/app/src/services; then
+            echo "::error::crates/app/src/services must not hold thread_local! state"
+            exit 1
+          fi
+      - name: No blocking file I/O in the UI code
+        # This code runs on the GTK thread, where a slow disk or a
+        # network mount freezes the window. A storage call ending in
+        # _blocking is handed to spawn_blocking_task on the same line,
+        # which is what this check can see. A Path method that stats the
+        # disk blocks the same way. Tests may do either.
+        run: |
+          # The $0 in the awk program is awk's record, not a shell variable.
+          # shellcheck disable=SC2016
+          found=$(find crates/app/src/ui -name '*.rs' ! -name tests.rs ! -path '*/tests/*' -print0 \
+            | xargs -0 awk '/^mod tests \{/ { nextfile } /std::fs::/ || /\.(exists|try_exists|is_dir|is_file|is_symlink|canonicalize|read_dir|read_link|symlink_metadata)\(/ || (/_blocking\(/ && !/spawn_blocking_task\(/) { print FILENAME ":" FNR ": " $0 }')
+          if [ -n "$found" ]; then
+            echo "$found"
+            echo "::error::crates/app/src/ui must not call std::fs or a Path method that reads the disk, or a _blocking function outside spawn_blocking_task"
+            exit 1
+          fi
+      - name: Window actions on the window's own map
+        # GTK exports a window's own action map as win. A group inserted
+        # under that name hides it from the application's accelerators
+        # and from D-Bus.
+        run: |
+          if grep -rn 'insert_action_group("win"' crates/app/src; then
+            echo "::error::add window actions with add_action_entries on the window, not a group inserted as win"
+            exit 1
+          fi
+      - name: Tab ids in the tab index
+        # TabIndex maps a page to its tab. qdata on a page is unsafe to
+        # read and outlives the tab it names.
+        run: |
+          if grep -rn 'set_qdata' crates/app/src; then
+            echo "::error::map a tab page to its tab through TabIndex, not set_qdata"
+            exit 1
+          fi
+      - name: No em dash in user-facing text
+        # The GNOME writing style leaves the em dash out. Style advice, so
+        # a match warns and the job goes on. The paths are the ones
+        # po/POTFILES.in lists. The dash is spelt as its UTF-8 bytes so
+        # this file holds none. git grep exits 1 for no match, and above 1
+        # when it could not search at all.
+        run: |
+          em_dash=$(printf '\342\200\224')
+          status=0
+          git grep -nF "$em_dash" -- 'crates/app/src/*.rs' 'data/resources/*.ui' 'data/*.desktop.in.in' \
+            'data/*.gschema.xml.in' 'data/*.metainfo.xml.in.in' || status=$?
+          case "$status" in
+            0)
+              echo "::warning::write a comma, a colon or two sentences instead of an em dash"
+              ;;
+            1) ;;
+            *)
+              echo "::error::git grep failed with status $status, so no file was checked"
+              exit "$status"
+              ;;
+          esac
+      - name: Clippy
+        run: meson devenv -C _build cargo clippy --keep-going --locked --workspace --all-targets -- -D warnings
+      - name: Clippy with the in-process SSH transport
+        if: ${{ !cancelled() }}
+        run: |
+          meson devenv -C _build cargo clippy --keep-going --locked --workspace --all-targets \
+            --features tablepro-ssh/in-process,tablepro-session/in-process-ssh -- -D warnings
+      - name: Clippy without default features
+        if: ${{ !cancelled() }}
+        run: meson devenv -C _build cargo clippy --keep-going --locked --workspace --all-targets --no-default-features -- -D warnings
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: meson compile -C _build
+      - name: Report cold start and memory
+        if: ${{ true && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        run: |
+          xvfb-run -a dbus-run-session -- meson devenv -C _build \
+            bash "$GITHUB_WORKSPACE/linux/build-aux/tests/startup-report.sh" \
+            "$RUNNER_TEMP/startup-report" "$GITHUB_WORKSPACE/linux/_build/crates/app/tablepro"
+      - name: Keep the startup report
+        if: always() && true && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: startup-report-linux
+          path: ${{ runner.temp }}/startup-report
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Tests
+        if: ${{ !cancelled() }}
+        # The package builds run the tests under a soft limit of 1024 open files, and the gtk suite is one process.
+        run: |
+          ulimit -Sn 1024
+          xvfb-run -a dbus-run-session -- meson test -C _build --print-errorlogs
+      # Meson prints only the last 100 lines of a failed suite, which leaves
+      # out the names of the tests that failed.
+      - name: Keep the Meson test log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: meson-testlog
+          path: linux/_build/meson-logs/testlog.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      # Not in `meson test`, which every package builder also runs: the crate links every engine. No other job tests it.
+      # The Clippy step has already compiled DuckDB's C++ for it.
+      - name: FFI tests
+        run: meson devenv -C _build cargo test --locked -p tablepro-ffi --features terminal --tests
+      # The engines gated off the shipped builds (core ADR 0164). Built and tested here so the crates and their registry
+      # wiring cannot rot while no app links them.
+      - name: FFI tests with the unvalidated engines
+        run: meson devenv -C _build cargo test --locked -p tablepro-ffi --features terminal,engines-unvalidated --tests
+      - name: Secret Service tests
+        run: |
+          dbus-run-session -- bash -c "gnome-keyring-daemon --components=secrets --daemonize --unlock <<< ci \
+            && meson devenv -C _build cargo test --locked -p tablepro-linux-platform --test secret_service -- --ignored"
+      - name: Source tarball
+        run: build-aux/packaging/make-dist.sh _build/dist
+
+  # Launchpad builds the PPA package with rustc-X.Y and cargo-X.Y, X.Y being
+  # the workspace rust-version, so the workspace is checked with that
+  # compiler and not with rustup's.
+
+  windows:
+    name: Windows (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            app: true
+            rid: win-x64
+            platform: x64
+    runs-on: ${{ matrix.runner }}
+    # DuckDB's C++ takes most of it, and MSVC builds it slowly.
+    timeout-minutes: 150
+    env:
+      RUSTFLAGS: -D warnings
+      # aws-lc-sys assembles x64 with NASM, which the Windows runner lacks; its prebuilt objects stand in.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          targets: ${{ matrix.target }}
+      # Saved from main only: a pull request's cache serves that pull request alone and pushes main's out.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.os == 'Windows'
+        with:
+          key: windows-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # rust-cache restores DuckDB's unpacked sources as empty folders, which its build script cannot unpack over.
+      - name: Drop the emptied DuckDB sources
+        run: rm -rf "target/${{ matrix.target }}/duckdb-sources" target/duckdb-sources
+      # Before the interop build, whose core links the terminal (windows/docs/decisions/0048-terminal-tabs.md).
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: ${{ matrix.target }}
+      # windows/global.json takes the newest 10.0 SDK.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore uniffi-bindgen-cs
+        if: matrix.bindings
+        id: bindgen-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.uniffi-bindgen-cs
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install uniffi-bindgen-cs
+        if: matrix.bindings && steps.bindgen-cache.outputs.cache-hit != 'true'
+        env:
+          RUSTFLAGS: ""
+        run: |
+          cargo install uniffi-bindgen-cs --locked --root ~/.uniffi-bindgen-cs \
+            --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+      - name: Save uniffi-bindgen-cs
+        if: matrix.bindings && steps.bindgen-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.uniffi-bindgen-cs
+          key: ${{ steps.bindgen-cache.outputs.cache-primary-key }}
+      - name: The committed bindings match the library
+        if: matrix.bindings
+        working-directory: windows
+        run: |
+          dotnet msbuild src/TablePro.Interop -t:GenerateBindings -p:UniffiBindgenCs="$HOME/.uniffi-bindgen-cs/bin/uniffi-bindgen-cs"
+          if [ -n "$(git status --porcelain -- src/TablePro.Interop/Generated)" ]; then
+            git status --short -- src/TablePro.Interop/Generated
+            echo "::error::the bindings in windows/src/TablePro.Interop/Generated are stale: run the GenerateBindings target and commit the result (windows/CONTRIBUTING.md)"
+            exit 1
+          fi
+      # Stale bindings fail here, before the tests that build on them; the artifact holds the generated ones.
+      - name: Keep the generated bindings
+        if: failure() && matrix.bindings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-bindings
+          path: windows/src/TablePro.Interop/Generated
+      - name: Start Windows' OpenSSH Server
+        if: matrix.name == 'x64'
+        shell: pwsh
+        run: scripts/ci/start-windows-sshd.ps1 -Out (Join-Path $env:RUNNER_TEMP 'tablepro-ssh')
+      - name: Prepare PostgreSQL for the SSH connection tests
+        if: matrix.name == 'x64'
+        shell: pwsh
+        run: windows/ci/ssh-postgres.ps1
+      - name: Test the interop library
+        # The test build runs cargo for the core first (windows/CONTRIBUTING.md).
+        working-directory: windows
+        env:
+          # A test whose failure XAML raised leaves a minidump here (windows/tests/Shared/WinUiApp.cs).
+          TABLEPRO_CRASH_DUMPS: ${{ runner.temp }}/crash-dumps
+        run: dotnet test --solution TablePro.slnx
+
+      # The app and its UI tests build on Windows only (windows/CONTRIBUTING.md). The UI tests run the
+      # Native AOT build that ships; CargoProfile=dev keeps the core the test step already built.
+      - name: Publish the app with Native AOT
+        if: matrix.app
+        working-directory: windows
+        run: |
+          dotnet publish src/TablePro.App -c Release -r "${{ matrix.rid }}" -p:Platform="${{ matrix.platform }}" \
+            -p:CargoProfile=dev -o "$RUNNER_TEMP/app"
+          if [ -e "$RUNNER_TEMP/app/TablePro.dll" ]; then
+            echo "::error::the publish holds TablePro.dll: the app was not compiled ahead of time"
+            exit 1
+          fi
+          arch="$([ "${{ matrix.rid }}" = win-arm64 ] && echo arm64 || echo x64)"
+          for file in conpty.dll "$arch/OpenConsole.exe"; do
+            if [ ! -f "$RUNNER_TEMP/app/$file" ]; then
+              echo "::error::the publish lacks $file, the terminal's pseudo console host"
+              exit 1
+            fi
+          done
+          while IFS= read -r -d '' asset; do
+            relative="${asset#src/TablePro.App/}"
+            if ! cmp -s "$asset" "$RUNNER_TEMP/app/$relative"; then
+              echo "::error::the published app is missing or changed $relative"
+              exit 1
+            fi
+          done < <(git ls-files -z -- src/TablePro.App/Assets)
+      # The Arm64 image opens its privacy settings window over the desktop, where it takes the tests' clicks.
+      - name: Prepare the desktop
+        if: matrix.app
+        shell: pwsh
+        run: |
+          . windows/ci/desktop.ps1
+          Clear-FirstLogon
+          Block-Wsl
+          Set-Display 1920 1080
+          Set-DragFullWindows
+      # A native crash can end the app before its managed exception handler writes crash.log.
+      - name: Keep native crash dumps during UI tests
+        if: matrix.app
+        shell: pwsh
+        run: |
+          $folder = "$env:RUNNER_TEMP/crash-dumps"
+          New-Item -ItemType Directory -Path $folder -Force | Out-Null
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\TablePro.exe'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -Value $folder -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -Value 4 -PropertyType DWord -Force | Out-Null
+      - name: Report cold start and memory
+        if: matrix.app && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          windows/ci/startup-report.ps1 -App "$env:RUNNER_TEMP/app/TablePro.exe" `
+            -OutputDirectory "$env:RUNNER_TEMP/startup-report" -Label "${{ matrix.name }}"
+      - name: Keep the startup report
+        if: always() && matrix.app && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: startup-report-windows-${{ matrix.name }}
+          path: ${{ runner.temp }}/startup-report
+          if-no-files-found: ignore
+          retention-days: 7
+      # After the interop tests, so the Live tests stay in the live job (windows/docs/decisions/0016-live-server-tests.md).
+      - name: Start Redis for the UI tests
+        if: matrix.name == 'x64'
+        shell: pwsh
+        run: windows/ci/live-servers.ps1 -Server Redis
+      - name: UI tests
+        if: matrix.app
+        working-directory: windows
+        env:
+          TABLEPRO_UI_SCREENSHOTS: ${{ github.workspace }}/screenshots
+        run: TABLEPRO_APP="$RUNNER_TEMP/app/TablePro.exe" dotnet test --project tests/TablePro.App.UITests
+      - name: Keep the screenshots
+        if: always() && matrix.app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-screenshots-${{ matrix.name }}
+          path: screenshots
+          if-no-files-found: ignore
+      # Most tests are over when the app ends, so none of them sees it crash there.
+      - name: The app left no crash behind
+        if: ${{ !cancelled() && matrix.app }}
+        shell: pwsh
+        run: |
+          $dumps = Get-ChildItem "$env:RUNNER_TEMP/crash-dumps" -Filter 'TablePro.exe.*.dmp' -ErrorAction SilentlyContinue
+          foreach ($dump in $dumps) {
+            "::error::TablePro.exe crashed at $($dump.CreationTimeUtc.ToString('u')). Its dump is in the artifact windows-crashes-${{ matrix.name }}."
+          }
+          if ($dumps) { exit 1 }
+      - name: Collect crash diagnostics
+        if: failure() && matrix.app
+        shell: pwsh
+        run: |
+          $folder = "$env:RUNNER_TEMP/crash-dumps"
+          New-Item -ItemType Directory -Path $folder -Force | Out-Null
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001, 1026 } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'TablePro' } |
+            Format-List TimeCreated, Id, Message | Out-File "$folder/events.txt"
+          if (Get-ChildItem $folder -Filter 'TablePro.exe.*.dmp') {
+            Copy-Item "$env:RUNNER_TEMP/app/TablePro.exe" $folder
+            Get-ChildItem windows/src/TablePro.App/bin -Recurse -Filter TablePro.pdb |
+              Where-Object { $_.Directory.Name -eq 'native' } | Copy-Item -Destination $folder
+          }
+      - name: Keep crash diagnostics
+        if: failure() && matrix.app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-crashes-${{ matrix.name }}
+          path: ${{ runner.temp }}/crash-dumps
+          if-no-files-found: ignore
+      - name: The OpenSSH Server's log
+        if: failure() && matrix.name == 'x64'
+        shell: pwsh
+        run: Get-Content (Join-Path $env:ProgramData 'ssh\logs\sshd.log') -Tail 300 -ErrorAction Continue
+
