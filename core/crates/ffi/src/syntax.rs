@@ -5,7 +5,7 @@ use crate::window_abi::{TpStatementSpan, TpSyntaxToken};
 
 // Indexed by the grammar codes of `tablepro_syntax_tokens`, in `SqlGrammar`'s declaration order.
 // Etcd keeps its slot though no driver links it yet, so the codes past it stay put.
-const GRAMMARS: [SqlGrammar; 17] = [
+const GRAMMARS: [SqlGrammar; 16] = [
     SqlGrammar::PostgreSql,
     SqlGrammar::MySql,
     SqlGrammar::Sqlite,
@@ -22,7 +22,6 @@ const GRAMMARS: [SqlGrammar; 17] = [
     SqlGrammar::Elasticsearch,
     SqlGrammar::Influx,
     SqlGrammar::Typesense,
-    SqlGrammar::StarRocks,
 ];
 
 // How an editor reads its text, for the calls that take no session; in `SqlGrammar`'s declaration order.
@@ -44,7 +43,6 @@ pub enum SqlGrammarTag {
     Elasticsearch,
     Influx,
     Typesense,
-    StarRocks,
 }
 
 impl From<SqlGrammarTag> for SqlGrammar {
@@ -66,7 +64,6 @@ impl From<SqlGrammarTag> for SqlGrammar {
             SqlGrammarTag::Elasticsearch => Self::Elasticsearch,
             SqlGrammarTag::Influx => Self::Influx,
             SqlGrammarTag::Typesense => Self::Typesense,
-            SqlGrammarTag::StarRocks => Self::StarRocks,
         }
     }
 }

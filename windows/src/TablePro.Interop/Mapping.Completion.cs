@@ -16,7 +16,6 @@ internal static partial class Mapping
         SqlGrammar.Oracle => Native.SqlGrammarTag.Oracle,
         SqlGrammar.Redis => Native.SqlGrammarTag.Redis,
         SqlGrammar.Mongo => Native.SqlGrammarTag.Mongo,
-        SqlGrammar.StarRocks => Native.SqlGrammarTag.StarRocks,
         _ => throw new ArgumentOutOfRangeException(nameof(grammar), grammar, "Not a grammar the core knows."),
     };
 

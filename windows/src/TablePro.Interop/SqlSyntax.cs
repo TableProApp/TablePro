@@ -16,8 +16,6 @@ public enum SqlGrammar
     Oracle,
     Redis,
     Mongo,
-    // The codes between Mongo and here are grammars the editor has no tokens for; StarRocks lexes like MySQL.
-    StarRocks = 16,
 }
 
 public enum SyntaxKind : byte
