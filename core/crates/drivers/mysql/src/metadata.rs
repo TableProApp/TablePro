@@ -173,9 +173,8 @@ pub(crate) async fn list_objects(
 }
 
 /// `information_schema` leaves out a table the login has no privilege
-/// on, so only a grant on the whole schema shows that none is missing. A
-/// role's grants are not in the answer, and neither is what a partial
-/// revoke takes back from them, so both count as not knowing.
+/// on, so only a grant on the whole schema shows that none is missing. What a
+/// partial revoke takes back counts as not knowing.
 pub(crate) async fn lists_every_table(
     connection: &mut MySqlConnection,
     flavour: MySqlFlavour,
@@ -191,8 +190,21 @@ pub(crate) async fn lists_every_table(
         ObjectScope::Schema(name) => Some(name.clone()),
         ObjectScope::AllSchemas => None,
     };
+    // MariaDB lists the rights of the active role by itself, and a MySQL before 8 has no roles to ask for.
+    let roles = match flavour {
+        MySqlFlavour::MySql => catalog_rows(connection, flavour, "SELECT CURRENT_ROLE()", "CURRENT_ROLE", &[])
+            .await
+            .ok()
+            .and_then(|rows| rows.first()?.text(0).ok()?)
+            .filter(|roles| roles != "NONE"),
+        _ => None,
+    };
+    let sql = match roles {
+        Some(roles) => format!("SHOW GRANTS FOR CURRENT_USER() USING {roles}"),
+        None => "SHOW GRANTS".to_owned(),
+    };
     let rows = connection
-        .fetch_all(sqlx::raw_sql("SHOW GRANTS"))
+        .fetch_all(sqlx::raw_sql(AssertSqlSafe(sql)))
         .await
         .map_err(|error| map_error(&error, flavour))?;
     let grants = rows

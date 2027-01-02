@@ -8,6 +8,7 @@ use tablepro_core::schema_diff::{
     plan_schema_sync,
 };
 use tablepro_core::{Connection, TableRef};
+use tablepro_test_fixtures::MysqlFlavour;
 
 use crate::support::{CALL, FLAVOURS, connect, connect_root, rows, scalar, setup, start, text, within};
 
@@ -210,6 +211,39 @@ async fn a_login_that_misses_tables_says_so() {
         let names: Vec<&str> = listed.iter().map(|object| object.name.as_str()).collect();
         assert_eq!(names, ["seen"], "{flavour:?}");
         assert!(!complete(owner.as_ref(), schema("staging")).await, "{flavour:?}");
+    }
+}
+
+/// A role's rights are the login's while the role is active.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_reads_through_a_role_sees_every_table() {
+    for (flavour, word) in [(MysqlFlavour::Mysql, "TO"), (MysqlFlavour::Mariadb, "FOR")] {
+        let fixture = start(flavour).await;
+        let root = connect_root(&fixture).await;
+        setup(root.as_ref(), SCHEMAS).await;
+        setup(
+            root.as_ref(),
+            &[
+                "CREATE ROLE reader",
+                "GRANT SELECT ON staging.* TO reader",
+                "GRANT reader TO 'tablepro'@'%'",
+            ],
+        )
+        .await;
+        let scope = ObjectScope::Schema("staging".to_owned());
+        let complete = async || {
+            let login = connect(&fixture, false).await;
+            login.lists_every_table(&scope, within(CALL)).await.expect("an answer")
+        };
+
+        assert!(!complete().await, "{flavour:?}");
+        setup(
+            root.as_ref(),
+            &[&format!("SET DEFAULT ROLE reader {word} 'tablepro'@'%'")],
+        )
+        .await;
+        assert!(complete().await, "{flavour:?}");
     }
 }
 
