@@ -203,6 +203,9 @@ const CLICKHOUSE_FUNCTIONS: &[&str] = &[
 
 const CLICKHOUSE_FAMILIES: &[&str] = &["azureblobstorage", "iceberg", "deltalake", "hudi", "paimon"];
 
+// StarRocks reads external object storage through the FILES table function. LOAD is caught as a first-word keyword.
+const STARROCKS_FUNCTIONS: &[&str] = &["files"];
+
 // Oracle's packages that open a file, a connection or a program on the server, beyond FILESYSTEM_NAMES. A `*` ends the
 // name of a family.
 const ORACLE_PACKAGES: &[&str] = &[
@@ -611,6 +614,7 @@ fn calls_outside(part: &[Code<'_>], index: usize, grammar: SqlGrammar, selected:
         || match grammar {
             SqlGrammar::DuckDb => is(name, DUCKDB_FUNCTIONS) || starts_with_any(name, DUCKDB_FAMILIES),
             SqlGrammar::ClickHouse => is(name, CLICKHOUSE_FUNCTIONS) || starts_with_any(name, CLICKHOUSE_FAMILIES),
+            SqlGrammar::StarRocks => is(name, STARROCKS_FUNCTIONS),
             _ => false,
         };
     listed && !declares_columns(part, index)
@@ -1122,6 +1126,21 @@ mod tests {
             "SELECT [backup], \"restore\" FROM t",
         ] {
             assert!(!reaches_outside_database(sql, SqlGrammar::MsSql), "{sql}");
+        }
+    }
+
+    #[test]
+    fn starrocks_reads_external_storage_through_files() {
+        for sql in [
+            "SELECT * FROM FILES(\"path\" = \"s3://bucket/x.parquet\", \"format\" = \"parquet\")",
+            "SELECT * FROM files('s3://bucket/x')",
+            "INSERT INTO t SELECT * FROM FILES(\"path\" = \"hdfs://host/x\")",
+            "LOAD LABEL db.job (DATA INFILE('s3://bucket/x') INTO TABLE t)",
+        ] {
+            assert!(reaches_outside_database(sql, SqlGrammar::StarRocks), "{sql}");
+        }
+        for sql in ["SELECT files FROM notes", "SELECT * FROM notes WHERE files > 1"] {
+            assert!(!reaches_outside_database(sql, SqlGrammar::StarRocks), "{sql}");
         }
     }
 
