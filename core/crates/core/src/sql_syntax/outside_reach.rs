@@ -589,9 +589,8 @@ fn names_filesystem(part: &[Code<'_>]) -> bool {
     })
 }
 
-// A StarRocks `/*+ ... */` optimizer hint that sets a user variable can evaluate a call the code scan never sees,
-// since the hint lexes as a comment. The variable assignment runs on the server, so treat such a hint as reaching
-// outside.
+// StarRocks runs the assignment in a SET_USER_VARIABLE hint, so it counts as reaching outside. The hint lexes as a
+// comment, so the code scan never sees the call it evaluates.
 fn hint_sets_a_variable(sql: &str, tokens: &[ScriptToken]) -> bool {
     tokens
         .iter()

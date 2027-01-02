@@ -29,11 +29,18 @@ pub(crate) async fn stream(
         // StarRocks can't prepare reliably, so it never prepares to learn an empty result's columns;
         // the grid falls back to the table's own columns.
         ReadStatement::User(sql) => {
-            refuse_several(sql.as_str(), flavour.grammar())?;
-            refuse_writes(sql.as_str(), flavour.grammar())?;
+            // MySQL and MariaDB learn an empty result's columns by preparing, which refuses several statements
+            // itself; StarRocks does not prepare, so it checks the count here instead.
             match flavour.is_starrocks() {
-                true => Vec::new(),
-                false => prepare_as_one(connection, flavour, sql.as_str()).await?,
+                true => {
+                    refuse_several(sql.as_str(), flavour.grammar())?;
+                    refuse_writes(sql.as_str(), flavour.grammar())?;
+                    Vec::new()
+                }
+                false => {
+                    refuse_writes(sql.as_str(), flavour.grammar())?;
+                    prepare_as_one(connection, flavour, sql.as_str()).await?
+                }
             }
         }
         ReadStatement::Generated(_) => Vec::new(),
@@ -115,9 +122,8 @@ pub(crate) fn refuse_writes(sql: &str, grammar: SqlGrammar) -> Result<(), Driver
     }
 }
 
-/// A read is one statement. Text the server reads as more than one would
-/// run a statement the read did not ask for, so it is refused here. The
-/// prepare refuses it too, but StarRocks does not prepare.
+/// A read is one statement. StarRocks does not prepare, so the count is
+/// checked here.
 fn refuse_several(sql: &str, grammar: SqlGrammar) -> Result<(), DriverError> {
     match one_statement(sql, grammar) {
         Ok(()) => Ok(()),
