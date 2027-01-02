@@ -40,6 +40,9 @@ jobs:
           toolchain: "1.98"
           targets: ${{ env.TARGET }}
           components: clippy
+      # Here because it builds nothing, and this job starts soonest.
+      - name: Nothing that ships has the sync fakes
+        run: scripts/ci/check-shipped-fakes.sh
       # The image's default NDK is r27, which links 4 KB pages; Play asks for 16 KB, r30's default.
       - name: Use NDK r30
         run: |
