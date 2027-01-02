@@ -121,6 +121,8 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 
 **A wrong snapshot can go unseen.** If everyone with the right text has left, the next person gets the wrong one, and no hash is there to differ. The app tells a person who joins alone from a snapshot that nobody has confirmed this text.
 
+**A device that joins reads 64 MiB after the snapshot at most.** An honest log has a mark long before that, and only the server says where the log ends. Past it, joining fails as with a snapshot that doesn't open.
+
 **A snapshot that doesn't open or doesn't read keeps newcomers out.** It is the first one for its mark, so it stays. The people who are there go on and don't notice. A newcomer gets in when a good one follows at a later mark. If nobody is left who has the text, that never comes, and only the end of the log helps. A member who sends a mark and a bad snapshot every 10 seconds can keep newcomers out for as long as they go on, since they know first that their mark has its number. Saving still works. The app says that the query can't be joined, and offers an Owner or Admin of the vault to [start over](#when-a-log-ends).
 
 An app that keeps writing wrong snapshots, or wrong hashes, stops the others each time. We take that over a rule that hides a real difference. It could delete the whole draft as well, and here everyone who is there keeps the text in their editor. The owner can take the person out.
@@ -361,13 +363,17 @@ AAD = LP("tablepro/v1/live-draft") || LP("tp1") || LP(origin) || LP(account) || 
 
 **While the person's text waits for a tab of its own,** the row keeps the old session, with that text. The new session is stored only after the app says that the text is kept. Leaving, closing the app and the question at Sign Out go by the old one until then.
 
+**The app says so only once a tab has the text, and the tab is in the app's own session file.** If no tab can be made, because the connection is going away, say, the app leaves the session and changes nothing in the editor. The row stays, and the next one gets the same text.
+
+**One session of a query at a time in an app.** Two would go on from one draft, and both would send what it holds as not sent. While one that left still sends, for 8 seconds at most, the next one waits. While one runs, opening gives `sync.live.open_here`, and the app brings that tab to the front.
+
 **Typing that can't go out any more is offered,** not only before Sign Out: when the vault is lost, the role only reads now, the vault takes no writes or has no live editing any more, or the query was deleted. Opening the query is refused then, so nobody would see it.
 
 **When a draft goes:**
 
 - When the person leaves the session and nothing of theirs waits for a number: the row.
 - When the vault is lost: its rows, after the person was offered what never went out.
-- At Sign Out and when the account is removed: the key first, then the file. If there is typing that never went out, the person is asked before, as about unsent changes. Sign Out writes down that the key goes, together with the account's other keys, so one that is cut off leaves no draft that opens.
+- At Sign Out and when the account is removed: the key first, then the file. If there is typing that never went out, the person is asked before, as about unsent changes. Sign Out writes down that the key goes, together with the account's other keys, so one that is cut off leaves no draft that opens. A query that was still opening then doesn't open, and makes no new key or row.
 - Not when the server put the account on a new device row: the next sign-in goes on with the drafts.
 
 An app that never edits together has no such file and no such key.

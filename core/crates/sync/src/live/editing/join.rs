@@ -22,7 +22,7 @@ const STARTING_AGAIN: Duration = Duration::from_millis(1_500);
 const STARTING_TRIES: u32 = 25;
 const AGAIN: Millis = 2_000;
 // Sealed. An honest log has far less after its snapshot, and its end is only the server's word.
-const MOST_TO_READ: usize = 32 << 20;
+const MOST_TO_READ: usize = 64 << 20;
 
 // A session that has read its log to the end, with what it read.
 struct Fresh {

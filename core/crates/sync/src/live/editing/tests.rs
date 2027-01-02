@@ -1099,11 +1099,11 @@ async fn a_log_that_doesn_t_end_is_not_read_into_memory() {
     let (_ana, mut mine, _bo, mut theirs) = world.pair().await;
     mine.type_at(8, ", 2");
     same(&mut mine, &mut theirs, "SELECT 1, 2").await;
-    *world.server.runs_on_to.lock().unwrap() = 64;
+    *world.server.runs_on_to.lock().unwrap() = 128;
     let cleo = world.device(3);
     let opened = cleo.editing.open(place(), texts(SAVED), Arc::new(Silent)).await;
     assert_eq!(code(opened), Some("sync.live.snapshot"));
-    assert!(world.server.count(&cleo, "read") <= 33);
+    assert!(world.server.count(&cleo, "read") <= 64);
 }
 
 fn hers() -> UnsentText {
