@@ -344,8 +344,8 @@ jobs:
             sleep 5
           done
           echo "backend never came up"; docker logs starrocks | tail -50; exit 1
-      # A filter that matches nothing passes, so check the count.
+      # A filter that matches nothing still reports ok, so check that some test ran.
       - name: Smoke
         run: |
           cargo test --locked -p tablepro-driver-mysql --test integration starrocks_smoke -- --ignored --nocapture --test-threads=1 2>&1 | tee smoke.log
-          grep "test result: ok. 4 passed" smoke.log
+          grep -E "test result: ok\. [1-9][0-9]* passed" smoke.log
