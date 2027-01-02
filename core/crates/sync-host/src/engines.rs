@@ -54,6 +54,15 @@ pub struct ServiceLink {
 }
 
 impl ServiceLink {
+    fn identity(&self) -> StateIdentity {
+        StateIdentity::Service {
+            origin: self.origin.clone(),
+            sign_in: self.sign_in.clone(),
+            account: self.account,
+            device_row: self.device_row.clone(),
+        }
+    }
+
     fn session(&self) -> Option<&str> {
         self.binding.as_ref().and_then(Binding::session_id)
     }
@@ -353,15 +362,9 @@ impl ServiceEngine {
         last: Option<StateIdentity>,
     ) -> Result<Self, SyncError> {
         let binding = link.binding;
-        let identity = StateIdentity::Service {
-            origin: link.origin.clone(),
-            sign_in: link.sign_in,
-            account: link.account,
-            device_row: link.device_row.clone(),
-        };
         let state = tablepro_sync::keys::open_service_state(
             hosts.files.as_ref(),
-            identity,
+            link.identity(),
             &hosts.device_store,
             &link.transport,
         )

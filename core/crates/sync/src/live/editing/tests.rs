@@ -863,8 +863,12 @@ async fn a_batch_under_a_key_this_device_has_not_yet_waits_for_it() {
 async fn formatting_a_query_keeps_what_someone_else_types_in_it() {
     let world = World::new();
     let ana = world.device(1);
-    let long = "select a, b, c from orders where id = 1 order by created_at";
-    let mut mine = ana.open(&world.server, long).await;
+    let mut mine = ana
+        .open(
+            &world.server,
+            "select a, b, c from orders where id = 1 order by created_at",
+        )
+        .await;
     until(|| {
         mine.take();
         !mine.query.state().unsent
@@ -872,19 +876,18 @@ async fn formatting_a_query_keeps_what_someone_else_types_in_it() {
     .await;
     let bo = world.device(2);
     let mut theirs = bo.open(&world.server, SAVED).await;
+    // In the middle of a number: what goes on right behind a person's own text stays with it.
+    theirs.type_at(39, "0");
+    let long = "select a, b, c from orders where id = 10 order by created_at";
+    same(&mut mine, &mut theirs, long).await;
 
-    let formatted = "SELECT a, b, c\nFROM orders\nWHERE id = 1\nORDER BY created_at";
+    let formatted = "SELECT a, b, c\nFROM orders\nWHERE id = 10\nORDER BY created_at";
     let all = [Edit::new(0, long.encode_utf16().count() as u32, formatted)];
     apply(&mut mine.text, &all);
     mine.query.edited(&all, UndoStep::New);
-    theirs.type_at(39, "0");
-    until(|| {
-        mine.take();
-        theirs.take();
-        mine.text() == theirs.text() && mine.text().contains("id = 10")
-    })
-    .await;
-    assert!(mine.text().starts_with("SELECT a, b, c\nFROM orders"));
+    theirs.type_at(40, "0");
+    let both = "SELECT a, b, c\nFROM orders\nWHERE id = 100\nORDER BY created_at";
+    same(&mut mine, &mut theirs, both).await;
 }
 
 // A query that is only open, with the stream up: the time goes by without a clock.
