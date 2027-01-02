@@ -103,7 +103,7 @@ Linux paths are under `linux/crates/app/src/`.
 
 ### Import, export, transfer
 
-- **S-32** Import JSON and JSON Lines; CSV into a new table; lift Linux's 64 MiB CSV limit · STD
+- **S-32** Import JSON and JSON Lines; XLSX import on Linux; CSV into a new table; lift Linux's 64 MiB CSV limit · STD
 - **S-33** Export Parquet, and JSON Lines on Linux · STD
 - **S-34** Copy rows to another connection with a column mapping · STD
 - **S-35** Backup and restore through the engines' tools (pg_dump and pg_restore, mysqldump, mongodump). Flatpak needs `flatpak-spawn --host` or bundled tools; MSIX needs them on PATH · STD (#3654)

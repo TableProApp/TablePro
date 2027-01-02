@@ -197,7 +197,7 @@ impl CsvImport {
     pub async fn preview(&self, path: String, options: CsvReadOptions) -> Result<CsvPreview, CoreError> {
         let options = CsvImportOptions::from(options);
         blocking(&self.tasks, move || {
-            let bytes = read_file(&path)?;
+            let bytes = read_file(&path, MAX_CSV_FILE_BYTES)?;
             let sheet = read_csv(&bytes, &options, Some(MAX_PREVIEW_ROWS)).map_err(read_error)?;
             Ok(CsvPreview {
                 headers: sheet.headers,
@@ -367,7 +367,7 @@ fn plan_file(
     dialect: &dyn SqlDialect,
     gate: SaveGate,
 ) -> Result<Result<Option<Planned>, CsvRowFault>, CoreError> {
-    let bytes = read_file(path)?;
+    let bytes = read_file(path, MAX_CSV_FILE_BYTES)?;
     let sheet = read_csv(&bytes, options, None).map_err(read_error)?;
     drop(bytes);
     let width = sheet.width();
@@ -405,7 +405,7 @@ fn plan_file(
     })))
 }
 
-pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CoreError> {
+pub(crate) fn read_file(path: &str, max_bytes: usize) -> Result<Vec<u8>, CoreError> {
     let path = PathBuf::from(path);
     let unreadable = |error: std::io::Error| {
         let mut failed = CoreError::failed("import.unreadable", format!("{}: {error}", path.display()));
@@ -416,15 +416,15 @@ pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CoreError> {
     };
     let file = std::fs::File::open(&path).map_err(&unreadable)?;
     // Every row becomes part of one write held in memory, so a file past the cap is refused, not read whole.
-    let cap = u64::try_from(MAX_CSV_FILE_BYTES).unwrap_or(u64::MAX);
+    let cap = u64::try_from(max_bytes).unwrap_or(u64::MAX);
     let mut bytes = Vec::new();
     file.take(cap.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(&unreadable)?;
-    if bytes.len() > MAX_CSV_FILE_BYTES {
+    if bytes.len() > max_bytes {
         return Err(CoreError::failed(
             "import.too_large",
-            format!("the file is past the {MAX_CSV_FILE_BYTES} bytes an import reads"),
+            format!("the file is past the {max_bytes} bytes an import reads"),
         ));
     }
     Ok(bytes)

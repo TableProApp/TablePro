@@ -5362,6 +5362,24 @@ New fingerprint: {2}</value>
   <data name="Error_import_not_planned" xml:space="preserve">
     <value>Nothing is ready to import. Import again.</value>
   </data>
+  <data name="Error_import_xlsx_invalid" xml:space="preserve">
+    <value>The file isn't a valid XLSX workbook.</value>
+  </data>
+  <data name="Error_import_xlsx_no_sheets" xml:space="preserve">
+    <value>The workbook has no worksheets.</value>
+  </data>
+  <data name="Error_import_xlsx_sheet_out_of_range" xml:space="preserve">
+    <value>That worksheet is no longer in the workbook. Choose another worksheet and try again.</value>
+  </data>
+  <data name="Error_import_xlsx_malformed" xml:space="preserve">
+    <value>The workbook XML couldn't be read.</value>
+  </data>
+  <data name="Error_import_xlsx_too_many_strings" xml:space="preserve">
+    <value>The workbook has too many shared strings to import.</value>
+  </data>
+  <data name="Error_import_xlsx_too_many_rows" xml:space="preserve">
+    <value>The worksheet has too many rows to import in one go.</value>
+  </data>
   <data name="ImportCsvRunning" xml:space="preserve">
     <value>Importing the file into {1}...</value>
   </data>

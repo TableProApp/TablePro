@@ -125,6 +125,9 @@ public sealed class XlsxImport : IDisposable
 
     public void Dispose() => _import.Dispose();
 
-    private static Native.XlsxReadOptions Options(XlsxOptions options) =>
-        new(checked((uint)Math.Max(0, options.SheetIndex)), options.HasHeader, options.NullText);
+    private static Native.XlsxReadOptions Options(XlsxOptions options)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(options.SheetIndex);
+        return new(checked((uint)options.SheetIndex), options.HasHeader, options.NullText);
+    }
 }

@@ -68,6 +68,9 @@ pub enum XlsxImportError {
     #[error("an XML entry exceeds the {limit}-byte uncompressed limit")]
     EntryTooLarge { limit: usize },
 
+    #[error("the workbook exceeds the {limit}-byte total uncompressed limit")]
+    TotalSizeTooLarge { limit: usize },
+
     #[error("the workbook contains more than {limit} shared strings")]
     TooManySharedStrings { limit: usize },
 
@@ -124,7 +127,8 @@ fn read_entry_text(
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(_) => return Err(XlsxImportError::InvalidArchive),
     };
-    let cap = (*budget).min(MAX_ENTRY_UNCOMPRESSED_BYTES);
+    let single_cap = MAX_ENTRY_UNCOMPRESSED_BYTES;
+    let cap = (*budget).min(single_cap);
     let mut buf = Vec::new();
     let take_cap = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1);
     entry
@@ -132,9 +136,13 @@ fn read_entry_text(
         .read_to_end(&mut buf)
         .map_err(|_| XlsxImportError::InvalidArchive)?;
     if buf.len() > cap {
-        return Err(XlsxImportError::EntryTooLarge {
-            limit: MAX_ENTRY_UNCOMPRESSED_BYTES,
-        });
+        return if *budget < single_cap {
+            Err(XlsxImportError::TotalSizeTooLarge {
+                limit: MAX_TOTAL_UNCOMPRESSED_BYTES,
+            })
+        } else {
+            Err(XlsxImportError::EntryTooLarge { limit: single_cap })
+        };
     }
     *budget = budget.saturating_sub(buf.len());
     String::from_utf8(buf)
@@ -203,12 +211,19 @@ fn resolve_sheet_path(target: &str) -> Option<String> {
     let cleaned = target.replace('\\', "/");
     let raw = if let Some(stripped) = cleaned.strip_prefix('/') {
         stripped.to_owned()
-    } else if cleaned.starts_with("xl/") {
-        cleaned
     } else {
-        format!("xl/{cleaned}")
+        let relative = cleaned.trim_start_matches("./");
+        if relative.starts_with("xl/") {
+            relative.to_owned()
+        } else {
+            format!("xl/{relative}")
+        }
     };
-    if raw.split('/').any(|segment| segment == ".." || segment.is_empty() || segment == ".") {
+    if raw
+        .split('/')
+        .any(|segment| segment == ".." || segment.is_empty() || segment == ".")
+        || !raw.starts_with("xl/")
+    {
         return None;
     }
     Some(raw)
@@ -285,12 +300,14 @@ fn parse_sheet_xml(
     let mut saw_header = false;
     let mut max_width = 0usize;
 
-    for (row_idx, row_node) in sheet_data
-        .children()
-        .filter(|node| node.has_tag_name("row"))
-        .enumerate()
-    {
-        let display_row = row_idx + 1;
+    let mut prev_row = 0usize;
+    for row_node in sheet_data.children().filter(|node| node.has_tag_name("row")) {
+        let display_row = row_node
+            .attribute("r")
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .filter(|num| *num > 0)
+            .unwrap_or(prev_row + 1);
+        prev_row = display_row;
         let parsed = parse_row(row_node, display_row, shared_strings, date_styles, date_1904)?;
         max_width = max_width.max(parsed.len());
 
@@ -333,10 +350,10 @@ fn parse_row(
     let mut next_col = 0usize;
 
     for cell in row_node.children().filter(|node| node.has_tag_name("c")) {
-        let col_idx = cell
-            .attribute("r")
-            .and_then(parse_column_index)
-            .unwrap_or(next_col);
+        let col_idx = match cell.attribute("r").map(str::trim).filter(|r| !r.is_empty()) {
+            Some(reference) => parse_column_index(reference).ok_or(XlsxImportError::MalformedXml)?,
+            None => next_col,
+        };
         if col_idx >= MAX_FIELDS {
             return Err(XlsxImportError::TooManyFields {
                 row: display_row,
@@ -367,7 +384,8 @@ fn read_cell_value(
                 return Ok(String::new());
             };
             let idx = raw.trim().parse::<usize>().map_err(|_| XlsxImportError::MalformedXml)?;
-            Ok(shared_strings.get(idx).cloned().unwrap_or_default())
+            let value = shared_strings.get(idx).ok_or(XlsxImportError::MalformedXml)?;
+            Ok(value.clone())
         }
         "inlineStr" => Ok(cell
             .children()
@@ -408,11 +426,21 @@ fn read_cell_value(
 
 fn collect_text_elements(parent: Node<'_, '_>) -> String {
     let mut out = String::new();
-    for node in parent.descendants() {
-        if node.has_tag_name("t")
-            && let Some(text) = node.text()
-        {
-            out.push_str(text);
+    let mut stack: Vec<Node<'_, '_>> = parent.children().collect();
+    stack.reverse();
+    while let Some(node) = stack.pop() {
+        // Skip CJK phonetic guide (<rPh>) runs so ruby text is not appended to cell values.
+        if node.has_tag_name("rPh") {
+            continue;
+        }
+        if node.has_tag_name("t") {
+            if let Some(text) = node.text() {
+                out.push_str(text);
+            }
+            continue;
+        }
+        for child in node.children().rev() {
+            stack.push(child);
         }
     }
     out
@@ -450,14 +478,14 @@ fn is_builtin_date_fmt(id: u32) -> bool {
 fn format_code_is_date(code: &str) -> bool {
     let mut in_quotes = false;
     let mut in_brackets = false;
-    let mut escaped = false;
+    let mut skip_next = false;
     for ch in code.chars() {
-        if escaped {
-            escaped = false;
+        if skip_next {
+            skip_next = false;
             continue;
         }
         match ch {
-            '\\' => escaped = true,
+            '\\' | '_' | '*' => skip_next = true,
             '"' => in_quotes = !in_quotes,
             '[' if !in_quotes => in_brackets = true,
             ']' if !in_quotes => in_brackets = false,
@@ -500,10 +528,13 @@ pub fn format_excel_serial(serial: f64, date_1904: bool) -> Option<String> {
     }
     let secs = (frac * 86_400.0).round() as i64;
     let (extra_days, secs_in_day) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    let final_date = date.checked_add_signed(chrono::Duration::days(extra_days))?;
     let hours = secs_in_day / 3_600;
     let minutes = (secs_in_day % 3_600) / 60;
     let seconds = secs_in_day % 60;
+    if day_offset == 0 && extra_days == 0 {
+        return Some(format!("{hours:02}:{minutes:02}:{seconds:02}"));
+    }
+    let final_date = date.checked_add_signed(chrono::Duration::days(extra_days))?;
     Some(format!(
         "{}T{hours:02}:{minutes:02}:{seconds:02}",
         final_date.format("%Y-%m-%d")
@@ -657,6 +688,9 @@ mod tests {
         assert_eq!(format_excel_serial(60.0, false), None);
         assert_eq!(format_excel_serial(61.0, false).as_deref(), Some("1900-03-01"));
         assert_eq!(format_excel_serial(45658.5, false).as_deref(), Some("2025-01-01T12:00:00"));
+        assert_eq!(format_excel_serial(0.5, false).as_deref(), Some("12:00:00"));
         assert_eq!(format_excel_serial(-1.0, false), None);
+        assert!(!format_code_is_date("#,##0.00_m"));
+        assert!(format_code_is_date("yyyy-mm-dd"));
     }
 }

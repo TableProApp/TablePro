@@ -4,8 +4,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::CellInput;
 use tablepro_core::export::CsvDelimiter;
 use tablepro_core::import::{
-    CsvImportOptions, ImportColumn, MAX_PREVIEW_ROWS, XlsxImportError, XlsxImportOptions, list_xlsx_sheets,
-    plan_import, read_xlsx_sheet, row_to_cells, suggest_mapping,
+    CsvImportOptions, ImportColumn, MAX_PREVIEW_ROWS, MAX_XLSX_FILE_BYTES, XlsxImportError, XlsxImportOptions,
+    list_xlsx_sheets, plan_import, read_xlsx_sheet, row_to_cells, suggest_mapping,
 };
 use tablepro_core::meta::TableRef;
 use tablepro_core::WriteKind;
@@ -98,7 +98,7 @@ impl XlsxImport {
 
     pub async fn sheets(&self, path: String) -> Result<Vec<XlsxSheetRecord>, CoreError> {
         blocking(&self.tasks, move || {
-            let bytes = read_file(&path)?;
+            let bytes = read_file(&path, MAX_XLSX_FILE_BYTES)?;
             let sheets = list_xlsx_sheets(&bytes).map_err(read_error)?;
             Ok(sheets
                 .into_iter()
@@ -111,7 +111,7 @@ impl XlsxImport {
     pub async fn preview(&self, path: String, options: XlsxReadOptions) -> Result<CsvPreview, CoreError> {
         let options = XlsxImportOptions::from(options);
         blocking(&self.tasks, move || {
-            let bytes = read_file(&path)?;
+            let bytes = read_file(&path, MAX_XLSX_FILE_BYTES)?;
             let sheet = read_xlsx_sheet(&bytes, &options, Some(MAX_PREVIEW_ROWS)).map_err(read_error)?;
             Ok(CsvPreview {
                 headers: sheet.headers,
@@ -273,9 +273,12 @@ fn plan_file(
     dialect: &dyn SqlDialect,
     gate: SaveGate,
 ) -> Result<Result<Option<Planned>, CsvRowFault>, CoreError> {
-    let bytes = read_file(path)?;
+    let bytes = read_file(path, MAX_XLSX_FILE_BYTES)?;
     let sheet = read_xlsx_sheet(&bytes, options, None).map_err(read_error)?;
     drop(bytes);
+    if sheet.rows.is_empty() {
+        return Ok(Ok(None));
+    }
     let width = sheet.width();
     let mapping: Vec<Option<usize>> = mapping
         .iter()
@@ -286,9 +289,6 @@ fn plan_file(
             "import.mapping_invalid",
             format!("field {field} is past the file's {width} fields"),
         ));
-    }
-    if sheet.rows.is_empty() {
-        return Ok(Ok(None));
     }
     let csv_options = CsvImportOptions {
         delimiter: CsvDelimiter::Comma,
@@ -322,7 +322,7 @@ fn read_error(error: XlsxImportError) -> CoreError {
         XlsxImportError::NoSheets => "import.xlsx_no_sheets",
         XlsxImportError::SheetOutOfRange { .. } => "import.xlsx_sheet_out_of_range",
         XlsxImportError::MalformedXml | XlsxImportError::MissingSheet => "import.xlsx_malformed",
-        XlsxImportError::EntryTooLarge { .. } => "import.too_large",
+        XlsxImportError::EntryTooLarge { .. } | XlsxImportError::TotalSizeTooLarge { .. } => "import.too_large",
         XlsxImportError::TooManySharedStrings { .. } => "import.xlsx_too_many_strings",
         XlsxImportError::TooManyFields { .. } => "import.too_many_fields",
         XlsxImportError::TooManyRows { .. } => "import.xlsx_too_many_rows",

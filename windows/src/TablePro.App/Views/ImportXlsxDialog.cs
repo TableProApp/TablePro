@@ -143,6 +143,7 @@ internal static class ImportXlsxDialog
         private readonly InfoBar _message;
         private readonly ContentDialog _dialog;
         private readonly List<(ComboBox Fields, TextBlock Note)> _rows = [];
+        private readonly List<Task> _pending = [];
         private CsvImportCheck.Ready? _planned;
         private bool _filling;
 
@@ -168,10 +169,17 @@ internal static class ImportXlsxDialog
                 new CheckBox { Content = Strings.Get("ImportCsvHasHeader"), IsChecked = true },
                 "ImportXlsxHasHeader");
             _nullText = ImportCsvDialog.Named(
-                new TextBox { MinWidth = 120, PlaceholderText = Strings.Get("ImportCsvNullTextPlaceholder") },
+                new TextBox
+                {
+                    MinWidth = 120,
+                    IsSpellCheckEnabled = false,
+                    PlaceholderText = Strings.Get("ImportCsvNullTextPlaceholder"),
+                },
                 "ImportXlsxNullText",
                 Strings.Get("ImportCsvNullText"));
-            _summary = ImportCsvDialog.Named(new TextBlock { Style = ImportCsvDialog.Caption }, "ImportXlsxSummary");
+            _summary = ImportCsvDialog.Named(
+                new TextBlock { Style = ImportCsvDialog.Caption, TextWrapping = TextWrapping.Wrap },
+                "ImportXlsxSummary");
             _message = ImportCsvDialog.Named(
                 new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Error },
                 "ImportXlsxMessage");
@@ -193,14 +201,20 @@ internal static class ImportXlsxDialog
             nullField.Children.Add(_nullText);
             options.Children.Add(nullField);
 
-            var content = new StackPanel { Spacing = 10, MinWidth = 540 };
+            var content = new StackPanel { Spacing = 10 };
             content.Children.Add(ImportCsvDialog.Named(
-                new TextBlock { Text = Strings.Format("ImportCsvFile", _form.FileName), Style = ImportCsvDialog.Caption },
+                new TextBlock
+                {
+                    Text = Strings.Format("ImportCsvFile", _form.FileName),
+                    Style = ImportCsvDialog.Caption,
+                    TextWrapping = TextWrapping.Wrap,
+                },
                 "ImportXlsxFile"));
             content.Children.Add(options);
             content.Children.Add(_hasHeader);
             content.Children.Add(_summary);
             content.Children.Add(_message);
+            content.Children.Add(new TextBlock { Text = Strings.Get("ImportCsvColumns"), Style = ImportCsvDialog.Caption });
             content.Children.Add(ImportCsvDialog.Named(
                 new ScrollViewer { Content = list, MaxHeight = MappingHeight },
                 "ImportXlsxMapping",
@@ -231,8 +245,9 @@ internal static class ImportXlsxDialog
 
         public async Task<CsvImportCheck.Ready?> ShowAsync(FrameworkElement owner)
         {
-            await WindowDialogs.ShowAsync(_dialog, owner).ConfigureAwait(true);
-            return _planned;
+            var result = await WindowDialogs.ShowAsync(_dialog, owner).ConfigureAwait(true);
+            await Task.WhenAll(_pending).ConfigureAwait(true);
+            return result == ContentDialogResult.Primary ? _planned : null;
         }
 
         private XlsxOptions CurrentOptions => new(
@@ -287,7 +302,8 @@ internal static class ImportXlsxDialog
             var read = _form.Read(CsvDelimiter.Comma, _hasHeader.IsChecked == true);
             _message.IsOpen = false;
             Redraw();
-            _ = ReadAsync(read, CurrentOptions);
+            _pending.RemoveAll(task => task.IsCompleted);
+            _pending.Add(ReadAsync(read, CurrentOptions));
         }
 
         private async Task ReadAsync(int read, XlsxOptions options)
@@ -366,7 +382,9 @@ internal static class ImportXlsxDialog
             var deferral = args.GetDeferral();
             try
             {
-                args.Cancel = !await PlanAsync().ConfigureAwait(true);
+                var planning = PlanAsync();
+                _pending.Add(planning);
+                args.Cancel = !await planning.ConfigureAwait(true);
             }
             finally
             {
@@ -419,6 +437,7 @@ internal static class ImportXlsxDialog
         private void ShowMessage(string text)
         {
             _message.Message = text;
+            AutomationProperties.SetName(_message, text);
             _message.IsOpen = false;
             _message.IsOpen = true;
         }
