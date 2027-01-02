@@ -242,6 +242,10 @@ async fn a_role_that_may_only_read_its_keyspace_connects_and_reads<S: Server>() 
         .await
         .expect("the tables");
 
+    let scope = ObjectScope::Schema(KEYSPACE.to_owned());
+    let complete = connection.lists_every_table(&scope, within(CALL)).await;
+
+    assert!(complete.expect("an answer"));
     assert!(schemas.iter().any(|schema| schema.name == KEYSPACE), "{schemas:?}");
     assert!(objects.iter().any(|object| object.name == "notes"), "{objects:?}");
     assert_eq!(

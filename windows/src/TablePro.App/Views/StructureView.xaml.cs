@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
@@ -67,6 +68,8 @@ public sealed partial class StructureView : UserControl
         // The rows are held here, so a header click sorts them here, as the macOS structure grid sorts.
         StructureGrid.SortRequested += (_, sort) => ShowRows(sort);
         DisplaySettings.Follow(StructureGrid);
+        DisplaySettings.FollowKeys(this, () => ToolTipService.SetToolTip(
+            RefreshButton, DisplaySettings.Tip(AutomationProperties.GetName(RefreshButton), "refresh")));
     }
 
     private enum Section
@@ -387,8 +390,13 @@ public sealed partial class StructureView : UserControl
     }
 
     // A draft is saved or dropped first, as the user says, and the table is then read again as the server defines it now.
-    private async void OnRefresh(object sender, RoutedEventArgs e)
+    internal async Task RefreshAsync()
     {
+        if (!RefreshButton.IsEnabled)
+        {
+            return;
+        }
+
         if (Designer?.Design is { } design && !await design.RefreshAsync().ConfigureAwait(true))
         {
             return;
@@ -396,6 +404,8 @@ public sealed partial class StructureView : UserControl
 
         await LoadAsync(refresh: true).ConfigureAwait(true);
     }
+
+    private async void OnRefresh(object sender, RoutedEventArgs e) => await RefreshAsync().ConfigureAwait(true);
 
     private async void OnRetry(object sender, RoutedEventArgs e) =>
         await LoadAsync(refresh: true).ConfigureAwait(true);

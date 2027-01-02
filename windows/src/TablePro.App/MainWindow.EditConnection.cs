@@ -113,6 +113,11 @@ public sealed partial class MainWindow
         DropSpare();
         foreach (var each in allowing is null ? [] : OpenedAlone(result.Saved, allowing))
         {
+            if (result.Saved.Id is { } saved)
+            {
+                _workbench.TableMemories.Become(each.Origin, saved);
+            }
+
             each.Become(result.Saved);
             SessionChanged();
         }

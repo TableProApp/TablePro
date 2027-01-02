@@ -124,6 +124,30 @@ pub(crate) async fn data_centers(link: &CqlLink) -> Result<Vec<String>, DriverEr
     Ok(centres.into_iter().collect())
 }
 
+/// Cassandra and ScyllaDB show the whole of `system_schema` to every
+/// role. DataStax Enterprise can filter it, and Amazon Keyspaces, which
+/// has a partitioner of its own, goes by its own rights.
+pub(crate) async fn lists_every_table(link: &CqlLink) -> Result<bool, DriverError> {
+    let rows = link
+        .catalogue("SELECT partitioner FROM system.local", ())
+        .await?
+        .into_rows_result()
+        .map_err(rows_error)?;
+    let (partitioner,) = rows.single_row::<(String,)>().map_err(rows_error)?;
+    let enterprise = link
+        .catalogue(
+            "SELECT column_name FROM system_schema.columns \
+             WHERE keyspace_name = 'system' AND table_name = 'local' AND column_name = 'dse_version'",
+            (),
+        )
+        .await?
+        .into_rows_result()
+        .map_err(rows_error)?
+        .rows_num()
+        > 0;
+    Ok(partitioner.starts_with("org.apache.cassandra.dht.") && !enterprise)
+}
+
 /// Tables, then materialized views. ScyllaDB keeps each secondary index
 /// as a view named after it, which is the index's and not listed, and a
 /// table's lightweight transaction state in a `<table>$paxos` table, a

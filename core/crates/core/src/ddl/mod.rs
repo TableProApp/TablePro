@@ -127,7 +127,7 @@ pub use pending_structure::{PendingStructure, SaveBlocker};
 pub use permission::Permission;
 pub use primary_key_change::PrimaryKeyChange;
 pub use primary_key_constraint::PrimaryKeyConstraint;
-pub(crate) use rebuild_script::{script_statements, sync_statements};
+pub(crate) use rebuild_script::{is_noted, script_statements, step_statements, sync_statements};
 pub use referential_action::ReferentialAction;
 pub use refusal_reason::RefusalReason;
 pub use schema_draft::{DropSchemaOptions, SchemaDraft};

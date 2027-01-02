@@ -88,6 +88,22 @@ pub(crate) fn objects(
         .collect()
 }
 
+// A login sees all of its own tables, and another schema's only as far as a privilege reaches.
+pub(crate) fn lists_every_table(
+    session: &Session<'_>,
+    server: &Server,
+    scope: &ObjectScope,
+) -> Result<bool, DriverError> {
+    const SEES_ALL_SQL: &str = "SELECT 'Y' FROM sys.dual WHERE SYS_CONTEXT('USERENV', 'CURRENT_USER') = :1 \
+        OR EXISTS (SELECT 1 FROM sys.session_privs WHERE privilege IN ('SELECT ANY TABLE', 'READ ANY TABLE'))";
+    let owner = match scope {
+        ObjectScope::DefaultSchema => server.schema.as_str(),
+        ObjectScope::Schema(schema) => schema.as_str(),
+        ObjectScope::AllSchemas => "",
+    };
+    Ok(!session.rows(SEES_ALL_SQL, &[text(owner)])?.is_empty())
+}
+
 pub(crate) fn object_definition(
     session: &Session<'_>,
     server: &Server,

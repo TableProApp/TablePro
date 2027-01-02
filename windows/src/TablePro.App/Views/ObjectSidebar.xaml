@@ -34,6 +34,15 @@
             </Grid>
         </DropDownButton>
 
+        <!-- Keeps the path's line while it's empty, or the first click would push the tree down and a second hit another row. -->
+        <TextBlock
+            Grid.Row="1"
+            MinHeight="26"
+            Margin="8,4,8,0"
+            Padding="0,3"
+            AutomationProperties.AccessibilityView="Raw"
+            Text="&#x00A0;" />
+
         <BreadcrumbBar
             x:Name="ObjectBreadcrumb"
             Grid.Row="1"
@@ -113,14 +122,14 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
-                                <SymbolIcon Symbol="{x:Bind Icon}" />
+                                <SymbolIcon Symbol="{x:Bind Icon, Mode=OneWay}" />
                             </Viewbox>
                             <!-- One text, so the detail is cut before the name. A line break between the runs would show as a space. -->
                             <TextBlock
                                 Grid.Column="1"
                                 local:CutText.Tip="{x:Bind AccessibleName, Mode=OneWay}"
                                 TextTrimming="CharacterEllipsis"
-                                VerticalAlignment="Center"><Run Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" /><Run Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind DetailAfterTitle}" /></TextBlock>
+                                VerticalAlignment="Center"><Run Text="{x:Bind Title, Mode=OneWay}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" /><Run Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind DetailAfterTitle, Mode=OneWay}" /></TextBlock>
                             <FontIcon
                                 Grid.Column="2"
                                 FontSize="12"

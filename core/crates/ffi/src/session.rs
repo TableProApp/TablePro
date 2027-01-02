@@ -628,6 +628,11 @@ impl DatabaseSession {
         safe_mode_gate::gate(&sql, self.session.grammar(), self.session.safe_mode())
     }
 
+    // Whether running `sql` can change what the catalog lists. A COMMIT counts, since it may publish DDL run before it.
+    pub fn changes_catalog(&self, sql: String) -> bool {
+        tablepro_core::sql_syntax::changes_catalog(&sql, self.session.grammar())
+    }
+
     /// The plans the connected server gives, in menu order. Empty for an
     /// engine without query-plan support.
     pub fn explain_variants(&self) -> Vec<ExplainVariantInfo> {

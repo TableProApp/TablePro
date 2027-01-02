@@ -431,6 +431,8 @@ pub async fn a_schema_sync_undoes_drift<E: ConformanceDdlEngine>(engine: E) -> R
             schema: parent.schema.as_deref(),
             tables,
             unreadable: &[],
+            other_kinds: &[],
+            complete: true,
         };
         diff_schemas(side(&source), side(target), &SchemaDiffOptions::default(), ddl)
     };

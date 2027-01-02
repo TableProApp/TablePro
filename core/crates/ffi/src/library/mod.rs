@@ -23,7 +23,7 @@ mod secrets;
 mod ssh;
 
 pub(crate) use form::{apply, blank, library_icon, refuse_moved_file, stored_tls, tls_config};
-pub(crate) use secrets::keep_proved_secrets;
+pub(crate) use secrets::{deleting, keep_proved_secrets};
 pub(crate) use ssh::{saved_ssh, ssh_settings, stored_ssh};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -540,6 +540,17 @@ impl ConnectionLibrary {
             Ok(())
         })
         .await
+    }
+
+    // The app let go of what it keeps for `LibraryContents::deleted_elsewhere`. `over` is the digest it vouched for, and the
+    // call fails over any other file; None from a host that tags nothing. A connection whose secrets the system's store
+    // refused to delete stays listed, so the app tries again.
+    pub async fn forget_deleted_elsewhere(&self, ids: Vec<String>, over: Option<String>) -> Result<(), CoreError> {
+        let ids = parse_ids(&ids)?;
+        let delete = self.secret_deleter();
+        let _held = self.hold_writes().await;
+        self.blocking(move |store| Ok(store.forget_deleted_elsewhere_blocking(&ids, over.as_deref(), delete)?))
+            .await
     }
 
     pub async fn set_favorite(&self, id: String, favorite: bool) -> Result<(), CoreError> {

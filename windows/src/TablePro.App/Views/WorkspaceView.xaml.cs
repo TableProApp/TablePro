@@ -282,6 +282,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         _share = share;
         _session = share.Session;
+        Host?.OpenSessionsChanged();
         _database.Connect(share.Session.Layout, share.Session.Database);
         if (restore is not null && !adopted)
         {
@@ -434,6 +435,7 @@ public sealed partial class WorkspaceView : UserControl
         // A pending individual close must not create a replacement while disconnect is awaiting it.
         _share = null;
         _session = null;
+        Host?.OpenSessionsChanged();
         SidePane.SetSession(null);
         Sidebar.EndSession();
         _database.Disconnect();
@@ -474,7 +476,8 @@ public sealed partial class WorkspaceView : UserControl
         bool rolledBack = false,
         SessionTab? restored = null,
         SqlFileRead? onDisk = null,
-        TeamQueryOrigin? teamQuery = null)
+        TeamQueryOrigin? teamQuery = null,
+        bool stopsAtError = false)
     {
         if (_share is null)
         {
@@ -497,7 +500,8 @@ public sealed partial class WorkspaceView : UserControl
                 restored?.FoldedLines,
                 restored?.CustomTitle,
                 restored?.WrapText,
-                teamQuery ?? restored?.TeamQuery),
+                teamQuery ?? restored?.TeamQuery,
+                stopsAtError || restored?.StopsAtError == true),
             Symbol.Document,
             index);
     }
@@ -570,7 +574,7 @@ public sealed partial class WorkspaceView : UserControl
 
     // Per connection and the database it is in, as macOS keys a table's filter.
     private ITableFilters TableFilters =>
-        _workbench.TableFilters.For(FilterConnection, _session?.Database);
+        _workbench.TableFilters.For(() => FilterConnection, _session?.Database);
 
     private string FilterConnection => _connection.TeamRow is { } row
         ? TableFilterMemory.ConnectionKey(row)
@@ -601,9 +605,9 @@ public sealed partial class WorkspaceView : UserControl
         // Its first page is read when the tab first shows, so a restored session reads only the tab it shows.
         var table = new TableTabView(
             _workbench, _share, TabContext, schema, name, kind, restore, TableFilters,
-            _workbench.ColumnLayouts.For(FilterConnection, _session?.Database),
-            _workbench.HighlightRules.For(FilterConnection, _session?.Database),
-            _workbench.FilterPresets.For(FilterConnection, _session?.Database));
+            _workbench.ColumnLayouts.For(() => FilterConnection, _session?.Database),
+            _workbench.HighlightRules.For(() => FilterConnection, _session?.Database),
+            _workbench.FilterPresets.For(() => FilterConnection, _session?.Database));
         AddTab(table, ObjectNode.IconOf(kind), index);
         return table;
     }
@@ -728,6 +732,9 @@ public sealed partial class WorkspaceView : UserControl
                 break;
             case { Kind: TabKind.Diagram }:
                 AddDiagram(tab.Schema, tab.DiagramPlaces, index);
+                break;
+            case { Kind: TabKind.Compare }:
+                AddCompare(index);
                 break;
             case { Kind: TabKind.Terminal }:
                 // A terminal's program ended with the tab, so a reconnect does not start another.
@@ -1084,7 +1091,14 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        await Sidebar.RefreshAsync().ConfigureAwait(true);
+        // The tree does not wait for the answer about a table's unsaved changes.
+        var tree = Sidebar.RefreshAsync();
+        if (ActiveTab is TableTabView table)
+        {
+            await table.RefreshShownAsync().ConfigureAwait(true);
+        }
+
+        await tree.ConfigureAwait(true);
     }
 
     // Vim's :q closes the tab it was typed in; the tab commands select as VimCommandLine.TargetTab reads them.
@@ -1230,6 +1244,7 @@ public sealed partial class WorkspaceView : UserControl
             query.OpenFilesRequested += OnOpenFilesRequested;
             query.FileSaved += OnFileSaved;
             query.RunEnded += OnRunEnded;
+            query.CatalogChanged += OnCatalogChanged;
             query.TabCount = () => _tabManager.Count;
             query.TabCommandRequested += OnTabCommandRequested;
             AttachAssistant(query);
@@ -1241,6 +1256,16 @@ public sealed partial class WorkspaceView : UserControl
         else if (_tabManager.ContentOf(item) is TerminalTabView terminal)
         {
             terminal.NotificationSent += OnTerminalNotification;
+        }
+        else if (_tabManager.ContentOf(item) is CompareTabView compare)
+        {
+            compare.Sources = CompareSources;
+            compare.OpenInEditorRequested += OnCompareScript;
+        }
+        else if (_tabManager.ContentOf(item) is DiagramTabView diagram)
+        {
+            diagram.OpenTableRequested += OnDiagramOpenTable;
+            diagram.ShowStructureRequested += OnDiagramShowStructure;
         }
     }
 
@@ -1297,6 +1322,7 @@ public sealed partial class WorkspaceView : UserControl
             query.OpenFilesRequested -= OnOpenFilesRequested;
             query.FileSaved -= OnFileSaved;
             query.RunEnded -= OnRunEnded;
+            query.CatalogChanged -= OnCatalogChanged;
             query.TabCount = static () => 0;
             query.TabCommandRequested -= OnTabCommandRequested;
             query.KeepsQuery = null;
@@ -1309,6 +1335,16 @@ public sealed partial class WorkspaceView : UserControl
         else if (view is TerminalTabView terminal)
         {
             terminal.NotificationSent -= OnTerminalNotification;
+        }
+        else if (view is CompareTabView compare)
+        {
+            compare.Sources = static () => [];
+            compare.OpenInEditorRequested -= OnCompareScript;
+        }
+        else if (view is DiagramTabView diagram)
+        {
+            diagram.OpenTableRequested -= OnDiagramOpenTable;
+            diagram.ShowStructureRequested -= OnDiagramShowStructure;
         }
 
         // TabManager raises this before the tab leaves the strip; native tear-out cannot drop back into an empty primary strip.

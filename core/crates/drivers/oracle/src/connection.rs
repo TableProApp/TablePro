@@ -295,6 +295,20 @@ impl Connection for OracleConnection {
         .await
     }
 
+    async fn lists_every_table(&self, scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        let scope = scope.clone();
+        self.read(options, move |session, server| {
+            catalog::lists_every_table(session, server, &scope)
+        })
+        .await
+    }
+
+    async fn hides_parts_of(&self, table: &TableRef, options: CallOptions) -> Result<bool, DriverError> {
+        let relation = self.server.relation(table);
+        self.read(options, move |session, _| catalog::hides_parts_of(session, &relation))
+            .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

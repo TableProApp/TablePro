@@ -2,8 +2,8 @@ use tablepro_core::column::{ColumnInfo, SqlExpression};
 use tablepro_core::ddl::{
     self as catalog, ColumnAttributes, ColumnDefinition, DatabaseDraft, DdlOperation, DraftType, DropDatabaseOptions,
     DropSchemaOptions, GeneratedColumn, IdentityStyle, InboundForeignKey, Permission, PrimaryKeyConstraint,
-    RecreatedObject, ReferentialAction, RefusalReason, SchemaDraft, SchemaObjectSource, TableRebuild, TableSource,
-    diff_table,
+    RecreatedObject, ReferentialAction, RefusalReason, SchemaDraft, SchemaObjectSource, ScriptGuard, TableRebuild,
+    TableSource, diff_table,
 };
 use tablepro_core::meta::IndexKey;
 use tablepro_core::value::Value;
@@ -1598,4 +1598,5 @@ fn d1_offers_and_plans_no_rebuild() {
         Permission::Refused(RefusalReason::EngineUnsupported)
     );
     assert!(!d1.table_capabilities(&orders).add_foreign_key);
+    assert_eq!(d1.script_guard(), ScriptGuard::StatementsAlone);
 }

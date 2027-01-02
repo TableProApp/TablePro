@@ -2,6 +2,7 @@
 // its listener, the callbacks the apps implement, and Team Library.
 
 mod cloudkit;
+mod deleted_secrets;
 mod events;
 mod fingerprint_code;
 mod history;

@@ -48,6 +48,28 @@ public sealed class TabRecoveryTests
         Assert.Equal<string?>(["r9c0", "r2c0", "r0c0", null], kept.Rows.Select(row => row.Key?["ArtistId"].Text));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheNoticeOfRestoredChangesEndsWithThem(bool save)
+    {
+        var tab = Restored(new SavedEdits { Rows = [new SavedRowEdit { Key = Key("r2c0"), Cells = Name("Grace") }] });
+        await tab.ShowAsync();
+        tab.CommitEdit(0, 1, "changed");
+        Assert.Equal([(1, 0, false)], _view.Recovered);
+
+        if (save)
+        {
+            Assert.True(await tab.SaveAsync());
+        }
+        else
+        {
+            tab.Edits!.Discard();
+        }
+
+        Assert.Equal([(1, 0, false), (0, 0, false)], _view.Recovered);
+    }
+
     [Fact]
     public async Task ARestoreDropsRecoveredChangesNoPageHasTaken()
     {

@@ -26,11 +26,8 @@ public sealed partial class ShellTests
             () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("2 statements ran", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
-        // F5 reads the tree again with the folder counting the new table; a folder it closes is opened again.
-        app.Chord(
-            () => tree.FindFirstDescendant(condition => condition.ByName("Tables, 12")) is not null,
-            VirtualKeyShort.F5);
-        app.FindByName("Tables, 12", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        // The run lists the tables again, and the folder stays open.
+        app.FindByName("Tables, 12", tree);
         app.Click(app.FindByName("flags", tree), () => app.TryFind("TableStatus") is not null);
         AppSession.WaitForText(
             app.Find("TableStatus"),

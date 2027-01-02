@@ -97,9 +97,6 @@ public sealed partial class ShellTests
             () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Done", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
-        app.Chord(
-            () => tree.FindFirstDescendant(condition => condition.ByName("Views, 1")) is not null,
-            VirtualKeyShort.F5);
         app.FindByName("Views, 1", tree).Patterns.ExpandCollapse.Pattern.Expand();
         app.RightClick(app.FindByName("RockTracks", tree), () => app.TryFindMenuItem("Drop...") is not null);
         app.Click(app.FindMenuItem("Drop..."), () => app.TryFind("CatalogStatements") is not null);

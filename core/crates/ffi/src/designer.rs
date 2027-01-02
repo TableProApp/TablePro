@@ -120,9 +120,13 @@ pub struct TableDraftInput {
     pub options: Option<TableOptionsInput>,
 }
 
-// A part of the save that loses data or drops something it has to make again, named before it runs.
+// A part of a save, or of a schema compare's script, that loses data or drops something it has to make again, named before it runs.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum DestructiveChangeTag {
+    // Only a schema compare's script drops a table.
+    DropTable {
+        table: String,
+    },
     // The rows are copied into a new table and the old one dropped. `recreated` names the objects made again.
     RebuildTable {
         recreated: Vec<String>,
@@ -347,17 +351,7 @@ impl DatabaseSession {
         let session = self.session().clone();
         let tasks = self.tasks().clone();
         let cancel = token(cancel);
-        let ddl_writes = crate::drivers::registry()
-            .iter()
-            .find(|driver| driver.id() == session.metadata().driver_id)
-            .map_or(WriteAtomicity::StatementByStatement, |driver| {
-                driver.capabilities().ddl_writes
-            });
-        // The server knows better where a product answers another one's driver, as CockroachDB does PostgreSQL's.
-        let ddl_writes = session
-            .current_dialect()
-            .and_then(|dialect| Some(dialect.ddl()?.ddl_writes(ddl_writes)))
-            .unwrap_or(ddl_writes);
+        let ddl_writes = session_ddl_writes(&session);
         on_runtime(self.tasks(), async move {
             let original = match table {
                 Some(table) => {
@@ -1084,8 +1078,23 @@ fn default_problem_tag(refusal: &DefaultRefusal) -> SyntaxProblemTag {
     }
 }
 
-fn destructive_tag(change: &DestructiveChange) -> DestructiveChangeTag {
+pub(crate) fn session_ddl_writes(session: &Session) -> WriteAtomicity {
+    let ddl_writes = crate::drivers::registry()
+        .iter()
+        .find(|driver| driver.id() == session.metadata().driver_id)
+        .map_or(WriteAtomicity::StatementByStatement, |driver| {
+            driver.capabilities().ddl_writes
+        });
+    // The server knows better where a product answers another one's driver, as CockroachDB does PostgreSQL's.
+    session
+        .current_dialect()
+        .and_then(|dialect| Some(dialect.ddl()?.ddl_writes(ddl_writes)))
+        .unwrap_or(ddl_writes)
+}
+
+pub(crate) fn destructive_tag(change: &DestructiveChange) -> DestructiveChangeTag {
     match change {
+        DestructiveChange::DropTable { table } => DestructiveChangeTag::DropTable { table: table.clone() },
         DestructiveChange::RebuildTable(rebuild) => DestructiveChangeTag::RebuildTable {
             recreated: rebuild.recreated.iter().map(|object| object.name.clone()).collect(),
             renumbers_rowids: rebuild.renumbers_rowids,

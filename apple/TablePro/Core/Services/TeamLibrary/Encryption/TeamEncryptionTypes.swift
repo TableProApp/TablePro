@@ -77,6 +77,16 @@ internal struct TeamEncryptionStatus: Equatable, Sendable {
         state?.isOn ?? false
     }
 
+    // The team may hold items this Mac can't open now, so a missing one says nothing.
+    var mayMissItems: Bool {
+        guard waitingItems == 0 else { return true }
+        switch access {
+        case .ready, .rotationDue, .rotationBlocked: return false
+        case nil: return isOn
+        default: return true
+        }
+    }
+
     // The server's word alone doesn't make a team end-to-end encrypted.
     var hasItemsInTheClear: Bool {
         state == .sealed && waitingItems > 0

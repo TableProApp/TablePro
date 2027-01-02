@@ -368,6 +368,10 @@ internal sealed class FakeSession : ITabSession
         return Verdict;
     }
 
+    public Func<string, bool> Changes { get; set; } = _ => false;
+
+    public bool ChangesCatalog(string sql) => Changes(sql);
+
     public Range? StatementAt(string sql, int caret) => Statement(sql, caret);
 
     // The default plans the whole text as one batch, as a single statement plans.
@@ -827,6 +831,12 @@ internal sealed class FakeQueryView : IQueryTabView
     public void ShowErrorPosition(int offset) => Shown.Add($"error at {offset}");
 
     public void ShowRefused() => Shown.Add("refused");
+
+    public void ShowScriptNeedsNoTransaction() => Shown.Add("transaction open");
+
+    public void ShowScriptUndone() => Shown.Add("script undone");
+
+    public void ShowScriptNotUndone() => Shown.Add("script not undone");
 
     public void ShowSessionLost(SessionLoss loss) => Shown.Add("stopped, lost " + Words(loss));
 

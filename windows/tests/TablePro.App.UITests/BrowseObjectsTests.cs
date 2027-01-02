@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 
@@ -27,10 +28,7 @@ public sealed partial class ShellTests
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
 
-        // F5 reads the tree again, which now has a Triggers folder holding the one trigger.
-        app.Chord(
-            () => tree.FindFirstDescendant(condition => condition.ByName("Triggers, 1")) is not null,
-            VirtualKeyShort.F5);
+        // The run lists the objects again, which now have a Triggers folder holding the one trigger.
         app.FindByName("Triggers, 1", tree).Patterns.ExpandCollapse.Pattern.Expand();
         app.Click(app.FindByName("track_renamed", tree), () => app.TryFind("DefinitionText") is { IsOffscreen: false });
 
@@ -49,6 +47,100 @@ public sealed partial class ShellTests
         // Open in editor puts the text in a new query tab.
         app.Find("OpenInEditorButton").AsButton().Invoke();
         Assert.Contains("CREATE TRIGGER", AppSession.EditorText(app.FindEditor("Query 2")), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ATableMadeInTheEditorShowsWhileOpenedRowsAndThePickedOneStay(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.OpenSampleFromHelp();
+        var tree = app.Find("ObjectTree");
+        app.FindByName("Album", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        app.FindByNamePrefix("Columns,", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        app.FindByNamePrefix("AlbumId, INTEGER", tree);
+        app.FindByNamePrefix("Indexes,", tree).Patterns.SelectionItem.Pattern.Select();
+
+        app.TypeInto("Query 1", "CREATE TABLE mixes (id INTEGER PRIMARY KEY)");
+        app.Chord(
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Done", StringComparison.Ordinal),
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.ENTER);
+
+        app.FindByName("Tables, 12", tree);
+        app.FindByNamePrefix("AlbumId, INTEGER", tree);
+        Assert.True(Retry.WhileFalse(
+            () => app.FindByNamePrefix("Indexes,", tree).Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true,
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+        app.Screenshot("452-tree-after-create-table");
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheFirstTableOpenedLeavesTheTreeWhereItIs(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.OpenSampleFromHelp();
+        var tree = app.Find("ObjectTree");
+        var before = app.FindByName("Artist", tree).BoundingRectangle;
+        app.Click(app.FindByName("Artist", tree), () => app.TryFind("TableStatus") is not null);
+        app.FindByName("Artist", app.Find("ObjectBreadcrumb"));
+
+        Assert.InRange(app.FindByName("Artist", tree).BoundingRectangle.Top, before.Top - 1, before.Top + 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void F5InTheTreeKeepsTheFocusTheOpenedRowsAndThePickedOne(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.OpenSampleFromHelp();
+        var tree = app.Find("ObjectTree");
+        app.FindByName("Album", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        app.FindByNamePrefix("Columns,", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        var column = app.FindByNamePrefix("AlbumId, INTEGER", tree);
+        column.Patterns.SelectionItem.Pattern.Select();
+        column.Focus();
+
+        // Nothing on screen says when a refresh is through, so the row is watched for longer than one takes.
+        for (var press = 0; press < 3; press++)
+        {
+            Keyboard.Type(VirtualKeyShort.F5);
+            Assert.False(Retry.WhileTrue(
+                () => AppSession.Holds(() => app.FindByNamePrefix("AlbumId, INTEGER", tree) is var row
+                    && row.Properties.HasKeyboardFocus.Value
+                    && row.Patterns.SelectionItem.Pattern.IsSelected.Value),
+                TimeSpan.FromSeconds(2),
+                throwOnTimeout: false).Success);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void F5ReadsTheRowsOfATableTabAgain(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.OpenSampleFromHelp();
+        var tree = app.Find("ObjectTree");
+        app.Click(app.FindByName("Genre", tree), () => app.TryFind("TableStatus") is not null);
+        AppSession.WaitForText(app.Find("TableStatus"), value => value.StartsWith("Rows: 25 ", StringComparison.Ordinal));
+
+        WaitForTab(app.Find("Tabs"), "Query 1").Patterns.SelectionItem.Pattern.Select();
+        app.TypeInto("Query 1", "INSERT INTO Genre (Name) VALUES ('Ambient')");
+        app.Chord(
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Done", StringComparison.Ordinal),
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.ENTER);
+
+        WaitForTab(app.Find("Tabs"), "Genre").Patterns.SelectionItem.Pattern.Select();
+        app.Chord(
+            () => AppSession.TextOf(app.Find("TableStatus")).StartsWith("Rows: 26 ", StringComparison.Ordinal),
+            VirtualKeyShort.F5);
     }
 
     [Theory]

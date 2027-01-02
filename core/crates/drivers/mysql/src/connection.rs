@@ -315,6 +315,29 @@ impl Connection for MysqlConnection {
         .await
     }
 
+    async fn lists_every_table(&self, scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        let scope = scope.clone();
+        self.read(
+            options,
+            read_op(move |connection, flavour| {
+                Box::pin(async move { metadata::lists_every_table(connection, flavour, &scope).await })
+            }),
+        )
+        .await
+    }
+
+    async fn hides_parts_of(&self, table: &TableRef, options: CallOptions) -> Result<bool, DriverError> {
+        let table = table.clone();
+        let dialect = *self.dialect;
+        self.read(
+            options,
+            read_op(move |connection, _| {
+                Box::pin(async move { metadata::hides_parts_of(connection, &dialect, &table).await })
+            }),
+        )
+        .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,
@@ -360,10 +383,11 @@ impl Connection for MysqlConnection {
         options: CallOptions,
     ) -> Result<Vec<ForeignKeyInfo>, DriverError> {
         let table = table.clone();
+        let dialect = *self.dialect;
         self.read(
             options,
-            read_op(move |connection, flavour| {
-                Box::pin(async move { metadata::fetch_foreign_keys(connection, flavour, &table).await })
+            read_op(move |connection, _| {
+                Box::pin(async move { metadata::fetch_foreign_keys(connection, &dialect, &table).await })
             }),
         )
         .await
