@@ -715,7 +715,7 @@ async fn a_login_that_misses_tables_says_so() {
     setup(
         connection.as_ref(),
         &[
-            "CREATE TABLE dbo.seen (id int)",
+            "CREATE TABLE dbo.seen (id int, state int)",
             "CREATE TABLE dbo.hidden (id int)",
             "CREATE TABLE dbo.narrow (id int, secret int)",
             "CREATE SCHEMA other",
@@ -724,6 +724,9 @@ async fn a_login_that_misses_tables_says_so() {
             "CREATE TABLE other.filtered (id int, INDEX few (id) WHERE id > 0)",
             "CREATE TABLE dbo.parents (id int PRIMARY KEY)",
             "CREATE TABLE other.pointing (id int REFERENCES dbo.parents (id))",
+            "CREATE TABLE other.bound (id int, state int)",
+            "CREATE DEFAULT other.one AS 1",
+            "EXEC sp_bindefault N'other.one', N'other.bound.state'",
         ],
     )
     .await;
@@ -733,6 +736,7 @@ async fn a_login_that_misses_tables_says_so() {
         "CREATE USER partly FOR LOGIN partly",
         "GRANT SELECT ON dbo.seen TO partly",
         "GRANT SELECT (id) ON dbo.narrow TO partly",
+        "DENY SELECT (id) ON dbo.seen TO partly",
         "GRANT SELECT ON SCHEMA::other TO partly",
     ] {
         run_ok(admin.as_ref(), sql).await;
@@ -772,16 +776,30 @@ async fn a_login_that_misses_tables_says_so() {
         hides.expect("an answer")
     };
     assert!(!hides("dbo", "seen").await);
-    let narrow = TableRef::new(Some("dbo".to_owned()), "narrow");
-    let columns = partly.fetch_columns(&narrow, within(CALL)).await.expect("the columns");
-    assert!(columns.len() == 2 || hides("dbo", "narrow").await, "{columns:?}");
+    let sees_both_columns = async |name: &str| {
+        let table = TableRef::new(Some("dbo".to_owned()), name);
+        let columns = partly.fetch_columns(&table, within(CALL)).await;
+        columns.expect("the columns").len() == 2
+    };
+    for table in ["narrow", "seen"] {
+        assert!(sees_both_columns(table).await, "{table}");
+    }
     for table in ["stated", "computed", "filtered", "pointing"] {
         assert!(hides("other", table).await, "{table}");
     }
 
     run_ok(admin.as_ref(), "GRANT VIEW DEFINITION TO partly").await;
-    for table in ["stated", "computed", "filtered", "pointing"] {
+    for table in ["stated", "computed", "filtered", "pointing", "bound"] {
         assert!(!hides("other", table).await, "{table}");
+    }
+    for sql in [
+        "DENY SELECT (secret) ON dbo.narrow TO partly",
+        "DENY SELECT, ALTER ON dbo.seen TO partly",
+    ] {
+        run_ok(admin.as_ref(), sql).await;
+    }
+    for table in ["narrow", "seen"] {
+        assert!(sees_both_columns(table).await, "{table}");
     }
     assert_eq!(tables().await.len(), 4);
     assert!(complete(partly.as_ref()).await);

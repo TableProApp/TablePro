@@ -5,8 +5,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::keyspace::{KeyListing, KeyPage};
 use tablepro_core::meta::{ObjectDefinition, ObjectInfo, RowIdentity, SchemaInfo, TableEstimate, TableStorage};
 use tablepro_core::{
-    ColumnInfo, CommitResolution, ConnectionWarning, EditorSession, ForeignKeyInfo, IndexInfo, QueryResult,
-    ResultEvent, ServerInfo, WriteReport,
+    ColumnInfo, CommitResolution, ConnectionWarning, DriverError, EditorSession, ForeignKeyInfo, IndexInfo,
+    QueryResult, ResultEvent, ServerInfo, WriteReport,
 };
 
 use crate::{CloseBehaviour, FakeDialect, FakeReply, Replies, StreamEnd};

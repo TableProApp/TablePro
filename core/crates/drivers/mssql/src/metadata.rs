@@ -285,13 +285,16 @@ pub(crate) async fn lists_every_table(client: &mut MssqlClient, watch: &Watch) -
 
 /// Without VIEW DEFINITION on the table, the text of a default, a
 /// computed column and an index's filter reads NULL. A key to a table
-/// the login can't see is not listed.
+/// the login can't see is not listed. A default bound with
+/// `sp_bindefault` belongs to no table and is no constraint.
 const HIDES_PARTS_SQL: &str = "\
 SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.columns c
                          LEFT JOIN sys.default_constraints d ON d.object_id = c.default_object_id
                          LEFT JOIN sys.computed_columns p ON p.object_id = c.object_id AND p.column_id = c.column_id
                          WHERE c.object_id = OBJECT_ID(@P1)
                            AND (c.default_object_id <> 0 AND d.definition IS NULL
+                                AND NOT EXISTS (SELECT 1 FROM sys.objects b
+                                                WHERE b.object_id = c.default_object_id AND b.parent_object_id = 0)
                                 OR c.is_computed = 1 AND p.definition IS NULL))
               OR EXISTS (SELECT 1 FROM sys.indexes i
                          WHERE i.object_id = OBJECT_ID(@P1) AND i.has_filter = 1 AND i.filter_definition IS NULL)
