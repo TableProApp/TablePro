@@ -4598,6 +4598,9 @@
     "“%@” Was Put Back" : {
 
     },
+    "“%@” Was Saved Outside This Session" : {
+
+    },
     "“%@” wasn't moved" : {
 
     },
@@ -6826,6 +6829,9 @@
           }
         }
       }
+    },
+    "%@ (My Text)" : {
+
     },
     "%@ (Not Installed)" : {
       "localizations" : {
@@ -12605,6 +12611,9 @@
         }
       }
     },
+    "%@ is here" : {
+
+    },
     "%@ is invalid after a failed or cancelled concurrent build. Queries never use it, but every write still updates it." : {
       "localizations" : {
         "fr" : {
@@ -14491,6 +14500,9 @@
         }
       }
     },
+    "%@ joined" : {
+
+    },
     "%@ keeps the last 10 versions of each item, for everyone in it. Saved passwords aren't kept, but one typed into a query, a URL or a startup command is." : {
 
     },
@@ -14533,6 +14545,9 @@
           }
         }
       }
+    },
+    "%@ left" : {
+
     },
     "%@ lines have unreadable characters" : {
       "localizations" : {
@@ -21929,6 +21944,9 @@
         }
       }
     },
+    "%1$@ and %2$@ are here" : {
+
+    },
     "%1$@ and %2$@ do not share a type system, so the structure below was rewritten. Check it before copying." : {
       "localizations" : {
         "fr" : {
@@ -22010,6 +22028,9 @@
           }
         }
       }
+    },
+    "%1$@ and %2$lld others are here" : {
+
     },
     "%1$@ asked to reset your keys on %2$@. It finishes on %3$@ unless you cancel it. If you didn't ask for this, cancel it now." : {
       "localizations" : {
@@ -105130,6 +105151,9 @@
         }
       }
     },
+    "Check This Text Before You Run It" : {
+
+    },
     "Check your internet connection, then try again. Installed plugins keep working." : {
       "localizations" : {
         "fr" : {
@@ -143760,6 +143784,9 @@
     "Couldn't Discard the Changes" : {
 
     },
+    "Couldn't Discard the Text" : {
+
+    },
     "Couldn't Discard Your Changes" : {
 
     },
@@ -150770,6 +150797,9 @@
           }
         }
       }
+    },
+    "Couldn't Start Editing Together" : {
+
     },
     "Couldn't Start the Team Key Over" : {
       "localizations" : {
@@ -172237,6 +172267,9 @@
         }
       }
     },
+    "Discard This Text?" : {
+
+    },
     "Discard Unsaved Changes?" : {
       "localizations" : {
         "fr" : {
@@ -183229,6 +183262,9 @@
         }
       }
     },
+    "Edit Together" : {
+
+    },
     "Edit Trigger" : {
       "localizations" : {
         "fr" : {
@@ -183870,6 +183906,12 @@
           }
         }
       }
+    },
+    "Editing Together Stopped" : {
+
+    },
+    "Editing together stopped." : {
+
     },
     "Editor" : {
       "extractionState" : "manual",
@@ -185141,6 +185183,9 @@
           }
         }
       }
+    },
+    "Empty query" : {
+
     },
     "Empty Redis command" : {
       "extractionState" : "manual",
@@ -195127,6 +195172,9 @@
           }
         }
       }
+    },
+    "Everyone who has this query open goes on from the text in their tab. If nobody has, editing together starts again from the saved query, and what wasn't saved is lost." : {
+
     },
     "Everything" : {
       "localizations" : {
@@ -218008,6 +218056,9 @@
           }
         }
       }
+    },
+    "Go to Cursor of %@" : {
+
     },
     "Go to page" : {
       "localizations" : {
@@ -241375,6 +241426,9 @@
     "It comes back to %@ for everyone in it." : {
 
     },
+    "It comes from the server, and nobody who has it is here. Read it before you run it." : {
+
+    },
     "It expired on %@. Create a new one in your account and import it." : {
       "localizations" : {
         "fr" : {
@@ -241849,6 +241903,9 @@
       }
     },
     "It replaces the one in %@ for everyone in it. The one there now stays in the history." : {
+
+    },
+    "It runs as it was when you chose Run." : {
 
     },
     "It runs on its own connection, so it can wait until you commit or roll back the open transaction." : {
@@ -243960,6 +244017,9 @@
         }
       }
     },
+    "Join Again" : {
+
+    },
     "Join condition" : {
       "localizations" : {
         "fr" : {
@@ -244039,6 +244099,9 @@
           }
         }
       }
+    },
+    "Joining…" : {
+
     },
     "Joins" : {
       "localizations" : {
@@ -246064,6 +246127,9 @@
         }
       }
     },
+    "Keep the Text Here" : {
+
+    },
     "Keep Theirs" : {
       "localizations" : {
         "fr" : {
@@ -246223,6 +246289,9 @@
           }
         }
       }
+    },
+    "Keep This Text" : {
+
     },
     "Keep Waiting" : {
       "localizations" : {
@@ -275009,6 +275078,9 @@
         }
       }
     },
+    "Move to My Queries" : {
+
+    },
     "Move to Project" : {
       "localizations" : {
         "fr" : {
@@ -296233,7 +296305,13 @@
         }
       }
     },
+    "Nobody else has it." : {
+
+    },
     "Nobody else has these changes, and they can't be brought back." : {
+
+    },
+    "Nobody else is here" : {
 
     },
     "Nobody has joined this team yet." : {
@@ -296277,6 +296355,9 @@
       }
     },
     "Nobody has shared a connection here yet." : {
+
+    },
+    "Nobody Here Has Confirmed This Text" : {
 
     },
     "Node Changes" : {
@@ -301601,6 +301682,9 @@
         }
       }
     },
+    "Nothing has confirmed the text of %@ for a while. Ask before you run it." : {
+
+    },
     "Nothing here matches “%@”." : {
       "localizations" : {
         "fr" : {
@@ -302083,6 +302167,9 @@
           }
         }
       }
+    },
+    "Nothing is sent until it can. Check the free space on this Mac." : {
+
     },
     "Nothing is written until Apply." : {
       "localizations" : {
@@ -319779,6 +319866,9 @@
           }
         }
       }
+    },
+    "Part of it was written before the vault's key changed. Somebody who is no longer in the vault can have written it." : {
+
     },
     "Part of the history couldn't be deleted. Try again." : {
       "localizations" : {
@@ -370562,6 +370652,9 @@
         }
       }
     },
+    "Run This Text?" : {
+
+    },
     "Run Two Scripts" : {
       "localizations" : {
         "fr" : {
@@ -392557,6 +392650,9 @@
         }
       }
     },
+    "Share what you type here with everyone who edits this query too" : {
+
+    },
     "Share…" : {
       "localizations" : {
         "fr" : {
@@ -406385,6 +406481,12 @@
         }
       }
     },
+    "Somebody else is starting it. Try again in a moment." : {
+
+    },
+    "Somebody Just Changed This Statement" : {
+
+    },
     "Someone deleted the item at this point, and it came back later." : {
 
     },
@@ -413595,6 +413697,9 @@
         }
       }
     },
+    "Start Over With “%@”?" : {
+
+    },
     "Start Over…" : {
       "localizations" : {
         "fr" : {
@@ -417483,6 +417588,9 @@
           }
         }
       }
+    },
+    "Stop editing together. Your text stays in this tab." : {
+
     },
     "Stop Export" : {
       "localizations" : {
@@ -428072,6 +428180,9 @@
         }
       }
     },
+    "TablePro Can't Keep Unsent Changes on This Mac" : {
+
+    },
     "TablePro can’t open “%@”." : {
       "localizations" : {
         "fr" : {
@@ -428317,6 +428428,9 @@
           }
         }
       }
+    },
+    "TablePro Can't Tell Whether Everyone Has the Same Text" : {
+
     },
     "TablePro can't tell who owns the team, or whether the Owner can open this vault. If everyone who can open it leaves or loses their keys, what is in it is lost." : {
 
@@ -430562,6 +430676,9 @@
         }
       }
     },
+    "TablePro couldn't check whether all you typed while editing together has reached the others. Signing out discards the rest." : {
+
+    },
     "TablePro couldn't check which rows in other tables reference these rows." : {
       "localizations" : {
         "fr" : {
@@ -432700,6 +432817,9 @@
           }
         }
       }
+    },
+    "TablePro lost the connection." : {
+
     },
     "TablePro masked columns that look sensitive. Check them before sharing." : {
       "localizations" : {
@@ -436402,6 +436522,9 @@
         }
       }
     },
+    "Take the Saved Text" : {
+
+    },
     "target" : {
       "localizations" : {
         "fr" : {
@@ -439156,6 +439279,9 @@
           }
         }
       }
+    },
+    "Text you typed while editing a query together hasn't reached the others. Signing out discards it." : {
+
     },
     "Text: %@" : {
       "localizations" : {
@@ -464878,6 +465004,18 @@
         }
       }
     },
+    "The Others Changed This Query While You Were Away" : {
+
+    },
+    "The others have another text. TablePro couldn't open a tab for yours, so it keeps yours and tries again the next time you join." : {
+
+    },
+    "The others have another text. What you had is in “%@”." : {
+
+    },
+    "The others use a newer TablePro. Update this one to join them." : {
+
+    },
     "The output of a command" : {
       "localizations" : {
         "fr" : {
@@ -467583,6 +467721,9 @@
         }
       }
     },
+    "The query is being edited together in another tab." : {
+
+    },
     "The query is empty." : {
       "localizations" : {
         "fr" : {
@@ -467662,6 +467803,12 @@
           }
         }
       }
+    },
+    "The query is too long to edit together." : {
+
+    },
+    "The query isn't in the vault anymore, or you can't change it." : {
+
     },
     "The query names its own output format, %@. Remove its FORMAT clause to read it as rows." : {
       "extractionState" : "manual",
@@ -467868,6 +468015,9 @@
           }
         }
       }
+    },
+    "The query was deleted." : {
+
     },
     "The query was stopped by closing its connection, because MySQL before 5.0 cannot stop a query any other way. The session's open transaction, table locks and variables were discarded. Run the statements again." : {
       "extractionState" : "manual",
@@ -472119,6 +472269,9 @@
         }
       }
     },
+    "The saved text and the text here are different. Choose which one everyone goes on with." : {
+
+    },
     "The schema change is still running on the server (%@)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -476199,6 +476352,9 @@
           }
         }
       }
+    },
+    "The server turned down what you typed last. The others don't see it." : {
+
     },
     "The server uses HTTPS, and this connection sent plain HTTP." : {
       "extractionState" : "manual",
@@ -484005,6 +484161,9 @@
         }
       }
     },
+    "The text here and the text of the others are no longer the same. Compare them before you join again." : {
+
+    },
     "The text holds a line break or a control character, so the program may run it as soon as it arrives." : {
       "localizations" : {
         "fr" : {
@@ -484166,6 +484325,9 @@
           }
         }
       }
+    },
+    "The text is still here." : {
+
     },
     "The Text Is Too Large to Paste" : {
       "localizations" : {
@@ -487376,6 +487538,9 @@
     "The vault already has it like this." : {
 
     },
+    "The vault doesn't take changes right now." : {
+
+    },
     "The vault goes from the devices of %1$@ once those sync. Until the vault's key has changed, they may still be able to read what's new in it. They stay in “%2$@”. What they already read or copied can't be taken back, so change the passwords they could see: this page lists them next." : {
 
     },
@@ -487392,6 +487557,9 @@
 
     },
     "The vault's connections, queries and saved passwords go from your lists, and from your other devices once those sync. You stay in “%@”, and your own connections and queries stay." : {
+
+    },
+    "The vault's key changed while you were typing." : {
 
     },
     "The vault's key was started over." : {
@@ -502247,6 +502415,9 @@
         }
       }
     },
+    "This is the saved text. Taking it changes the text here for everyone. The text here stays the one you edit if you keep it." : {
+
+    },
     "This is the team's first vault. Roles in it are the ones in the team, and it can't be deleted." : {
 
     },
@@ -503580,6 +503751,12 @@
     "This Mac can't open the team's copy of an item you changed. Ask a teammate to change that item and save it." : {
 
     },
+    "This Mac can't read the shared text. Ask somebody who can manage the vault to start over." : {
+
+    },
+    "This Mac can't read the shared text. With Start Over, everyone who has the query open goes on from the text in their tab." : {
+
+    },
     "This Mac can't remove “%@”" : {
       "localizations" : {
         "fr" : {
@@ -503959,6 +504136,9 @@
       }
     },
     "This Mac doesn't have the key of “%1$@”. If %2$@ is the last person who has it, everything in the vault is lost for everyone: its connections, queries and saved passwords. Nobody can bring it back." : {
+
+    },
+    "This Mac doesn't have the vault's key yet." : {
 
     },
     "This Mac doesn't use the key of “%@”, because nobody whose keys it can check stands behind it." : {
@@ -507228,6 +507408,9 @@
           }
         }
       }
+    },
+    "This Query Is Too Long to Edit Together" : {
+
     },
     "This query is too long to share. A link holds up to %@ of SQL." : {
       "localizations" : {
@@ -516685,6 +516868,9 @@
         }
       }
     },
+    "Too many people are editing this query. Try again later." : {
+
+    },
     "Too many rows. Add up to %lld rows at a time." : {
       "localizations" : {
         "fr" : {
@@ -522865,6 +523051,9 @@
           }
         }
       }
+    },
+    "Typed Together, Not Sent" : {
+
     },
     "Types" : {
       "localizations" : {
@@ -540144,6 +540333,9 @@
         }
       }
     },
+    "Waiting for the vault's key. Your text stays in this tab." : {
+
+    },
     "Waiting for the words" : {
       "localizations" : {
         "fr" : {
@@ -542511,6 +542703,12 @@
         }
       }
     },
+    "What you add isn't sent until the text is shorter. The others can see what you deleted." : {
+
+    },
+    "What you typed here never reached the others. This Mac keeps it until you move or discard it." : {
+
+    },
     "What's New" : {
       "localizations" : {
         "fr" : {
@@ -544851,6 +545049,9 @@
           }
         }
       }
+    },
+    "Which Text of “%@” Goes On?" : {
+
     },
     "White" : {
       "localizations" : {
@@ -548256,6 +548457,9 @@
         }
       }
     },
+    "Written by a newer TablePro" : {
+
+    },
     "X Axis" : {
       "localizations" : {
         "fr" : {
@@ -548911,6 +549115,9 @@
     "You can close this. It goes on while TablePro is open, and teammates with access can keep working." : {
 
     },
+    "You can no longer change queries in the vault." : {
+
+    },
     "You can open “%@”, but someone you add may not be able to yet." : {
 
     },
@@ -549035,6 +549242,9 @@
       }
     },
     "You can view this query, not change it." : {
+
+    },
+    "You can't change queries in this vault." : {
 
     },
     "You can't open “%@” yet." : {
@@ -549741,6 +549951,9 @@
     "you no longer have access" : {
 
     },
+    "You no longer have access to the vault." : {
+
+    },
     "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them until you discard them." : {
 
     },
@@ -549871,6 +550084,9 @@
 
     },
     "You're not in this vault, so you can't open it or change it. You see its name and people because you're an admin of “%@”. Someone with “Can manage” in it can add you." : {
+
+    },
+    "You're offline. Your text stays in this tab." : {
 
     },
     "You're on Free" : {
@@ -550698,6 +550914,12 @@
           }
         }
       }
+    },
+    "Your changes and theirs are merged. Read the text before you run it." : {
+
+    },
+    "Your Changes Aren't Being Sent" : {
+
     },
     "Your changes will be lost if you don't save them." : {
       "localizations" : {
@@ -554096,6 +554318,12 @@
           }
         }
       }
+    },
+    "Your Text Is in Another Tab" : {
+
+    },
+    "Your text stays in this tab." : {
+
     },
     "Your Version" : {
       "localizations" : {
