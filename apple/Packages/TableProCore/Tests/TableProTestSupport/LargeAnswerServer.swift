@@ -15,6 +15,7 @@ public final class LargeAnswerServer: @unchecked Sendable {
     private var written = 0
     private var dropped = 0
     private var requests = 0
+    private var unfinished: Set<ObjectIdentifier> = []
 
     public let byteCount: Int
     // What the system took from the server so far, and the connections that ended before their answer did.
@@ -95,12 +96,25 @@ public final class LargeAnswerServer: @unchecked Sendable {
                     connection.send(content: empty, completion: .contentProcessed { _ in connection.cancel() })
                     return
                 }
+                lock.withLock { _ = unfinished.insert(ObjectIdentifier(connection)) }
+                watchForTheEnd(of: connection)
                 write(preamble, then: 0, to: connection)
             } else if isComplete || error != nil {
                 connection.cancel()
             } else {
                 awaitRequest(on: connection, head: head)
             }
+        }
+    }
+
+    // A send that waits for the client isn't always completed when the client closes the connection, a receive is.
+    private func watchForTheEnd(of connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [self] _, _, isComplete, error in
+            guard isComplete || error != nil else { return watchForTheEnd(of: connection) }
+            lock.withLock {
+                if unfinished.remove(ObjectIdentifier(connection)) != nil { dropped += 1 }
+            }
+            connection.cancel()
         }
     }
 
@@ -113,12 +127,13 @@ public final class LargeAnswerServer: @unchecked Sendable {
         connection.send(content: data, completion: .contentProcessed { [self] error in
             timer.cancel()
             lock.withLock {
-                if error == nil { written += data.count } else { dropped += 1 }
+                if error == nil { written += data.count }
             }
             guard error == nil, index != stallsAfterChunks else { return }
             if index < chunkCount {
                 write(chunk, then: index + 1, to: connection)
             } else {
+                lock.withLock { _ = unfinished.remove(ObjectIdentifier(connection)) }
                 connection.send(content: Data("0\r\n\r\n".utf8), completion: .contentProcessed { _ in })
             }
         })
