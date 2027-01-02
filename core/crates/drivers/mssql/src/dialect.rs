@@ -603,6 +603,10 @@ mod tests {
             "[c] LIKE @P1 ESCAPE '!'"
         );
         assert_eq!(
+            dialect().like_predicate("[c]", "@P1", LikeForm::contains_ignoring_case()),
+            "LOWER([c]) LIKE LOWER(@P1) ESCAPE '!'"
+        );
+        assert_eq!(
             dialect().like_predicate("[c]", "@P1", LikeForm::insensitive(true)),
             "LOWER([c]) NOT LIKE LOWER(@P1)"
         );

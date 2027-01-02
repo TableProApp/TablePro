@@ -769,6 +769,48 @@ async fn a_null_part_leads_nowhere_an_empty_text_is_a_value_and_a_sorted_set_rea
 }
 
 #[tokio::test]
+async fn a_value_is_picked_for_a_column_only_when_no_composite_key_holds_it_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = fixture(
+        dir.path(),
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT); \
+         CREATE TABLE members (team INTEGER, user INTEGER, PRIMARY KEY (team, user)); \
+         CREATE TABLE notes (id INTEGER PRIMARY KEY, author INTEGER REFERENCES users(id), \
+         team INTEGER, editor INTEGER REFERENCES users(id), \
+         FOREIGN KEY (team, editor) REFERENCES members(team, user)); \
+         INSERT INTO users VALUES (1, 'Ada' || char(10) || printf('%.300c', 'x')), (2, NULL)",
+    )
+    .await;
+    let keys = session.table_keys(table("notes"), None).await.unwrap();
+
+    let target = keys.single_column_target("author".to_owned()).unwrap();
+    assert_eq!((target.ref_table, target.ref_column.as_str()), (table("users"), "id"));
+    assert_eq!(keys.single_column_target("editor".to_owned()), None);
+    assert_eq!(keys.single_column_target("team".to_owned()), None);
+
+    let found = session
+        .foreign_key_lookup(keys.clone(), "author".to_owned(), "aDA".to_owned(), None, None)
+        .await
+        .unwrap();
+    let [row] = found.rows.as_slice() else {
+        panic!("one user: {found:?}")
+    };
+    assert_eq!(row.key, "1");
+    let label = row.labels[0].as_deref().unwrap();
+    assert!(label.starts_with("Ada x") && label.len() == 200, "{label}");
+    assert!(!found.accepts_typed_key && found.term_searched && !found.has_more);
+    assert_eq!(
+        session
+            .foreign_key_lookup(keys, "editor".to_owned(), String::new(), None, None)
+            .await
+            .unwrap_err()
+            .code(),
+        "ffi.out_of_range"
+    );
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn keys_that_compare_otherwise_or_hold_an_inexact_or_long_value_are_offered_and_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = fixture(

@@ -63,6 +63,7 @@ mod processes;
 mod profile_secrets;
 mod prompter;
 mod quick_open;
+mod reference_lookup;
 mod references;
 mod results;
 mod row_edits;
@@ -261,9 +262,9 @@ pub use processes::{
     ServerProcessList,
 };
 pub use prompter::{HostPrompter, PromptAnswer, PromptFieldInfo, PromptPurposeTag, PromptReasonTag, PromptRequest};
+pub use reference_lookup::{ForeignKeyLookupColumnInfo, ForeignKeyLookupResult, ForeignKeyLookupRow};
 pub use references::{
-    FollowedReference, ForeignKeyLookupColumnInfo, ForeignKeyLookupResult, ForeignKeyLookupRow, ForeignKeyTarget,
-    ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys,
+    FollowedReference, ForeignKeyTarget, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys,
 };
 #[doc(hidden)]
 pub use results::bench;

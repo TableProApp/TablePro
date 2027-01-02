@@ -23,6 +23,7 @@ use tablepro_core::{
 use tablepro_driver_postgres::{PgDriver, WORKSPACE_POOL_MAX_SIZE};
 use tablepro_net::DirectTcpTransport;
 use tablepro_session::connect::{SshTunnel, SshTunnels};
+use tablepro_session::reference_lookup::{ReferenceLookup, look_up_references};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{
     ConnectRequest, ConnectServices, ConnectionLease, ConnectionMetadata, Connector, DefaultDeadlines, DriverConnector,
@@ -294,6 +295,60 @@ async fn pg_terminate_backend_next_query_succeeds() {
     assert_eq!(next, Ok(Value::Int(3)), "the session did not recover: first {first:?}");
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(*session.health().borrow(), SessionHealth::Online);
+    let report = session.begin_shutdown().await.expect("the close task");
+    assert_eq!(report, tablepro_session::CloseReport::Closed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_reference_is_looked_up_by_its_label_in_any_case() {
+    let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
+    let connector = direct_connector();
+    let session = start(
+        connector.clone(),
+        establish(&connector, request(direct_target(&fixture))).await,
+    );
+    let admin = admin(&fixture).await;
+    for sql in [
+        "CREATE TABLE users (id uuid UNIQUE, name text)",
+        "INSERT INTO users VALUES (NULL, 'Ada without a key'), \
+         ('00000000-0000-0000-0000-000000000001', 'Ada_Lovelace'), \
+         ('00000000-0000-0000-0000-000000000002', 'Adam'), \
+         ('00000000-0000-0000-0000-000000000003', 'Grace')",
+    ] {
+        admin
+            .query_bound(&statement(sql), RowLimit::EDITOR_DEFAULT, within(WAIT))
+            .await
+            .expect("the table");
+    }
+    let found = |term: &str| {
+        let session = session.clone();
+        let lookup = ReferenceLookup {
+            table: TableRef::new(Some("public".to_owned()), "users"),
+            key: "id".to_owned(),
+            term: term.to_owned(),
+            labels: None,
+        };
+        async move {
+            let found = look_up_references(&session, &lookup, &CancellationToken::new())
+                .await
+                .expect("the lookup");
+            let names: Vec<String> = found
+                .rows
+                .into_iter()
+                .filter_map(|row| row.labels.into_iter().next().flatten())
+                .collect();
+            (names, found.accepts_typed_key)
+        }
+    };
+
+    assert_eq!(found("").await.0, ["Ada_Lovelace", "Adam", "Grace"]);
+    assert_eq!(found("aDA").await, (vec!["Ada_Lovelace".to_owned(), "Adam".to_owned()], false));
+    assert_eq!(found("a_l").await.0, ["Ada_Lovelace"]);
+    assert_eq!(
+        found("00000000-0000-0000-0000-000000000003").await,
+        (vec!["Grace".to_owned()], true)
+    );
     let report = session.begin_shutdown().await.expect("the close task");
     assert_eq!(report, tablepro_session::CloseReport::Closed);
 }

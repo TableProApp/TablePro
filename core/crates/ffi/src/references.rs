@@ -1,16 +1,11 @@
 use std::sync::Arc;
 
-use tablepro_core::RowLimit;
 use tablepro_core::Value;
-use tablepro_core::browse::{
-    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, ReferenceError, RowReference, accepts_typed_key, build_fk_lookup,
-    filter_text, fk_label_columns, supports_pattern_match,
-};
+use tablepro_core::browse::{ReferenceError, RowReference};
 use tablepro_core::column::ResultColumn;
 use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey};
-use tablepro_core::export::value_to_text;
 use tablepro_core::meta::TableRef;
-use tablepro_session::{OperationError, OperationKind};
+use tablepro_session::OperationKind;
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
@@ -74,35 +69,6 @@ pub struct ForeignKeyTarget {
     pub ref_column: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ForeignKeyLookupColumnInfo {
-    pub name: String,
-    pub type_name: String,
-    pub searchable: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ForeignKeyLookupRow {
-    pub key: String,
-    pub labels: Vec<Option<String>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum ForeignKeyLookupResult {
-    Rows {
-        rows: Vec<ForeignKeyLookupRow>,
-        columns: Vec<ForeignKeyLookupColumnInfo>,
-        selected_labels: Vec<String>,
-        accepts_typed_key: bool,
-        limited: bool,
-    },
-    TermNotSearchable {
-        columns: Vec<ForeignKeyLookupColumnInfo>,
-        selected_labels: Vec<String>,
-        accepts_typed_key: bool,
-    },
-}
-
 #[uniffi::export]
 impl DatabaseSession {
     // Both ways in one operation, so a reconnect between the reads cannot pair keys of two connections.
@@ -133,105 +99,6 @@ impl DatabaseSession {
         })
         .await
     }
-
-    pub async fn foreign_key_lookup(
-        &self,
-        keys: Arc<TableKeys>,
-        column: String,
-        search_term: String,
-        label_columns: Option<Vec<String>>,
-        cancel: Option<Arc<CancelToken>>,
-    ) -> Result<ForeignKeyLookupResult, CoreError> {
-        let target = keys.find_single_column_target(&column).ok_or_else(|| {
-            CoreError::failed("ffi.out_of_range", format!("no single-column foreign key on {column}"))
-        })?;
-        let session = self.session().clone();
-        let cancel = token(cancel);
-        let ref_table = TableRef::new(target.ref_table.schema.clone(), target.ref_table.name.clone());
-        let ref_column = target.ref_column.clone();
-        on_runtime(self.tasks(), async move {
-            session
-                .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| {
-                    let ref_table = ref_table.clone();
-                    let ref_column = ref_column.clone();
-                    let search_term = search_term.clone();
-                    let label_columns = label_columns.clone();
-                    async move {
-                        let columns = lease.fetch_columns(&ref_table, options.clone()).await?;
-                        let Some(key_col) = columns.iter().find(|col| col.name == ref_column) else {
-                            return Err(OperationError::Driver(tablepro_core::DriverError::server(format!(
-                                "referenced column {ref_column} not found in {}",
-                                ref_table.name
-                            ))));
-                        };
-                        let chosen = fk_label_columns(&columns, &ref_column, label_columns.as_deref());
-                        let selected_labels: Vec<String> = chosen.iter().map(|col| col.name.clone()).collect();
-                        let lookup_columns: Vec<ForeignKeyLookupColumnInfo> = columns
-                            .iter()
-                            .filter(|col| col.name != ref_column)
-                            .map(|col| ForeignKeyLookupColumnInfo {
-                                name: col.name.clone(),
-                                type_name: col.column_type.name.clone(),
-                                searchable: supports_pattern_match(col),
-                            })
-                            .collect();
-                        let allow_literal = accepts_typed_key(&search_term, key_col);
-                        let plan = build_fk_lookup(
-                            &*lease.dialect(),
-                            &ref_table,
-                            key_col,
-                            &chosen,
-                            &search_term,
-                            FK_LOOKUP_LIMIT,
-                        )?;
-                        let statement = match plan {
-                            ForeignKeyLookupPlan::TermNotSearchable => {
-                                return Ok(ForeignKeyLookupResult::TermNotSearchable {
-                                    columns: lookup_columns,
-                                    selected_labels,
-                                    accepts_typed_key: allow_literal,
-                                });
-                            }
-                            ForeignKeyLookupPlan::Query(statement) => statement,
-                        };
-                        let limit = RowLimit::new(FK_LOOKUP_LIMIT).ok_or_else(|| {
-                            OperationError::Driver(tablepro_core::DriverError::server("invalid lookup limit"))
-                        })?;
-                        let result = lease.query_bound(&statement, limit, options).await?;
-                        let fetched = result.rows.len();
-                        let mut rows = Vec::with_capacity(fetched);
-                        for row in result.rows {
-                            let Some(key_value) = row.first() else {
-                                continue;
-                            };
-                            if key_value.is_null() {
-                                continue;
-                            }
-                            let Some(key_text) =
-                                filter_text(key_value, &key_col.column_type).or_else(|| value_to_text(key_value))
-                            else {
-                                continue;
-                            };
-                            let labels = (0..selected_labels.len())
-                                .map(|index| row.get(index + 1).and_then(value_to_text))
-                                .collect();
-                            rows.push(ForeignKeyLookupRow { key: key_text, labels });
-                        }
-                        let limited = fetched as u64 >= FK_LOOKUP_LIMIT;
-                        Ok(ForeignKeyLookupResult::Rows {
-                            rows,
-                            columns: lookup_columns,
-                            selected_labels,
-                            accepts_typed_key: allow_literal,
-                            limited,
-                        })
-                    }
-                })
-                .await
-                .map_err(CoreError::from)
-        })
-        .await
-    }
 }
 
 #[uniffi::export]
@@ -239,6 +106,7 @@ impl TableKeys {
     pub fn single_column_target(&self, column: String) -> Option<ForeignKeyTarget> {
         self.find_single_column_target(&column)
     }
+
     // The table's keys that hold `column` (any column when None) and the other tables' keys, from `row` of `rows`.
     // Only whether each key's cells hold a value is read, so a menu copies no value; `follow_reference` builds the
     // filter of the one chosen.
@@ -352,7 +220,14 @@ impl TableKeys {
 }
 
 impl TableKeys {
-    fn find_single_column_target(&self, column: &str) -> Option<ForeignKeyTarget> {
+    // None as well for a column a composite key also holds: one value picked alone could break that key.
+    pub(crate) fn find_single_column_target(&self, column: &str) -> Option<ForeignKeyTarget> {
+        let in_composite = |key: &OutboundForeignKey| {
+            key.key.columns.len() > 1 && key.key.columns.iter().any(|name| name == column)
+        };
+        if self.outbound.iter().any(in_composite) {
+            return None;
+        }
         let key = self
             .outbound
             .iter()

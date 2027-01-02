@@ -421,6 +421,10 @@ mod tests {
             "\"a\" LIKE ? ESCAPE '!'"
         );
         assert_eq!(
+            dialect().like_predicate("\"a\"", "?", LikeForm::contains_ignoring_case()),
+            "LOWER(\"a\") LIKE LOWER(?) ESCAPE '!'"
+        );
+        assert_eq!(
             dialect().like_predicate("\"a\"", "?", LikeForm::insensitive(true)),
             "LOWER(\"a\") NOT LIKE LOWER(?)"
         );
