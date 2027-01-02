@@ -288,6 +288,7 @@ public sealed partial class MainWindow
     private void OnClosed(object sender, WindowEventArgs args)
     {
         WindowDialogs.Dismiss(Content.XamlRoot);
+        Try.Keep(Content.XamlRoot);
         _workbench.SettingsChanged -= OnSettingsChanged;
         _workbench.LibraryChanged -= OnLibraryChanged;
         _workbench.LibraryPulled -= OnLibraryChanged;

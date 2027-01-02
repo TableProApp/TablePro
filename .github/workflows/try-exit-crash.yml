@@ -1,8 +1,8 @@
-name: Try the pane crash
+name: Try the exit crash
 
 on:
   push:
-    branches: ['try/win-pane-crash-*']
+    branches: ['try/win-exit-crash-*']
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ env:
 
 jobs:
   loop:
-    name: Pane loop (${{ matrix.name }})
+    name: Exit loop (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
@@ -55,9 +55,6 @@ jobs:
           dotnet publish src/TablePro.App -c Release -r "${{ matrix.rid }}" -p:Platform="${{ matrix.platform }}" \
             -p:CargoProfile=dev -o "$RUNNER_TEMP/app"
           cp "$(find src/TablePro.App/bin -path '*native*' -name TablePro.pdb | head -1)" "$RUNNER_TEMP/app/"
-      - name: Build the UI tests
-        working-directory: windows
-        run: dotnet build tests/TablePro.App.UITests
       - name: Prepare the desktop
         shell: pwsh
         run: |
@@ -81,23 +78,49 @@ jobs:
         run: env | cut -d= -f1 | sort | tr '\n' ' '
       - name: Loop
         id: loop
-        working-directory: windows
+        shell: pwsh
+        timeout-minutes: 70
         run: |
-          export TABLEPRO_APP="$RUNNER_TEMP/app/TablePro.exe"
-          unset ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN GITHUB_TOKEN GH_TOKEN
-          end=$((SECONDS + 80 * 60)); runs=0; failed=0
-          count() { ls "$RUNNER_TEMP"/crash-dumps/TablePro.exe.*.dmp 2>/dev/null | wc -l; }
-          while [ $SECONDS -lt $end ] && [ "$(count)" -lt 3 ]; do
-            runs=$((runs + 1)); before=$(count)
-            dotnet test --no-build --project tests/TablePro.App.UITests \
-              --filter-method "*InANarrowWindowTheObjectPaneOpensOverTheTabsAndClosesOnAPick" > "$RUNNER_TEMP/one.log" 2>&1 \
-              || { failed=$((failed + 1)); echo "run $runs: a test failed"; tail -30 "$RUNNER_TEMP/one.log"; }
-            [ $runs = 1 ] && tail -8 "$RUNNER_TEMP/one.log"
-            [ "$(count)" -gt "$before" ] && echo "run $runs: crash at $(date -u +%T)"
-            [ $((runs % 10)) = 0 ] && echo "$runs runs, $(count) dumps, $failed failed"
-          done
-          echo "TOTAL $runs runs (light and dark each), $(count) dumps, $failed failed"
-          echo "dumps=$(count)" >> "$GITHUB_OUTPUT"
+          $dumps = "$env:RUNNER_TEMP/crash-dumps"
+          function Count { @(Get-ChildItem $dumps -Filter 'TablePro.exe.*.dmp' -ErrorAction SilentlyContinue).Count }
+          foreach ($name in 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN') {
+            Remove-Item "env:$name" -ErrorAction SilentlyContinue
+          }
+          function Quit([string]$mode, [string]$gen0, [int]$times) {
+            $codes = @{}
+            for ($i = 0; $i -lt $times; $i++) {
+              $data = Join-Path $env:RUNNER_TEMP ("data-" + [guid]::NewGuid())
+              New-Item -ItemType Directory $data | Out-Null
+              '{ "theme": "light", "setupGuideSeen": true }' | Set-Content "$data/settings.json"
+              $start = [Diagnostics.ProcessStartInfo]::new("$env:RUNNER_TEMP\app\TablePro.exe")
+              $start.UseShellExecute = $false
+              $start.Environment['TABLEPRO_DATA_DIR'] = $data
+              $start.Environment['TABLEPRO_TRY'] = $mode
+              if ($gen0) { $start.Environment['DOTNET_GCgen0size'] = $gen0 }
+              $app = [Diagnostics.Process]::Start($start)
+              $limit = (Get-Date).AddSeconds(40)
+              while ($app.MainWindowHandle -eq 0 -and -not $app.HasExited -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 200; $app.Refresh() }
+              Start-Sleep -Milliseconds 1500
+              if (-not $app.HasExited) { $app.Refresh(); $app.CloseMainWindow() | Out-Null }
+              $code = if ($app.WaitForExit(60000)) { '0x{0:x8}' -f $app.ExitCode } else { $app.Kill(); 'killed' }
+              $codes[$code] = 1 + ($codes[$code] ?? 0)
+              # Full dumps are large, and the first few say it all.
+              Get-ChildItem $dumps -Filter 'TablePro.exe.*.dmp' -ErrorAction SilentlyContinue | Sort-Object CreationTimeUtc | Select-Object -Skip 2 | Remove-Item -ErrorAction SilentlyContinue
+            }
+            $seen = ($codes.GetEnumerator() | ForEach-Object { "$($_.Key) x$($_.Value)" }) -join ', '
+            Write-Output "RESULT mode='$mode' gen0='$gen0' runs=$times exit codes: $seen"
+          }
+          Add-Type 'using System.Runtime.InteropServices; public static class Win32Mode { [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode); }'
+          # A GitHub runner keeps Windows from dumping what crashes under it, and the app would inherit that.
+          [Win32Mode]::SetErrorMode(1) | Out-Null
+          Quit 'gcafter' '' 10
+          Quit 'gcduring' '' 10
+          Quit '' '10000' 20
+          Quit 'keep,gcafter' '' 20
+          Quit 'keep,gcduring' '' 20
+          Quit 'keep' '10000' 20
+          Quit '' '' 40
+          "dumps=$(Count)" >> $env:GITHUB_OUTPUT
       - name: Read the dumps
         if: ${{ !cancelled() && steps.loop.outputs.dumps != '0' }}
         shell: pwsh
@@ -123,7 +146,7 @@ jobs:
         if: ${{ !cancelled() && steps.loop.outputs.dumps != '0' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pane-crash-${{ matrix.name }}
+          name: exit-crash-${{ matrix.name }}
           path: |
             ${{ runner.temp }}/crash-dumps
             ${{ runner.temp }}/app/TablePro.exe

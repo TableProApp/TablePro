@@ -31,11 +31,19 @@ internal static class Program
         {
             var queue = DispatcherQueue.GetForCurrentThread();
             queue.WatchShutdown();
+            if (Try.Has("gcduring"))
+            {
+                queue.ShutdownStarting += (_, _) => new Thread(Try.CollectForever) { IsBackground = true }.Start();
+            }
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
             var app = new App();
             current = Listen(app, queue);
         });
         GC.KeepAlive(current);
+        if (Try.Has("gcafter"))
+        {
+            Try.Collect();
+        }
     }
 
     // Raised off the UI thread, when another launch on this data folder hands over, with the links and files it carries.
@@ -68,6 +76,39 @@ internal static class Program
         {
             CrashLog.Write(exception);
             return ActivationRequest.None;
+        }
+    }
+}
+
+internal static class Try
+{
+    private static readonly string Mode = Environment.GetEnvironmentVariable("TABLEPRO_TRY") ?? string.Empty;
+    private static readonly List<Microsoft.UI.Xaml.XamlRoot> Kept = [];
+
+    public static bool Has(string mode) => Mode.Contains(mode, StringComparison.Ordinal);
+
+    public static void Keep(Microsoft.UI.Xaml.XamlRoot? root)
+    {
+        if (root is not null && Has("keep"))
+        {
+            Kept.Add(root);
+        }
+    }
+
+    public static void Collect()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
+    public static void CollectForever()
+    {
+        while (true)
+        {
+            Collect();
         }
     }
 }
