@@ -437,6 +437,25 @@ ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION";
 
 pub(crate) async fn fetch_foreign_keys(
     connection: &mut MySqlConnection,
+    dialect: &MySqlDialect,
+    table: &TableRef,
+) -> Result<Vec<ForeignKeyInfo>, DriverError> {
+    let mut keys = listed_foreign_keys(connection, dialect.flavour(), table).await?;
+    if keys
+        .iter()
+        .any(|key| key.on_delete.is_none() && key.on_update.is_none())
+    {
+        let create_statement = match show_create(connection, dialect, table).await {
+            Err(DriverError::Server(_)) => String::new(),
+            shown => shown?,
+        };
+        state_foreign_key_rules(&create_statement, &mut keys);
+    }
+    Ok(keys)
+}
+
+async fn listed_foreign_keys(
+    connection: &mut MySqlConnection,
     flavour: MySqlFlavour,
     table: &TableRef,
 ) -> Result<Vec<ForeignKeyInfo>, DriverError> {
@@ -477,7 +496,7 @@ pub(crate) async fn fetch_outbound_foreign_keys(
     flavour: MySqlFlavour,
     table: &TableRef,
 ) -> Result<Vec<OutboundForeignKey>, DriverError> {
-    let keys = fetch_foreign_keys(connection, flavour, table).await?;
+    let keys = listed_foreign_keys(connection, flavour, table).await?;
     let mut tables = KeyTables::default();
     let mut outbound = Vec::with_capacity(keys.len());
     for key in keys {
@@ -728,7 +747,7 @@ pub(crate) async fn fetch_table_definition(
             name: Some(index.name.clone()),
             columns: index.key_columns(),
         });
-    let mut foreign_keys = fetch_foreign_keys(connection, flavour, table).await?;
+    let mut foreign_keys = listed_foreign_keys(connection, flavour, table).await?;
     state_foreign_key_rules(&create_statement, &mut foreign_keys);
     let inbound_foreign_keys = fetch_inbound_foreign_keys(connection, flavour, table).await?;
     let partitioning = printed_partitioning(&create_statement);

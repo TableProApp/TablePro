@@ -153,7 +153,13 @@ impl<'a> Round<'a> {
                 self.refused.insert(at, SyncRefusal::Partitioned);
                 continue;
             }
-            if let Some(refusal) = self.added_keys(at).iter().find_map(unwritable) {
+            let added = self.added_keys(at);
+            let made_again = self
+                .changes(at)
+                .into_iter()
+                .flat_map(|changes| &changes.dropped_foreign_keys)
+                .filter(|dropped| added.iter().any(|key| key.name == dropped.name));
+            if let Some(refusal) = added.iter().chain(made_again).find_map(unwritable) {
                 self.refused.insert(at, refusal);
             }
         }

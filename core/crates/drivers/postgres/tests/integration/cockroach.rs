@@ -950,7 +950,13 @@ async fn a_login_that_misses_tables_says_so() {
     let owner = connect(&fixture, false).await;
     setup(
         owner.as_ref(),
-        &["CREATE TABLE hidden (id int PRIMARY KEY)", "CREATE USER partly"],
+        &[
+            "CREATE TABLE hidden (id int PRIMARY KEY)",
+            "CREATE TABLE seen (id int PRIMARY KEY, state int DEFAULT 1)",
+            "CREATE TABLE pointing (id int PRIMARY KEY REFERENCES hidden)",
+            "CREATE USER partly",
+            "GRANT SELECT ON seen, pointing TO partly",
+        ],
     )
     .await;
     let login = Credentials::Password {
@@ -969,6 +975,18 @@ async fn a_login_that_misses_tables_says_so() {
 
     assert!(complete(owner.as_ref()).await);
     assert!(!complete(partly.as_ref()).await);
+    for (name, hides) in [("seen", false), ("pointing", true)] {
+        let table = public(name);
+        let keys = partly.fetch_foreign_keys(&table, within(CALL)).await.expect("the keys");
+        let answer = partly.hides_parts_of(&table, within(CALL)).await.expect("an answer");
+        assert_eq!((keys.len(), answer), (0, hides), "{name}");
+    }
+    let seen = public("seen");
+    let columns = async |connection: &dyn Connection| {
+        let definition = connection.fetch_table_definition(&seen, within(CALL)).await;
+        definition.expect("the definition").columns
+    };
+    assert_eq!(columns(partly.as_ref()).await, columns(owner.as_ref()).await);
 
     setup(owner.as_ref(), &["GRANT admin TO partly"]).await;
     assert!(complete(partly.as_ref()).await);

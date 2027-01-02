@@ -721,6 +721,8 @@ async fn a_login_that_misses_tables_says_so() {
             "CREATE TABLE other.stated (id int, state int DEFAULT 1)",
             "CREATE TABLE other.computed (id int, twice AS id * 2)",
             "CREATE TABLE other.filtered (id int, INDEX few (id) WHERE id > 0)",
+            "CREATE TABLE dbo.parents (id int PRIMARY KEY)",
+            "CREATE TABLE other.pointing (id int REFERENCES dbo.parents (id))",
         ],
     )
     .await;
@@ -768,15 +770,15 @@ async fn a_login_that_misses_tables_says_so() {
         hides.expect("an answer")
     };
     assert!(!hides("dbo", "seen").await);
-    for table in ["stated", "computed", "filtered"] {
+    for table in ["stated", "computed", "filtered", "pointing"] {
         assert!(hides("other", table).await, "{table}");
     }
 
     run_ok(admin.as_ref(), "GRANT VIEW DEFINITION TO partly").await;
-    for table in ["stated", "computed", "filtered"] {
+    for table in ["stated", "computed", "filtered", "pointing"] {
         assert!(!hides("other", table).await, "{table}");
     }
-    assert_eq!(tables().await.len(), 2);
+    assert_eq!(tables().await.len(), 3);
     assert!(complete(partly.as_ref()).await);
 
     run_ok(admin.as_ref(), "DENY VIEW DEFINITION ON dbo.hidden TO partly").await;

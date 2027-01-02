@@ -273,7 +273,11 @@ async fn a_login_that_misses_tables_says_so() {
     let owner = connect(&fixture, false).await;
     setup(
         owner.as_ref(),
-        &["CREATE TABLE seen (id NUMBER)", "CREATE TABLE hidden (id NUMBER)"],
+        &[
+            "CREATE TABLE seen (id NUMBER)",
+            "CREATE TABLE hidden (id NUMBER PRIMARY KEY)",
+            "CREATE TABLE pointing (id NUMBER DEFAULT 1 REFERENCES hidden)",
+        ],
     )
     .await;
     let settings = || WorkspaceSettings::workspace(false);
@@ -286,6 +290,7 @@ async fn a_login_that_misses_tables_says_so() {
             "CREATE USER partly IDENTIFIED BY \"p-4rtly\"",
             "GRANT CREATE SESSION TO partly",
             "GRANT SELECT ON tablepro.seen TO partly",
+            "GRANT SELECT ON tablepro.pointing TO partly",
         ],
     )
     .await;
@@ -308,8 +313,19 @@ async fn a_login_that_misses_tables_says_so() {
     assert!(complete(admin.as_ref()).await);
     let listed = partly.list_objects(&scope, within(CALL)).await.expect("the objects");
     let names: Vec<&str> = listed.iter().map(|object| object.name.as_str()).collect();
-    assert_eq!(names, ["SEEN"]);
+    assert_eq!(names, ["POINTING", "SEEN"]);
     assert!(!complete(partly.as_ref()).await);
+    for (name, hides) in [("SEEN", false), ("POINTING", true)] {
+        let table = TableRef::new(Some("TABLEPRO".to_owned()), name);
+        let answer = partly.hides_parts_of(&table, within(CALL)).await;
+        assert_eq!(answer.expect("an answer"), hides, "{name}");
+    }
+    let pointing = TableRef::new(Some("TABLEPRO".to_owned()), "POINTING");
+    let columns = async |connection: &dyn Connection| {
+        let definition = connection.fetch_table_definition(&pointing, within(CALL)).await;
+        definition.expect("the definition").columns
+    };
+    assert_eq!(columns(partly.as_ref()).await, columns(owner.as_ref()).await);
 
     setup(admin.as_ref(), &["GRANT SELECT ANY TABLE TO partly"]).await;
     let partly = dial(fixture_options_as(&fixture, &credentials, settings()))

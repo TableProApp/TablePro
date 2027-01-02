@@ -180,13 +180,15 @@ pub(crate) fn index_statement(create_statement: &str, table: &str, index: &str) 
     })
 }
 
-// The server prints a key's rules after the columns it points at, and leaves RESTRICT out.
+// The server prints a key's rules after the columns it points at, and leaves RESTRICT out. A key
+// whose rules are nowhere to be found must not be made again without them.
 pub(crate) fn state_foreign_key_rules(create_statement: &str, keys: &mut [ForeignKeyInfo]) {
     for key in keys
         .iter_mut()
         .filter(|key| key.on_delete.is_none() && key.on_update.is_none())
     {
         let Some(rules) = foreign_key_rules(create_statement, &key.name) else {
+            key.details.unmodeled = Some("ON DELETE, ON UPDATE".to_owned());
             continue;
         };
         let rule = |event: &str| {
@@ -373,6 +375,10 @@ mod tests {
             key("gone", None),
         ];
         state_foreign_key_rules(printed, &mut keys);
+        assert_eq!(keys[3].details.unmodeled.as_deref(), Some("ON DELETE, ON UPDATE"));
+        let mut quoted = [key("plain", None)];
+        state_foreign_key_rules(&printed.replace('`', "\""), &mut quoted);
+        assert_eq!(quoted[0].on_delete, Some(ReferentialAction::Restrict));
         let rules = keys.map(|key| (key.on_delete, key.on_update));
         assert_eq!(
             rules,

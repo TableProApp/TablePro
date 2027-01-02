@@ -366,6 +366,17 @@ impl Connection for PgConnection {
         .await
     }
 
+    async fn hides_parts_of(&self, table: &TableRef, options: CallOptions) -> Result<bool, DriverError> {
+        if !self.product().is_cockroach() {
+            return Ok(false);
+        }
+        let relation = self.relation(table);
+        self.catalog_relation_read(options, relation, |client, relation| {
+            Box::pin(async move { metadata::cockroach_hides_parts_of(client, &relation).await })
+        })
+        .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

@@ -40,6 +40,18 @@ pub(crate) async fn cockroach_login_is_admin(client: &Client) -> Result<bool, Dr
         .map_or(Ok(false), |row| row.try_get(0).map_err(decode_error("pg_roles")))
 }
 
+/// A key to a table the login can't see has no table to join.
+const HIDES_PARTS_SQL: &str = "\
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
+                WHERE c.conrelid = $1::text::oid AND c.contype = 'f'
+                  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class t WHERE t.oid = c.confrelid))";
+
+pub(crate) async fn cockroach_hides_parts_of(client: &Client, relation: &str) -> Result<bool, DriverError> {
+    let rows = text_rows(client, HIDES_PARTS_SQL, &[relation]).await?;
+    rows.first()
+        .map_or(Ok(false), |row| row.try_get(0).map_err(decode_error("pg_constraint")))
+}
+
 async fn table_name(client: &Client, relation: &str) -> Result<Option<String>, DriverError> {
     text_rows(client, TABLE_NAME_SQL, &[relation])
         .await?

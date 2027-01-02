@@ -1456,6 +1456,27 @@ fn a_key_that_cannot_be_written_again_is_not_dropped() {
 }
 
 #[test]
+fn a_key_whose_rules_are_unknown_on_one_side_is_left_as_it_is() {
+    let unknown = ForeignKeyDetails {
+        unmodeled: Some("ON DELETE, ON UPDATE".to_owned()),
+        ..ForeignKeyDetails::NONE
+    };
+    let mut known = detailed(ForeignKeyDetails::NONE);
+    known.foreign_keys[0].on_delete = Some(ReferentialAction::Restrict);
+    let refusal = SyncRefusal::ForeignKeyClause {
+        key: "orders_fk".to_owned(),
+        clause: "ON DELETE, ON UPDATE".to_owned(),
+    };
+
+    for (source, target) in [(detailed(unknown.clone()), known.clone()), (known, detailed(unknown))] {
+        let plan = planned(&diffed(&[plain("customers"), source], &[plain("customers"), target]));
+
+        assert_eq!(plan.steps, []);
+        assert_eq!(refusals(&plan), [("orders", &refusal)]);
+    }
+}
+
+#[test]
 fn a_key_is_made_again_around_the_index_it_points_at() {
     let customers = |indexes: Vec<IndexInfo>| {
         let columns = vec![id_column(), column("code", int_type(), false, false)];

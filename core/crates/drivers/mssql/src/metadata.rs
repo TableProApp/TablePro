@@ -284,7 +284,8 @@ pub(crate) async fn lists_every_table(client: &mut MssqlClient, watch: &Watch) -
 }
 
 /// Without VIEW DEFINITION on the table, the text of a default, a
-/// computed column and an index's filter reads NULL.
+/// computed column and an index's filter reads NULL. A key to a table
+/// the login can't see is not listed.
 const HIDES_PARTS_SQL: &str = "\
 SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.columns c
                          LEFT JOIN sys.default_constraints d ON d.object_id = c.default_object_id
@@ -294,6 +295,9 @@ SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.columns c
                                 OR c.is_computed = 1 AND p.definition IS NULL))
               OR EXISTS (SELECT 1 FROM sys.indexes i
                          WHERE i.object_id = OBJECT_ID(@P1) AND i.has_filter = 1 AND i.filter_definition IS NULL)
+              OR EXISTS (SELECT 1 FROM sys.foreign_keys f
+                         WHERE f.parent_object_id = OBJECT_ID(@P1)
+                           AND NOT EXISTS (SELECT 1 FROM sys.objects r WHERE r.object_id = f.referenced_object_id))
             THEN '1' ELSE '0' END";
 
 pub(crate) async fn hides_parts_of(client: &mut MssqlClient, watch: &Watch, relation: &str) -> Result<bool, Interrupt> {

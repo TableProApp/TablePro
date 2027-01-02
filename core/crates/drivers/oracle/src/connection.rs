@@ -303,6 +303,12 @@ impl Connection for OracleConnection {
         .await
     }
 
+    async fn hides_parts_of(&self, table: &TableRef, options: CallOptions) -> Result<bool, DriverError> {
+        let relation = self.server.relation(table);
+        self.read(options, move |session, _| catalog::hides_parts_of(session, &relation))
+            .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,
