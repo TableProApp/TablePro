@@ -12,7 +12,8 @@ nonisolated enum ReadOnlyFunctionGuard {
         _ sql: String,
         databaseType: DatabaseType,
         level: SafeModeLevel,
-        enforcesReadOnlyMode: Bool
+        enforcesReadOnlyMode: Bool,
+        session: SQLSessionLexicalFacts? = nil
     ) -> Bool {
         let typeId = databaseType.rawValue
         guard level.blocksWrites, !enforcesReadOnlyMode,
@@ -20,7 +21,7 @@ nonisolated enum ReadOnlyFunctionGuard {
         return SQLReadOnlyFunctionCalls.callsUnlistedFunction(
             sql,
             databaseTypeId: typeId,
-            readings: SQLLexicalReadings.resolve(databaseTypeId: typeId, declared: nil, session: nil),
+            readings: SQLLexicalReadings.resolve(databaseTypeId: typeId, declared: nil, session: session),
             typeNames: SQLEngineVocabulary.curated(forDatabaseTypeId: typeId)?.dataTypes ?? []
         )
     }

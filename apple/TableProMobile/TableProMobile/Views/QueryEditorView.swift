@@ -1281,7 +1281,8 @@ struct QueryEditorView: View {
             return
         }
 
-        let writes = SQLWriteClassifier.isWriteQuery(trimmed, databaseType: databaseType)
+        let facts = await session.driver.sessionLexicalFacts()
+        let writes = SQLWriteClassifier.isWriteQuery(trimmed, databaseType: databaseType, session: facts)
         let readOnlyMode = await ReadOnlyFunctionGuard.runsInReadOnlyMode(
             writes: writes, level: safeModeLevel, driver: session.driver
         )
@@ -1292,7 +1293,8 @@ struct QueryEditorView: View {
                 return
             case .requiresConfirmation:
                 askToRun(ConfirmedQuery(
-                    sql: trimmed, writeLine: ConfirmationText.writeQueryLine(of: outline, databaseType: databaseType)
+                    sql: trimmed,
+                    writeLine: ConfirmationText.writeQueryLine(of: outline, databaseType: databaseType, session: facts)
                 ))
                 return
             case .proceed:
@@ -1350,7 +1352,8 @@ struct QueryEditorView: View {
     // A function call can write, so Read-Only lets a read through only where the session refuses writes itself.
     private func refusesRead(_ sql: String, on session: ConnectionSession, enforcesReadOnlyMode: Bool) async -> Bool {
         if ReadOnlyFunctionGuard.refuses(
-            sql, databaseType: databaseType, level: safeModeLevel, enforcesReadOnlyMode: enforcesReadOnlyMode
+            sql, databaseType: databaseType, level: safeModeLevel, enforcesReadOnlyMode: enforcesReadOnlyMode,
+            session: await session.driver.sessionLexicalFacts()
         ) {
             return true
         }
@@ -1604,7 +1607,9 @@ fileprivate extension QueryEditorView {
     func postCatalogChanges(on session: ConnectionSession) -> ConnectionCoordinator.SessionMove {
         let statements = viewModel.sentStatements
         // A fresh connection would not repeat what these left on the session, so Export Results stops running again.
-        if SessionLocalStatements.changesSession(statements, databaseType: databaseType) {
+        if SessionLocalStatements.changesSession(
+            statements, databaseType: databaseType, session: session.driver.settledLexicalFacts
+        ) {
             coordinator.noteSessionChanged(on: session.driver)
         }
         // A key or a collection a write made or removed is on the lists too; only a proven read leaves them as they are.

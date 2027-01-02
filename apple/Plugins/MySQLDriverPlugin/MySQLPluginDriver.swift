@@ -194,12 +194,18 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// flag, so it says nothing.
     var sessionLexicalState: PluginSessionLexicalState? {
         guard !flavor.isDatabend else { return nil }
-        return MySQLLexicalFeatures.sessionState(noBackslashEscapes: noBackslashEscapes)
+        let connection = sessionLock.withLock { mariadbConnection }
+        return MySQLLexicalFeatures.sessionState(
+            noBackslashEscapes: connection?.noBackslashEscapes, comments: connection?.commentRules
+        )
     }
 
     /// The features this session's statements are split with when the plugin reads them itself.
     private var lexicalFeatures: SQLLexicalFeatures {
-        MySQLLexicalFeatures.features(for: flavor, noBackslashEscapes: noBackslashEscapes)
+        let (connection, flavor) = sessionLock.withLock { (mariadbConnection, _flavor) }
+        return MySQLLexicalFeatures.features(
+            for: flavor, noBackslashEscapes: connection?.noBackslashEscapes, comments: connection?.commentRules
+        )
     }
 
     private var noBackslashEscapes: Bool? {
@@ -321,6 +327,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 deadline: connectDeadline
             )
             conn.adopt(flavor: resolvedFlavor, killTarget: killTarget)
+            conn.adopt(commentRules: try await commentRules(for: resolvedFlavor, on: conn, deadline: connectDeadline))
             let connection = ObjectIdentifier(conn)
             conn.adopt(sessionMayEnd: { [weak self] in
                 self?.noteSessionMayEnd(on: connection)
@@ -809,8 +816,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     private func mayReplay(_ query: String, after outcome: MySQLStatementOutcome) -> Bool {
-        let (held, server, banner) = sessionLock.withLock { (footprint, _flavor, _serverVersion) }
-        return mysqlMayReplay(query, on: held, after: outcome, flavor: server, banner: banner)
+        let (held, server, banner, connection) = sessionLock.withLock {
+            (footprint, _flavor, _serverVersion, mariadbConnection)
+        }
+        return mysqlMayReplay(
+            query, on: held, after: outcome, flavor: server, comments: connection?.commentRules, banner: banner
+        )
     }
 
     /// A statement the driver runs on its own behalf, like the query timeout's `SET`: spelled for this session, and

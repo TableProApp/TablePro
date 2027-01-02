@@ -88,7 +88,7 @@ struct MySQLConcurrentReconnectTests {
 
     @Test("A ping that loses the connection on its own reports it")
     func pingAloneOnTheCutConnection() async throws {
-        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "SELECT 1")
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "SELECT 1", matchesWholeQuery: true)
         defer { server.close() }
         server.start()
         let driver = Self.driver(on: server)
@@ -99,6 +99,23 @@ struct MySQLConcurrentReconnectTests {
 
         #expect(throws: MariaDBPluginError.self) { try ping.get() }
         #expect(server.sessionCount == 1)
+    }
+
+    @Test("A connection lost on the question connect asks fails to connect, with nothing sent after it")
+    func connectionLostWhileConnecting() async throws {
+        let server = try ConnectionDroppingMySQLServer(
+            closesFirstSessionOn: MySQLCommentRules.probe, matchesWholeQuery: true
+        )
+        defer { server.close() }
+        server.start()
+        let driver = Self.driver(on: server)
+
+        let connected = await Task.detached { try await driver.connect() }.result
+        driver.disconnect()
+
+        #expect(throws: MariaDBPluginError.self) { try connected.get() }
+        #expect(server.sessionCount == 1)
+        #expect(server.queries.last?.text == MySQLCommentRules.probe)
     }
 
     @Test("A ping while the replacement signs in leaves the answer to the read that asked for it")
@@ -425,7 +442,7 @@ enum SchemaLoadRead: CaseIterable, Sendable {
 }
 
 // Signs in any login without TLS and answers OK to every command, in a transaction after BEGIN, a thread per session. Only the first session is cut
-// off, unanswered, at a query whose text contains `word`; with `holdsTheCut` it stays open on that query until
+// off, unanswered, at a query whose text contains `word`, or is `word` with `matchesWholeQuery`; with `holdsTheCut` it stays open on that query until
 // `dropTheCut()`. Each session after it waits for `admitTheReplacement()` or is hung up on, as `replacements` says, and
 // refuses a query whose text contains `refusesAsWrite` with `refusalCode`, a write in a read-only transaction unless told.
 final class ConnectionDroppingMySQLServer: @unchecked Sendable {
@@ -444,6 +461,7 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     let port: Int
     private let listener: Int32
     private let word: String
+    private let matchesWholeQuery: Bool
     private let holdsTheCut: Bool
     private let replacements: [Replacement]
     private let refusedWord: String?
@@ -466,6 +484,7 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
 
     init(
         closesFirstSessionOn word: String,
+        matchesWholeQuery: Bool = false,
         holdsTheCut: Bool = false,
         replacements: [Replacement] = [],
         refusesAsWrite refusedWord: String? = nil,
@@ -473,6 +492,7 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
         banner: String = "8.0.36"
     ) throws {
         self.word = word
+        self.matchesWholeQuery = matchesWholeQuery
         self.holdsTheCut = holdsTheCut
         self.replacements = replacements
         self.refusedWord = refusedWord
@@ -560,7 +580,8 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
                 }
                 hook?(ordinal, text)
             }
-            if dropsOnWord, command.payload.first == Self.queryCommand, text.contains(word) {
+            let matches = matchesWholeQuery ? text == word : text.contains(word)
+            if dropsOnWord, command.payload.first == Self.queryCommand, matches {
                 guard holdsTheCut else { return }
                 lock.withLock { holding = true }
                 cutRelease.wait()

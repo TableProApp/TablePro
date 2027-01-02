@@ -14,7 +14,8 @@ enum QueryResultsExport {
         switch try viewModel.resultsExportSource(
             databaseType: databaseType,
             runsReadOnly: coordinator.session?.driver.enforcesReadOnlyMode ?? false,
-            reproducible: coordinator.reproducesOnFreshConnection(viewModel.resultPlacement)
+            reproducible: coordinator.reproducesOnFreshConnection(viewModel.resultPlacement),
+            session: coordinator.session?.driver.settledLexicalFacts
         ) {
         case .rerun(let statement):
             return ExportScopeOption(

@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProPluginKit
 import TableProSQLGrammar
 import TableProSQLVocabulary
 
@@ -51,11 +52,12 @@ internal func mysqlMayReplay(
     on footprint: MySQLSessionFootprint,
     after outcome: MySQLStatementOutcome = .unknown,
     flavor: MySQLServerFlavor = .mysql,
+    comments: MySQLCommentRules? = .mySQL,
     banner: String? = nil
 ) -> Bool {
     footprint.isClean
         && (outcome == .neverSent || mysqlReplayCannotWrite(banner: banner, flavor: flavor))
-        && mysqlStatementIsSafeToReplay(query, after: outcome, flavor: flavor)
+        && mysqlStatementIsSafeToReplay(query, after: outcome, flavor: flavor, comments: comments)
 }
 
 // A view can call a function its statement does not show, and only a read-only transaction keeps that one from writing.
@@ -110,11 +112,12 @@ internal func mysqlConnectionLossMayReplay(code: UInt32, outlastedSocketTimeout:
 internal func mysqlStatementIsSafeToReplay(
     _ query: String,
     after outcome: MySQLStatementOutcome = .unknown,
-    flavor: MySQLServerFlavor = .mysql
+    flavor: MySQLServerFlavor = .mysql,
+    comments: MySQLCommentRules? = .mySQL
 ) -> Bool {
     guard mysqlStatementIsReadOnly(query) else { return false }
     let engine = flavor.databaseTypeId
-    let readings = SQLLexicalReadings.resolve(databaseTypeId: engine, declared: nil, session: nil)
+    let readings = mysqlReadings(flavor: flavor, comments: comments)
     guard let lexings = readings.lexings(of: query) else { return false }
     let statements = lexings.lazy.flatMap { lexing in
         SQLStatementClassifier.statements(of: lexing.text, grammar: lexing.grammar)
@@ -143,6 +146,19 @@ internal func mysqlStatementIsSafeToReplay(
             return (isRead || !runs) && !callsUnlistedFunction(explained)
         }
     }
+}
+
+private func mysqlReadings(flavor: MySQLServerFlavor, comments: MySQLCommentRules?) -> SQLLexicalReadings {
+    SQLLexicalReadings.resolve(
+        databaseTypeId: flavor.databaseTypeId,
+        declared: nil,
+        session: comments.map {
+            SQLSessionLexicalFacts(
+                determined: SQLLexicalGrammar(rawValue: UInt64(MySQLCommentRules.facts.rawValue)),
+                enabled: SQLLexicalGrammar(rawValue: UInt64($0.features.rawValue))
+            )
+        }
+    )
 }
 
 private func mysqlReadsWithoutMarker(_ statement: SQLLexing, flavor: MySQLServerFlavor) -> Bool {

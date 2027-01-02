@@ -67,7 +67,9 @@ internal enum ExternalStatementGate {
             throw ExternalStatementGateError.denied(refusal)
         }
 
-        let classification = QueryClassifier.classify(statement.sql, databaseType: statement.databaseType)
+        let databaseType = statement.databaseType
+        let readings = SQLLexicalResolver.readings(for: databaseType, connectionId: statement.connectionId)
+        let classification = QueryClassifier.classify(statement.sql, databaseType: databaseType, readings: readings)
 
         guard !classification.reachesFilesystemOrExecutesCode else {
             throw ExternalStatementGateError.denied(filesystemRefusal)
@@ -82,7 +84,7 @@ internal enum ExternalStatementGate {
         }
 
         if !statement.allowsMultiStatement,
-           QueryClassifier.isMultiStatement(statement.sql, databaseType: statement.databaseType) {
+           QueryClassifier.isMultiStatement(statement.sql, databaseType: databaseType, readings: readings) {
             throw ExternalStatementGateError.invalidArgument(
                 String(localized: "Send one statement at a time.")
             )
@@ -92,14 +94,15 @@ internal enum ExternalStatementGate {
             try refuseWrite(externalAccess: statement.externalAccess)
         }
 
-        if !statement.allowsDestructive, isDestructive(statement.sql, databaseType: statement.databaseType) {
+        if !statement.allowsDestructive,
+           QueryClassifier.isDangerousQuery(statement.sql, databaseType: databaseType, readings: readings) {
             throw ExternalStatementGateError.denied(
                 statement.destructiveAlternative.map { "\(destructiveRefusal) \($0)" } ?? destructiveRefusal
             )
         }
 
         if statement.allowsOnlyDataStatements,
-           !QueryClassifier.isDataStatement(statement.sql, databaseType: statement.databaseType) {
+           !QueryClassifier.isDataStatement(statement.sql, databaseType: databaseType, readings: readings) {
             throw ExternalStatementGateError.denied(dataStatementRefusal)
         }
 
@@ -107,12 +110,16 @@ internal enum ExternalStatementGate {
     }
 
     // What `classify` refuses to a caller without leave to destroy, and all that confirm_destructive_operation runs.
-    internal static func isDestructive(_ sql: String, databaseType: DatabaseType) -> Bool {
-        QueryClassifier.isDangerousQuery(sql, databaseType: databaseType)
+    internal static func isDestructive(_ sql: String, databaseType: DatabaseType, connectionId: UUID) -> Bool {
+        QueryClassifier.isDangerousQuery(
+            sql,
+            databaseType: databaseType,
+            readings: SQLLexicalResolver.readings(for: databaseType, connectionId: connectionId)
+        )
     }
 
-    internal static func requireDestructive(_ sql: String, databaseType: DatabaseType) throws {
-        guard isDestructive(sql, databaseType: databaseType) else {
+    internal static func requireDestructive(_ sql: String, databaseType: DatabaseType, connectionId: UUID) throws {
+        guard isDestructive(sql, databaseType: databaseType, connectionId: connectionId) else {
             throw ExternalStatementGateError.invalidArgument(notDestructiveRefusal)
         }
     }
@@ -234,8 +241,9 @@ internal enum ExternalStatementGate {
     // again here, alone, and it may neither reach files or server code nor write under a read.
     internal static func refuseWhatTheDriverWouldRun(_ pending: PendingOperation) throws {
         let graded = pending.gradedSQL.map { [$0] } ?? pending.statements.map(\.sql)
+        let readings = SQLLexicalResolver.readings(for: pending.databaseType, connectionId: pending.scope.connectionId)
         for sql in graded {
-            let classification = QueryClassifier.classify(sql, databaseType: pending.databaseType)
+            let classification = QueryClassifier.classify(sql, databaseType: pending.databaseType, readings: readings)
             if classification.reachesFilesystemOrExecutesCode {
                 throw ExternalStatementGateError.denied(filesystemRefusal)
             }
@@ -249,9 +257,10 @@ internal enum ExternalStatementGate {
         classification: QueryClassification,
         sql: String,
         databaseType: DatabaseType,
+        connectionId: UUID,
         safeModeLevel: SafeModeLevel
     ) -> Bool {
-        if isDestructive(sql, databaseType: databaseType) { return true }
+        if isDestructive(sql, databaseType: databaseType, connectionId: connectionId) { return true }
         guard safeModeLevel.requiresConfirmation else { return false }
         return classification.tier != .safe || safeModeLevel.appliesToAllQueries
     }
@@ -261,14 +270,20 @@ internal enum ExternalStatementGate {
         kind: OperationKind,
         sql: String?,
         databaseType: DatabaseType,
+        connectionId: UUID,
         safeModeLevel: SafeModeLevel
     ) -> Bool {
         if kind.declaresDestructive { return true }
         if let sql,
            requiresUserConsent(
-               classification: QueryClassifier.classify(sql, databaseType: databaseType),
+               classification: QueryClassifier.classify(
+                   sql,
+                   databaseType: databaseType,
+                   readings: SQLLexicalResolver.readings(for: databaseType, connectionId: connectionId)
+               ),
                sql: sql,
                databaseType: databaseType,
+               connectionId: connectionId,
                safeModeLevel: safeModeLevel
            ) {
             return true
@@ -390,7 +405,11 @@ internal struct ApprovedOperation: Sendable {
     private static func context(for pending: PendingOperation) -> PluginStatementContext {
         let graded = pending.gradedSQL.map { [$0] } ?? pending.statements.map(\.sql)
         let approvedAsDestructive = pending.kind.declaresDestructive
-            || graded.contains { ExternalStatementGate.isDestructive($0, databaseType: pending.databaseType) }
+            || graded.contains {
+                ExternalStatementGate.isDestructive(
+                    $0, databaseType: pending.databaseType, connectionId: pending.scope.connectionId
+                )
+            }
         var context = PluginStatementContext()
         context.origin = .external
         context.hostSplit = true

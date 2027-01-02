@@ -18,6 +18,6 @@ nonisolated enum CappedRead {
               let keyword = SQLStatementRowLimit.leadingKeyword(statement, grammar: grammar),
               rowProducingKeywords.contains(keyword)
         else { return false }
-        return !SQLWriteClassifier.isWriteQuery(sql, databaseType: databaseType)
+        return !SQLWriteClassifier.isWriteQuery(sql, databaseType: databaseType, session: session)
     }
 }
