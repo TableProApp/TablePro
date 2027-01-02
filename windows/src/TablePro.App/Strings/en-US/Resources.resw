@@ -5175,6 +5175,48 @@ New fingerprint: {2}</value>
   <data name="ObjectMenuImportCsv" xml:space="preserve">
     <value>Import CSV...</value>
   </data>
+  <data name="ObjectMenuImportCsvNewTable" xml:space="preserve">
+    <value>Import CSV into new table...</value>
+  </data>
+  <data name="ImportNewTableTitle" xml:space="preserve">
+    <value>Import CSV into new table</value>
+  </data>
+  <data name="ImportNewTableReviewTitle" xml:space="preserve">
+    <value>Create table {0} and import rows?</value>
+  </data>
+  <data name="ImportNewTableAction" xml:space="preserve">
+    <value>Create and import</value>
+  </data>
+  <data name="ImportNewTableName" xml:space="preserve">
+    <value>Table name</value>
+  </data>
+  <data name="ImportNewTableNull" xml:space="preserve">
+    <value>NULL</value>
+  </data>
+  <data name="ImportNewTablePk" xml:space="preserve">
+    <value>PK</value>
+  </data>
+  <data name="ImportNewTableCreatedRowsFailed" xml:space="preserve">
+    <value>Created table {0}, but importing its rows was rolled back.</value>
+  </data>
+  <data name="ImportNewTableCreatedRowsUnknown" xml:space="preserve">
+    <value>Created table {0}, but importing its rows didn't finish.</value>
+  </data>
+  <data name="Error_import_new_table_unsupported" xml:space="preserve">
+    <value>This database doesn't support creating tables from CSV here.</value>
+  </data>
+  <data name="Error_import_table_name_empty" xml:space="preserve">
+    <value>Enter a name for the new table.</value>
+  </data>
+  <data name="Error_import_column_name_empty" xml:space="preserve">
+    <value>Every included column needs a name.</value>
+  </data>
+  <data name="Error_import_duplicate_column" xml:space="preserve">
+    <value>Two included columns share the same name.</value>
+  </data>
+  <data name="Error_import_ddl_failed" xml:space="preserve">
+    <value>The table definition couldn't be built.</value>
+  </data>
   <data name="ImportCsvTitle" xml:space="preserve">
     <value>Import into {0}</value>
   </data>

@@ -84,6 +84,7 @@ public sealed partial class ObjectSidebar
                 if (_commands.Abilities.CreateTable)
                 {
                     menu.Items.Add(ObjectMenuItem("ObjectMenuNewTable", Symbol.Add, () => _commands.NewTable(entry.Schema)));
+                    menu.Items.Add(ObjectMenuItem("ObjectMenuImportCsvNewTable", Symbol.Import, async () => await _commands.ImportCsvNewTableAsync(entry.Schema).ConfigureAwait(true)));
                 }
             }
 
@@ -114,6 +115,7 @@ public sealed partial class ObjectSidebar
         if (abilities.CreateTable)
         {
             menu.Items.Add(ObjectMenuItem("ObjectMenuNewTable", Symbol.Add, () => _commands.NewTable(schema)));
+            menu.Items.Add(ObjectMenuItem("ObjectMenuImportCsvNewTable", Symbol.Import, async () => await _commands.ImportCsvNewTableAsync(schema).ConfigureAwait(true)));
         }
 
         if (_session is { Layout: DatabaseLayout.AsSchemas } session)

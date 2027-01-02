@@ -138,6 +138,8 @@ public sealed partial class WorkspaceView : IObjectCommands
 
     Task IObjectCommands.ImportCsvAsync(ObjectEntry entry) => ImportCsvAsync(entry);
 
+    Task IObjectCommands.ImportCsvNewTableAsync(string? schema) => ImportCsvNewTableAsync(schema);
+
     Task IObjectCommands.BackUpDatabaseAsync() => BackUpDatabaseAsync();
 
     Task IObjectCommands.RestoreDatabaseAsync() => RestoreDatabaseAsync();

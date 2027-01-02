@@ -54,6 +54,8 @@ internal interface IObjectCommands
 
     Task ImportCsvAsync(ObjectEntry entry);
 
+    Task ImportCsvNewTableAsync(string? schema);
+
     Task ExportDatabaseAsync(string? schema, string? database);
 
     Task ImportSqlFileAsync(string? database);

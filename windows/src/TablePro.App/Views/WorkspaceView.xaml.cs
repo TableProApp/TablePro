@@ -1007,6 +1007,41 @@ public sealed partial class WorkspaceView : UserControl
         }
     }
 
+    private async Task ImportCsvNewTableAsync(string? schema)
+    {
+        if (_session is not { } session || _activity.TryBegin() is not { } run)
+        {
+            return;
+        }
+
+        using var importing = run;
+        try
+        {
+            var result = await ImportCsvNewTableDialog.RunAsync(
+                    this,
+                    session,
+                    schema,
+                    (rows, tableName) => Activity.ShowRunning(Strings.Format("ImportCsvRunning", rows, tableName)),
+                    importing.Token)
+                .ConfigureAwait(true);
+            if (result is null)
+            {
+                Activity.Close();
+                return;
+            }
+
+            Activity.ShowEnded(result.Succeeded ? InfoBarSeverity.Success : InfoBarSeverity.Error, result.Message);
+            if (result.TableCreated)
+            {
+                await Sidebar.RefreshAsync().ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            importing.Dispose();
+        }
+    }
+
     public Task ShareAsync(ShareKind kind) => ShareAsync(ActiveTab, kind);
 
     private async Task ShareAsync(ITabContent? tab, ShareKind kind)
