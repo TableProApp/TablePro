@@ -214,7 +214,8 @@ async fn a_login_that_misses_tables_says_so() {
     }
 }
 
-/// A role's rights are the login's while the role is active.
+/// A role's rights are the login's while the role is active. Administration
+/// tools escape the wildcards in the name of a granted database.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn a_login_that_reads_through_a_role_sees_every_table() {
@@ -225,25 +226,28 @@ async fn a_login_that_reads_through_a_role_sees_every_table() {
         setup(
             root.as_ref(),
             &[
+                "CREATE DATABASE live_copy",
                 "CREATE ROLE reader",
                 "GRANT SELECT ON staging.* TO reader",
+                "GRANT SELECT ON `live\\_copy`.* TO reader",
                 "GRANT reader TO 'tablepro'@'%'",
             ],
         )
         .await;
-        let scope = ObjectScope::Schema("staging".to_owned());
-        let complete = async || {
+        let complete = async |schema: &str| {
             let login = connect(&fixture, false).await;
+            let scope = ObjectScope::Schema(schema.to_owned());
             login.lists_every_table(&scope, within(CALL)).await.expect("an answer")
         };
 
-        assert!(!complete().await, "{flavour:?}");
+        assert!(!complete("staging").await, "{flavour:?}");
         setup(
             root.as_ref(),
             &[&format!("SET DEFAULT ROLE reader {word} 'tablepro'@'%'")],
         )
         .await;
-        assert!(complete().await, "{flavour:?}");
+        assert!(complete("staging").await, "{flavour:?}");
+        assert!(complete("live_copy").await, "{flavour:?}");
     }
 }
 
