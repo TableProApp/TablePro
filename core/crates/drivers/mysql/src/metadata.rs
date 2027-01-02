@@ -35,6 +35,7 @@ use crate::dialect::MySqlDialect;
 use crate::errors::map_error;
 use crate::flavour::MySqlFlavour;
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
+use crate::mysql_wire_format::MySqlWireFormat;
 use crate::table_engine::{self, TableEngine};
 
 /// Rows of a catalogue query whose parameters are all text or NULL.
